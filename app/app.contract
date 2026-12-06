@@ -1,0 +1,259 @@
+// Nightstand: a shelf of books and a reader for them. The data comes from the
+// Go server in ../backend over HTTP; this file is the view.
+//
+// A book's text is drawn natively (the server turns each EPUB spine item into
+// Markdown). A PDF needs a layout engine, so it is a frame onto the server's
+// pdf.js page, which saves the same reading progress the shelf shows.
+use Badge, EmptyState from "exact:content"
+
+routes nav
+  library "/"
+    book "/book/:id"
+    edit "/book/:id/edit"
+
+shape Book
+  id: string
+  title: string
+  author: string
+  description: string
+  format: string
+  sizeText: string
+  coverUrl: string
+  viewerUrl: string
+  percent: number
+  chapter: number
+
+shape Chapter
+  index: number
+  title: string
+  markdown: string
+
+shape Content
+  format: string
+  chapters: Chapter[]
+
+shape Reply
+  ok: bool
+  error: string
+
+fn found(books: Book[], id: string): bool = books.filter(b => b.id == id).length > 0
+fn bookTitle(books: Book[], id: string): string = match first(books.filter(b => b.id == id)) { case some(b) => b.title, case none => "" }
+fn bookFormat(books: Book[], id: string): string = match first(books.filter(b => b.id == id)) { case some(b) => b.format, case none => "" }
+fn bookViewer(books: Book[], id: string): string = match first(books.filter(b => b.id == id)) { case some(b) => b.viewerUrl, case none => "" }
+fn percentText(p: number): string = p > 0 ? `${round(p * 100)}% read` : "Not started"
+fn chapterMarkdown(c: Content, i: number): string = match c.chapters.at(i) { case some(ch) => ch.markdown, case none => "" }
+fn chapterTitle(c: Content, i: number): string = match c.chapters.at(i) { case some(ch) => ch.title, case none => "" }
+fn authorLine(author: string): string = author == "" ? "Unknown author" : author
+
+component App
+  state draftTitle = ""
+  state draftAuthor = ""
+  state draftDescription = ""
+  // The last Save's refusal, under the title field until a Save succeeds.
+  state refusal = ""
+  // The book whose chapter was turned by hand, and where it was turned to, so
+  // opening another book starts from that book's saved position.
+  state turnedIn = ""
+  state turnedTo = -1
+  // The row a long press opened the menu on, or the book the alert asks about.
+  state aimed = ""
+
+  resource lib = loadBooks() as shape Book[] else empty()
+  resource content = loadContent(bookId) when bookId != "" as shape Content else empty(format="", chapters=[])
+  mutation added as shape Reply refreshes lib
+  mutation removed as shape Reply refreshes lib
+  mutation details as shape Reply refreshes lib then afterSaved
+  mutation progressSaved as shape Reply refreshes lib
+
+  derive bookId = match stack(nav).filter(e => e.name == "book").at(-1) { case some(e) => e.params.id, case none => "" }
+  derive startChapter = match first(lib.filter(b => b.id == bookId)) { case some(b) => b.chapter, case none => 0 }
+  derive asked = turnedIn == bookId ? turnedTo : startChapter
+  derive count = content.chapters.length
+  derive current = count == 0 ? 0 : max(0, min(asked, count - 1))
+  derive readingPercent = count == 0 ? 0 : (current + 1) / count
+  derive uploadError = match added { case some(r) => r.error, case none => "" }
+  derive saveError = match details { case some(r) => r.error, case none => "" }
+  derive aimedTitle = bookTitle(lib, aimed)
+
+  action chooseFile
+    showPicker("add-file")
+  // A picked book is streamed from its copy to the server: no form, no bytes in
+  // JavaScript (app.ts's `exactBodyFrom`).
+  action filePicked(files: Picked[])
+    match files.at(0)
+      case some(f)
+        send added = uploadBook(f.path, f.name, f.type)
+      case none
+        refusal = refusal
+  action reload
+    refresh lib
+  action back
+    nav = back(nav)
+  // The root's navigate: a row's link, the browser's Back, a deep link.
+  action follow(url: string)
+    nav = go(nav, url)
+  action turn(i: number)
+    if i >= 0 and i < count
+      turnedIn = bookId
+      turnedTo = i
+      send progressSaved = saveProgress(bookId, i, (i + 1) / count)
+  action previous
+    turn(current - 1)
+  action next
+    turn(current + 1)
+  action openEdit
+    match first(lib.filter(b => b.id == bookId))
+      case some(b)
+        draftTitle = b.title
+        draftAuthor = b.author
+        draftDescription = b.description
+        refusal = ""
+        nav = push(nav, path("edit", b.id))
+      case none
+        refusal = refusal
+  action editTitle(v: string)
+    draftTitle = v
+  action editAuthor(v: string)
+    draftAuthor = v
+  action editDescription(v: string)
+    draftDescription = v
+  action saveDetails
+    if draftTitle.trim() != "" and not pending(details)
+      send details = updateBook(bookId, draftTitle.trim(), draftAuthor.trim(), draftDescription.trim())
+  action afterSaved
+    refusal = saveError
+    if saveError == "" and top(nav).name == "edit"
+      nav = back(nav)
+  action aim(id: string)
+    aimed = id
+  action askRemove(id: string)
+    aimed = id
+    showModal("remove")
+  action remove(id: string)
+    send removed = removeBook(id)
+    if bookId == id
+      nav = back(nav)
+
+  view
+    main navigationKey=`${top(nav).id}` navigate=follow testId="app" width="100%" height="100%"
+      for e in stack(nav) key=e.id
+        if e.name == "library"
+          column navigationKey=`${e.id}` navigationScroll="library" position="absolute" inset=0
+            display="flex" flex-direction="column"
+            header display="flex" align-items="center" gap=8 padding="8px 16px"
+              text "Nightstand" role="heading" aria-level=1 flex=1
+              button press=chooseFile aria-label="Add a Book" testId="add-book"
+                image "symbol:add"
+            if uploadError != ""
+              row padding="0 16px 8px"
+                text uploadError font="-exact-footnote" color="-exact-system-red" testId="upload-error"
+            if failed(lib)
+              EmptyState(symbol="symbol:alert", title="Can’t Reach the Library", message="The nightstand server is not answering.")
+                button press=reload testId="retry"
+                  text "Try Again"
+            else if lib.length == 0 and not pending(lib)
+              column testId="empty-library"
+                EmptyState(symbol="symbol:book", title="No Books Yet", message="A PDF or an EPUB you add appears here.")
+                  button press=chooseFile buttonStyle="filled" testId="empty-add"
+                    text "Add a Book"
+            else
+              // A row opens its book, swipes to delete, and long-presses for its menu.
+              list id="library" refresh=reload appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+                section
+                  for b in lib key=b.id
+                    link href=path("book", b.id) delete=remove(b.id) contextmenu=aim(b.id)
+                      contextPopover="book-menu" testId=`book-${b.id}`
+                      BookRow(book=b)
+            input type="file" id="add-file" display="none"
+              change=filePicked testId="add-file"
+        if e.name == "book"
+          column navigationKey=`${e.id}` position="absolute" inset=0
+            display="flex" flex-direction="column"
+            header display="flex" align-items="center" gap=8 padding="8px 16px"
+              text (found(lib, e.params.id) or pending(lib) ? bookTitle(lib, e.params.id) : "Not Found")
+                role="heading" aria-level=2 flex=1 testId="book-title"
+              if found(lib, e.params.id) and bookFormat(lib, e.params.id) != "pdf"
+                text `${current + 1} of ${count}` role="status" font="-exact-footnote"
+                  color="-exact-secondary-label" testId="chapter-count"
+            if found(lib, e.params.id)
+              row padding="0 16px 8px" gap=8
+                button press=openEdit testId="edit-book"
+                  text "Edit Details"
+                button press=askRemove(e.params.id) destructive=true testId="delete-book"
+                  text "Delete"
+            if found(lib, e.params.id)
+              if bookFormat(lib, e.params.id) == "pdf"
+                iframe src=bookViewer(lib, e.params.id) flex=1 min-height=0 testId="pdf-frame"
+              else
+                scroll id="chapter" flex=1 min-height=0
+                  column padding=16 gap=8 max-width="42rem"
+                    if failed(content)
+                      text "This book could not be read." font="-exact-footnote" color="-exact-system-red" testId="chapter-error"
+                    else
+                      text chapterTitle(content, current) role="heading" aria-level=3 testId="chapter-title"
+                      text chapterMarkdown(content, current) markup="markdown" testId="chapter-text"
+                      row gap=8 align-items="center" padding-top=16
+                        button press=previous disabled=(current == 0) testId="previous-chapter"
+                          text "Previous"
+                        button press=next disabled=(current >= count - 1) testId="next-chapter"
+                          text "Next Chapter"
+                        column flex=1 min-width=0
+                        progress value=readingPercent max=1 aria-label="Chapter Progress"
+                          width="60px" testId="chapter-progress"
+            else if not pending(lib)
+              EmptyState(symbol="symbol:info", title="No Such Book", message="It may have been deleted.")
+                button press=back testId="missing-back"
+                  text "Back to the Shelf"
+        if e.name == "edit"
+          column navigationKey=`${e.id}` navigationPresentation="modal" navigationScroll="edit-form" position="absolute" inset=0
+            display="flex" flex-direction="column"
+            header display="flex" align-items="center" justify-content="space-between" gap=8 padding="8px 16px"
+              button press=back aria-label="Cancel" testId="edit-cancel"
+                image "symbol:close"
+              text "Edit Details" role="heading" flex=1
+              button press=saveDetails buttonStyle="bordered-prominent" aria-label="Save" testId="edit-save"
+                disabled=(draftTitle.trim() == "" or pending(details))
+                image "symbol:checkmark"
+            list id="edit-form" appearance="auto" listStyle="inset-grouped" flex=1 min-height=0
+              section
+                row
+                  column flex=1 min-width=0 gap=4
+                    input value=draftTitle input=editTitle placeholder="Title" aria-label="Title"
+                      autofocus=true submit=saveDetails aria-invalid=(refusal != "") testId="edit-title"
+                    if refusal != ""
+                      text refusal font="-exact-footnote" color="-exact-system-red" testId="edit-error"
+                row
+                  input value=draftAuthor input=editAuthor placeholder="Author" aria-label="Author" testId="edit-author"
+              section
+                header
+                  text "Description"
+                row padding-top=8 padding-bottom=8
+                  textarea value=draftDescription input=editDescription placeholder="Optional" aria-label="Description"
+                    rows=5 testId="edit-description" flex=1 min-width=0
+      column id="book-menu" popover="auto" role="menu"
+        button press=remove(aimed) destructive=true popovertarget="book-menu" popovertargetaction="hide" testId="menu-delete"
+          image "symbol:delete"
+          text "Delete"
+      dialog id="remove" role="alertdialog" aria-label="Delete Book?"
+        text `This removes “${aimedTitle}” and its reading progress.`
+        button press=remove(aimed) destructive=true commandfor="remove" command="close" testId="remove-confirm"
+          text "Delete"
+        button commandfor="remove" command="close" testId="remove-cancel"
+          text "Cancel"
+
+// A shelf row: the cover if the book has one, its title, its author and how far
+// in the reader got.
+component BookRow
+  props
+    book: Book
+  view
+    row gap=12 align-items="center" padding-top=8 padding-bottom=8
+      if book.coverUrl != ""
+        image book.coverUrl alt="" width=44 height=64
+      column flex=1 min-width=0 gap=4
+        text book.title
+        text authorLine(book.author) font="-exact-footnote" color="-exact-secondary-label"
+        row gap=8 align-items="center"
+          progress value=(book.percent * 100) max=100 aria-label="Reading Progress" width="72px"
+          text percentText(book.percent) font="-exact-footnote" color="-exact-secondary-label"
+      Badge(label=book.format, tint=none)

@@ -1,0 +1,67 @@
+// Each test starts with an empty library, so each one uploads what it reads.
+
+test "the shelf starts empty and asks for a book"
+  expect tree has "app"
+  expect tree has "empty-library"
+  expect tree missing "upload-error"
+
+test "a picked book lands on the shelf"
+  tap "empty-add"
+  pick "add-file" "fixtures/piranesi.epub"
+  clock data
+  expect state lib.length == 1
+  expect state lib.0.title == "Piranesi"
+  expect state lib.0.author == "Susanna Clarke"
+
+test "a book opens at its first chapter and remembers the next"
+  tap "empty-add"
+  pick "add-file" "fixtures/piranesi.epub"
+  clock data
+  tap "Piranesi"
+  clock data
+  expect text "chapter-title" == "Chapter One"
+  expect text "chapter-count" == "1 of 5"
+  tap "next-chapter"
+  clock data
+  expect text "chapter-count" == "2 of 5"
+  reload
+  clock data
+  expect state lib.0.chapter == 1
+  tap "Piranesi"
+  clock data
+  expect text "chapter-count" == "2 of 5"
+
+test "details can be edited"
+  tap "empty-add"
+  pick "add-file" "fixtures/piranesi.epub"
+  clock data
+  tap "Piranesi"
+  clock data
+  tap "edit-book"
+  type "edit-title" "Piranesi (illustrated)"
+  tap "edit-save"
+  clock data
+  expect state lib.0.title == "Piranesi (illustrated)"
+  expect text "book-title" == "Piranesi (illustrated)"
+
+test "a book is deleted after the alert says so"
+  tap "empty-add"
+  pick "add-file" "fixtures/piranesi.epub"
+  clock data
+  tap "Piranesi"
+  clock data
+  tap "delete-book"
+  expect tree has "remove-confirm"
+  tap "remove-confirm"
+  clock data
+  expect state lib.length == 0
+  expect tree has "empty-library"
+
+test "a PDF opens in the frame"
+  tap "empty-add"
+  pick "add-file" "fixtures/field-notes.pdf"
+  clock data
+  expect state lib.0.format == "pdf"
+  tap "field-notes"
+  clock data
+  expect tree has "pdf-frame"

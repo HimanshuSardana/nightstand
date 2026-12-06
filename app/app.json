@@ -1,0 +1,52 @@
+{
+  "$schema": ".exact/checkout/scripts/app.schema.json",
+  "name": "Nightstand",
+  "short_name": "Nightstand",
+  "id": "com.himanshu.nightstand",
+  "start_url": "/",
+  "display": "standalone",
+  "app": {
+    "id": "com.himanshu.nightstand",
+    "name": "Nightstand"
+  },
+  "env": [
+    "API_BASE_URL"
+  ],
+  "host": {
+    "web": {},
+    "android": {},
+    "ios": {
+      "appTransportSecurity": {
+        "allowsArbitraryLoads": true,
+        "allowsArbitraryLoadsInWebContent": true
+      }
+    }
+  },
+  "commands": {
+    "server": [
+      "go",
+      "-C",
+      "../backend",
+      "run",
+      "."
+    ]
+  },
+  "file_handlers": [
+    {
+      "action": "/",
+      "accept": {
+        "application/pdf": [
+          ".pdf"
+        ]
+      }
+    },
+    {
+      "action": "/",
+      "accept": {
+        "application/zip": [
+          ".epub"
+        ]
+      }
+    }
+  ]
+}
