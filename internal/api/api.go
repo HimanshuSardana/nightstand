@@ -37,7 +37,9 @@ func New(st *store.Store, web fs.FS, maxUpload int64) http.Handler {
 	mux.HandleFunc("GET /api/books/{id}", s.getBook)
 	mux.HandleFunc("PATCH /api/books/{id}", s.updateBook)
 	mux.HandleFunc("DELETE /api/books/{id}", s.deleteBook)
-	mux.HandleFunc("GET /api/books/{id}/file", s.bookFile)
+	// epub.js and pdf.js both pick their loader from the URL extension, so the
+	// file route carries one (file.epub, file.pdf).
+	mux.HandleFunc("GET /api/books/{id}/{name}", s.bookFile)
 	mux.HandleFunc("GET /api/books/{id}/cover", s.bookCover)
 	mux.HandleFunc("GET /api/books/{id}/progress", s.getProgress)
 	mux.HandleFunc("PUT /api/books/{id}/progress", s.putProgress)
@@ -78,7 +80,7 @@ func newBookJSON(b store.Book) bookJSON {
 		Description: b.Description,
 		Format:      b.Format,
 		Size:        b.Size,
-		FileURL:     "/api/books/" + b.ID + "/file",
+		FileURL:     "/api/books/" + b.ID + "/file." + b.Format,
 		CreatedAt:   b.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		UpdatedAt:   b.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		Progress:    progressJSON{Percent: b.Progress.Percent},
@@ -262,6 +264,10 @@ func (s *Server) uploadBook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) bookFile(w http.ResponseWriter, r *http.Request) {
+	if name := r.PathValue("name"); name != "file" && !strings.HasPrefix(name, "file.") {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
 	b, err := s.store.Get(r.Context(), r.PathValue("id"))
 	if err != nil {
 		s.fail(w, err)

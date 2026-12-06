@@ -128,6 +128,9 @@ func TestUploadListAndDelete(t *testing.T) {
 	if book.CoverURL == "" {
 		t.Error("expected a cover url")
 	}
+	if want := "/api/books/" + book.ID + "/file.epub"; book.FileURL != want {
+		t.Errorf("file url = %q, want %q", book.FileURL, want)
+	}
 
 	// the same bytes again are rejected
 	res, _ = upload(t, srv, "piranesi-copy.epub", testEPUB(t))
