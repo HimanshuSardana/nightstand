@@ -1,0 +1,114 @@
+:root {
+  --bg: #f6f3ec;
+  --surface: #fffdf8;
+  --ink: #211f1b;
+  --muted: #6f6a60;
+  --line: #e0d9c9;
+  --accent: #9a3f2b;
+  --shadow: 0 1px 2px rgba(33, 31, 27, .06), 0 8px 24px rgba(33, 31, 27, .06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14130f;
+    --surface: #1d1c17;
+    --ink: #ebe6d9;
+    --muted: #9a938a;
+    --line: #2f2d26;
+    --accent: #d98a6c;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .3);
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 ui-serif, Georgia, "Iowan Old Style", "Times New Roman", serif;
+}
+
+body { min-height: 100dvh; }
+
+button, input, textarea, select { font: inherit; color: inherit; }
+
+button {
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: .4rem .8rem;
+}
+
+button:hover { border-color: var(--accent); }
+
+.reader-body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+
+.reader-bar {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .6rem clamp(.75rem, 3vw, 1.5rem);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font: .85rem/1.2 ui-sans-serif, system-ui, sans-serif;
+}
+
+.reader-bar .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.reader-bar button { padding: .35rem .65rem; }
+
+.reader-bar .pos { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.reader-bar progress {
+  width: 90px;
+  height: 4px;
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--line);
+}
+
+.reader-bar progress::-webkit-progress-bar { background: var(--line); }
+.reader-bar progress::-webkit-progress-value { background: var(--accent); }
+.reader-bar progress::-moz-progress-bar { background: var(--accent); }
+
+.viewer {
+  flex: 1;
+  position: relative;
+  overflow: auto;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 1.5rem 1rem;
+}
+
+.viewer canvas {
+  max-width: 100%;
+  height: auto;
+  box-shadow: var(--shadow);
+  background: #fff;
+}
+
+.note {
+  color: var(--muted);
+  font: .95rem/1.5 ui-sans-serif, system-ui, sans-serif;
+  text-align: center;
+  margin: auto;
+  max-width: 32rem;
+}
+
+@media (max-width: 560px) {
+  .reader-bar progress { display: none; }
+  .reader-bar { gap: .5rem; }
+  .viewer { padding: 1rem .25rem; }
+}

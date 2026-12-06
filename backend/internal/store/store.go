@@ -50,12 +50,21 @@ type Store struct {
 }
 
 func Open(dir string) (*Store, error) {
+	return OpenPath(dir, "")
+}
+
+// OpenPath opens a library whose sqlite file is not the default one, which is
+// how a test harness that names its own database file hands it over.
+func OpenPath(dir, dbPath string) (*Store, error) {
+	if dbPath == "" {
+		dbPath = filepath.Join(dir, "nightstand.db")
+	}
 	for _, sub := range []string{"books", "covers"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
 			return nil, err
 		}
 	}
-	dsn := "file:" + filepath.Join(dir, "nightstand.db") +
+	dsn := "file:" + dbPath +
 		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {

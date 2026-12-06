@@ -1,16 +1,13 @@
-// Package ebook reads ebook metadata and cover images out of the uploaded file.
+// Package ebook reads ebook metadata, cover images and chapter text out of the
+// uploaded file.
 package ebook
 
 import (
-	"archive/zip"
 	"bytes"
-	"encoding/xml"
 	"errors"
 	"html"
 	"io"
 	"net/http"
-	"net/url"
-	"path"
 	"strings"
 )
 
@@ -36,16 +33,24 @@ func Inspect(r io.ReaderAt, size int64, fallbackTitle string) (Metadata, error) 
 	case bytes.HasPrefix(head, []byte("%PDF-")):
 		return Metadata{Format: "pdf", Title: fallbackTitle}, nil
 	case bytes.HasPrefix(head, []byte("PK\x03\x04")):
-		meta, err := epubMetadata(r, size)
+		e, err := openEPUB(r, size)
 		if err != nil {
 			return Metadata{}, err
 		}
+		meta := e.metadata()
 		if meta.Title == "" {
 			meta.Title = fallbackTitle
 		}
 		return meta, nil
 	}
 	return Metadata{}, ErrUnsupported
+}
+
+type opfItem struct {
+	ID         string `xml:"id,attr"`
+	Href       string `xml:"href,attr"`
+	MediaType  string `xml:"media-type,attr"`
+	Properties string `xml:"properties,attr"`
 }
 
 type opfPackage struct {
@@ -59,66 +64,30 @@ type opfPackage struct {
 		} `xml:"meta"`
 	} `xml:"metadata"`
 	Manifest struct {
-		Items []struct {
-			ID         string `xml:"id,attr"`
-			Href       string `xml:"href,attr"`
-			MediaType  string `xml:"media-type,attr"`
-			Properties string `xml:"properties,attr"`
-		} `xml:"item"`
+		Items []opfItem `xml:"item"`
 	} `xml:"manifest"`
+	Spine struct {
+		ItemRefs []struct {
+			IDRef string `xml:"idref,attr"`
+		} `xml:"itemref"`
+	} `xml:"spine"`
 }
 
-func epubMetadata(r io.ReaderAt, size int64) (Metadata, error) {
-	zr, err := zip.NewReader(r, size)
-	if err != nil {
-		return Metadata{}, ErrUnsupported
-	}
-	read := func(name string) ([]byte, error) {
-		f, err := zr.Open(name)
-		if err != nil {
-			return nil, err
-		}
-		defer func() { _ = f.Close() }()
-		return io.ReadAll(f)
-	}
-	if mimetype, err := read("mimetype"); err != nil || strings.TrimSpace(string(mimetype)) != "application/epub+zip" {
-		return Metadata{}, ErrUnsupported
-	}
-
-	var container struct {
-		Rootfiles []struct {
-			FullPath string `xml:"full-path,attr"`
-		} `xml:"rootfiles>rootfile"`
-	}
-	data, err := read("META-INF/container.xml")
-	if err != nil || xml.Unmarshal(data, &container) != nil || len(container.Rootfiles) == 0 {
-		return Metadata{}, ErrUnsupported
-	}
-	opfPath := container.Rootfiles[0].FullPath
-	data, err = read(opfPath)
-	if err != nil {
-		return Metadata{}, ErrUnsupported
-	}
-	var pkg opfPackage
-	if err := xml.Unmarshal(data, &pkg); err != nil {
-		return Metadata{}, ErrUnsupported
-	}
-
+func (e *epub) metadata() Metadata {
 	meta := Metadata{
 		Format:      "epub",
-		Title:       strings.TrimSpace(first(pkg.Metadata.Title)),
-		Author:      strings.Join(cleanAuthors(pkg.Metadata.Creator), ", "),
-		Description: cleanText(first(pkg.Metadata.Description)),
+		Title:       strings.TrimSpace(first(e.pkg.Metadata.Title)),
+		Author:      strings.Join(cleanAuthors(e.pkg.Metadata.Creator), ", "),
+		Description: cleanText(first(e.pkg.Metadata.Description)),
 	}
 
 	coverID := ""
-	for _, m := range pkg.Metadata.Meta {
+	for _, m := range e.pkg.Metadata.Meta {
 		if strings.EqualFold(m.Name, "cover") {
 			coverID = strings.TrimSpace(m.Content)
 		}
 	}
-	for _, item := range pkg.Manifest.Items {
-		href := strings.Split(item.Href, "#")[0]
+	for _, item := range e.pkg.Manifest.Items {
 		if item.MediaType == "" || !strings.HasPrefix(item.MediaType, "image/") {
 			continue
 		}
@@ -128,22 +97,14 @@ func epubMetadata(r io.ReaderAt, size int64) (Metadata, error) {
 		if !wanted {
 			continue
 		}
-		decoded, err := url.PathUnescape(href)
-		if err != nil {
-			decoded = href
-		}
-		cover, err := read(path.Join(path.Dir(opfPath), decoded))
-		if err != nil {
+		cover, err := e.resource(item.Href)
+		if err != nil || !strings.HasPrefix(http.DetectContentType(cover), "image/") {
 			continue
 		}
-		meta.Cover = cover
-		meta.CoverMIME = item.MediaType
-		if !strings.HasPrefix(http.DetectContentType(cover), "image/") {
-			meta.Cover, meta.CoverMIME = nil, ""
-		}
+		meta.Cover, meta.CoverMIME = cover, item.MediaType
 		break
 	}
-	return meta, nil
+	return meta
 }
 
 func first(values []string) string {

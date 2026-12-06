@@ -5,14 +5,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"nightstand/internal/store"
+	"nightstand/internal/web"
 )
 
 const testCoverJPEG = "\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"
@@ -43,9 +44,14 @@ func testEPUB(t *testing.T) []byte {
     <dc:description>The House.</dc:description>
     <meta name="cover" content="cover"/>
   </metadata>
-  <manifest><item id="cover" href="cover.jpg" media-type="image/jpeg"/></manifest>
+  <manifest>
+    <item id="cover" href="cover.jpg" media-type="image/jpeg"/>
+    <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="ch1"/></spine>
 </package>`)
 	write("cover.jpg", testCoverJPEG)
+	write("ch1.xhtml", `<html xmlns="http://www.w3.org/1999/xhtml"><body><h1>The Statue</h1><p>There is a statue of a faun.</p></body></html>`)
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -73,8 +79,11 @@ func newTestServer(t *testing.T) (*httptest.Server, *store.Store) {
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { st.Close() })
-	web := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>library</html>")}}
-	srv := httptest.NewServer(New(st, web, 1<<20))
+	assets, err := fs.Sub(web.Assets, "assets")
+	if err != nil {
+		t.Fatalf("assets: %v", err)
+	}
+	srv := httptest.NewServer(New(st, assets, 1<<20))
 	t.Cleanup(srv.Close)
 	return srv, st
 }
@@ -294,14 +303,112 @@ func TestUnknownAPIRouteIsJSON404(t *testing.T) {
 	}
 }
 
-func TestFrontendIsServed(t *testing.T) {
+func TestPDFViewerIsServed(t *testing.T) {
 	srv, _ := newTestServer(t)
+	for _, path := range []string{"/pdf.html", "/pdf.js", "/vendor/pdfjs/pdf.min.mjs"} {
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("%s status = %d, want 200", path, res.StatusCode)
+		}
+		closeBody(t, res)
+	}
+
 	res, err := http.Get(srv.URL + "/")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closeBody(t, res)
+	if res.StatusCode != http.StatusNotFound {
+		t.Errorf("library route status = %d, want 404 (the app serves it)", res.StatusCode)
+	}
+}
+
+func TestRawUpload(t *testing.T) {
+	srv, _ := newTestServer(t)
+	epub := testEPUB(t)
+	req, err := http.NewRequest(http.MethodPost, srv.URL+"/api/books", bytes.NewReader(epub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/epub+zip")
+	req.Header.Set("X-Filename", "piranesi.epub")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("status = %d, want 201", res.StatusCode)
+	}
+	var book bookJSON
+	decodeJSON(t, res.Body, &book)
+	closeBody(t, res)
+	if book.Title != "Piranesi" || book.Format != "epub" {
+		t.Errorf("book = %+v", book)
+	}
+
+	unfiled, err := http.Post(srv.URL+"/api/books", "application/epub+zip", bytes.NewReader(epub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeBody(t, unfiled)
+	if unfiled.StatusCode != http.StatusBadRequest {
+		t.Errorf("upload without a name status = %d, want 400", unfiled.StatusCode)
+	}
+}
+
+func TestBookContent(t *testing.T) {
+	srv, _ := newTestServer(t)
+	res, book := upload(t, srv, "piranesi.epub", testEPUB(t))
+	closeBody(t, res)
+
+	res = do(t, http.MethodGet, srv.URL+"/api/books/"+book.ID+"/content", nil)
 	if res.StatusCode != http.StatusOK {
-		t.Errorf("status = %d, want 200", res.StatusCode)
+		t.Fatalf("status = %d, want 200", res.StatusCode)
+	}
+	var content struct {
+		Format   string `json:"format"`
+		Chapters []struct {
+			Index    int    `json:"index"`
+			Title    string `json:"title"`
+			Markdown string `json:"markdown"`
+		} `json:"chapters"`
+	}
+	decodeJSON(t, res.Body, &content)
+	closeBody(t, res)
+	if content.Format != "epub" || len(content.Chapters) != 1 {
+		t.Fatalf("content = %+v", content)
+	}
+	if content.Chapters[0].Title != "The Statue" {
+		t.Errorf("chapter title = %q", content.Chapters[0].Title)
+	}
+	if !strings.Contains(content.Chapters[0].Markdown, "statue of a faun") {
+		t.Errorf("chapter markdown = %q", content.Chapters[0].Markdown)
+	}
+}
+
+func TestCORSPreflight(t *testing.T) {
+	srv, _ := newTestServer(t)
+	req, err := http.NewRequest(http.MethodOptions, srv.URL+"/api/books/xyz/progress", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", "http://localhost:8765")
+	req.Header.Set("Access-Control-Request-Method", "PUT")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeBody(t, res)
+	if res.StatusCode != http.StatusNoContent {
+		t.Errorf("status = %d, want 204", res.StatusCode)
+	}
+	if got := res.Header.Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Errorf("allow origin = %q", got)
+	}
+	if got := res.Header.Get("Access-Control-Allow-Methods"); !strings.Contains(got, "PUT") {
+		t.Errorf("allow methods = %q", got)
 	}
 }

@@ -41,6 +41,7 @@ func New(st *store.Store, web fs.FS, maxUpload int64) http.Handler {
 	// file route carries one (file.epub, file.pdf).
 	mux.HandleFunc("GET /api/books/{id}/{name}", s.bookFile)
 	mux.HandleFunc("GET /api/books/{id}/cover", s.bookCover)
+	mux.HandleFunc("GET /api/books/{id}/content", s.bookContent)
 	mux.HandleFunc("GET /api/books/{id}/progress", s.getProgress)
 	mux.HandleFunc("PUT /api/books/{id}/progress", s.putProgress)
 	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
@@ -48,8 +49,29 @@ func New(st *store.Store, web fs.FS, maxUpload int64) http.Handler {
 			writeError(w, http.StatusNotFound, "not found")
 		})
 	}
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "the nightstand app does not live here; only the api does")
+	})
 	mux.Handle("GET /", http.FileServerFS(s.web))
-	return mux
+	return withCORS(mux)
+}
+
+// withCORS lets the Exact app (a different origin on the web, and a native
+// app with no origin at all) read and write the api. There are no credentials,
+// so any origin may.
+func withCORS(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header := w.Header()
+		header.Set("Access-Control-Allow-Origin", "*")
+		if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+			header.Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
+			header.Set("Access-Control-Allow-Headers", "Content-Type, X-Filename")
+			header.Set("Access-Control-Max-Age", "600")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 type progressJSON struct {
@@ -166,6 +188,22 @@ func (s *Server) deleteBook(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) uploadBook(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, s.maxUpload+(1<<20))
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		s.uploadMultipart(w, r)
+		return
+	}
+	name := r.Header.Get("X-Filename")
+	if name == "" {
+		name = r.URL.Query().Get("name")
+	}
+	if name == "" {
+		writeError(w, http.StatusBadRequest, `raw uploads name the file in the X-Filename header`)
+		return
+	}
+	s.saveUpload(w, r, r.Body, name)
+}
+
+func (s *Server) uploadMultipart(w http.ResponseWriter, r *http.Request) {
 	reader, err := r.MultipartReader()
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "expected a multipart upload")
@@ -190,7 +228,12 @@ func (s *Server) uploadBook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, `missing "file" field`)
 		return
 	}
+	s.saveUpload(w, r, part, part.FileName())
+}
 
+// saveUpload streams body to a temp file, keeps its hash, then files it under
+// the library once the book is known to be new.
+func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request, body io.Reader, name string) {
 	tmp, err := s.store.TempFile()
 	if err != nil {
 		s.fail(w, err)
@@ -198,14 +241,14 @@ func (s *Server) uploadBook(w http.ResponseWriter, r *http.Request) {
 	}
 	keepTemp := false
 	defer func() {
-		tmp.Close()
+		_ = tmp.Close()
 		if !keepTemp {
-			os.Remove(tmp.Name())
+			_ = os.Remove(tmp.Name())
 		}
 	}()
 
 	hash := sha256.New()
-	size, err := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(part, s.maxUpload+1))
+	size, err := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(body, s.maxUpload+1))
 	if err != nil {
 		s.uploadError(w, err)
 		return
@@ -219,7 +262,7 @@ func (s *Server) uploadBook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := filepath.Base(part.FileName())
+	name = filepath.Base(name)
 	fallbackTitle := strings.TrimSuffix(name, filepath.Ext(name))
 	meta, err := ebook.Inspect(tmp, size, fallbackTitle)
 	if err != nil {
@@ -250,7 +293,7 @@ func (s *Server) uploadBook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := os.Rename(tmp.Name(), s.store.BookPath(book)); err != nil {
-		s.store.Delete(r.Context(), book.ID)
+		_ = s.store.Delete(r.Context(), book.ID)
 		s.fail(w, err)
 		return
 	}
@@ -261,6 +304,33 @@ func (s *Server) uploadBook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusCreated, newBookJSON(book))
+}
+
+func (s *Server) bookContent(w http.ResponseWriter, r *http.Request) {
+	b, err := s.store.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	response := struct {
+		Format   string          `json:"format"`
+		Chapters []ebook.Chapter `json:"chapters"`
+	}{Format: b.Format, Chapters: []ebook.Chapter{}}
+	if b.Format == "epub" {
+		f, err := os.Open(s.store.BookPath(b))
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		defer func() { _ = f.Close() }()
+		chapters, err := ebook.Chapters(f, b.Size)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		response.Chapters = chapters
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (s *Server) bookFile(w http.ResponseWriter, r *http.Request) {

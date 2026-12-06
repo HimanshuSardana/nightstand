@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"embed"
 	"errors"
 	"flag"
 	"io/fs"
@@ -10,27 +9,49 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"nightstand/internal/api"
 	"nightstand/internal/store"
+	"nightstand/internal/web"
 )
 
-//go:embed all:web
-var embeddedWeb embed.FS
+func envDefaults() (addr, data, db string) {
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8000"
+	}
+	addr = ":" + port
+	data = "./data"
+	if db = os.Getenv("DB"); db != "" {
+		data = filepath.Dir(db)
+	}
+	if v := os.Getenv("NIGHTSTAND_ADDR"); v != "" {
+		addr = v
+	}
+	if v := os.Getenv("NIGHTSTAND_DATA"); v != "" {
+		data = v
+	}
+	return addr, data, db
+}
 
 func main() {
-	addr := flag.String("addr", ":8000", "address to listen on")
-	dataDir := flag.String("data", "./data", "directory for the database and book files")
+	// PORT and DB are what a test harness (Exact's) hands a server; the flags win
+	// when a person names them.
+	defAddr, defData, defDB := envDefaults()
+	addr := flag.String("addr", defAddr, "address to listen on")
+	dataDir := flag.String("data", defData, "directory for the database and book files")
+	dbPath := flag.String("db", defDB, "sqlite database file (default <data>/nightstand.db)")
 	maxUploadMB := flag.Int64("max-upload-mb", 200, "maximum upload size in megabytes")
 	flag.Parse()
 
-	web, err := fs.Sub(embeddedWeb, "web")
+	assets, err := fs.Sub(web.Assets, "assets")
 	if err != nil {
 		log.Fatal(err)
 	}
-	st, err := store.Open(*dataDir)
+	st, err := store.OpenPath(*dataDir, *dbPath)
 	if err != nil {
 		log.Fatalf("open store: %v", err)
 	}
@@ -38,7 +59,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           api.New(st, web, *maxUploadMB<<20),
+		Handler:           api.New(st, assets, *maxUploadMB<<20),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
