@@ -3,24 +3,78 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>nightstand</title>
+  <title>Nightstand</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%239a3f2b'/%3E%3Cpath d='M9 8h10a4 4 0 0 1 4 4v12H13a4 4 0 0 1-4-4Z' fill='%23f6f3ec'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/app.css">
 </head>
-<body>
-  <header class="topbar">
-    <h1>nightstand</h1>
-    <label class="upload" id="upload-label">
-      Add a book
-      <input type="file" id="file" accept=".pdf,.epub,application/pdf,application/epub+zip" multiple hidden>
-    </label>
-  </header>
+<body class="shell">
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-library" viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+    <symbol id="i-reading" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v16l-7-4-7 4V4a1 1 0 0 1 1-1Z"/></symbol>
+    <symbol id="i-finished" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11"/></symbol>
+    <symbol id="i-add" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+    <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/><path d="M20 5v14"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2V5Z"/><path d="M8 3v18"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+  </svg>
 
-  <p class="status" id="status" role="status" hidden></p>
+  <div class="rail" id="rail">
+    <div class="rail-top">
+      <button type="button" class="rail-button" data-section="all" title="Library" aria-label="Library">
+        <svg class="icon"><use href="#i-library"></use></svg>
+      </button>
+      <button type="button" class="rail-button" data-section="reading" title="Reading" aria-label="Reading">
+        <svg class="icon"><use href="#i-reading"></use></svg>
+      </button>
+      <button type="button" class="rail-button" data-section="finished" title="Finished" aria-label="Finished">
+        <svg class="icon"><use href="#i-finished"></use></svg>
+      </button>
+      <button type="button" class="rail-button" id="add-book" title="Add a book" aria-label="Add a book">
+        <svg class="icon"><use href="#i-add"></use></svg>
+      </button>
+    </div>
+    <div class="rail-bottom">
+      <button type="button" class="rail-button" id="open-settings" title="Settings" aria-label="Settings">
+        <svg class="icon"><use href="#i-settings"></use></svg>
+      </button>
+      <button type="button" class="rail-button" id="collapse-rail" title="Hide sidebar" aria-label="Hide sidebar">
+        <svg class="icon"><use href="#i-collapse"></use></svg>
+      </button>
+    </div>
+  </div>
 
-  <main class="library" id="library">
-    <p class="empty">Loading library…</p>
-  </main>
+  <div class="work">
+    <div class="tabbar" role="tablist" aria-label="Open books">
+      <div class="tabs" id="tabs"></div>
+      <button type="button" class="tab-new" id="new-tab" title="Library" aria-label="Library">
+        <svg class="icon"><use href="#i-add"></use></svg>
+      </button>
+      <button type="button" class="rail-button rail-open" id="open-rail" title="Show sidebar" aria-label="Show sidebar" hidden>
+        <svg class="icon"><use href="#i-expand"></use></svg>
+      </button>
+    </div>
+
+    <main class="panes" id="panes">
+      <section class="pane" id="pane-library" role="tabpanel">
+        <div class="library-pane">
+          <div class="library-head">
+            <h1 id="section-title">Library</h1>
+            <p class="status" id="status" role="status" hidden></p>
+          </div>
+          <div class="library" id="library">
+            <p class="empty">Loading library…</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <input type="file" id="file" accept=".pdf,.epub,application/pdf,application/epub+zip" multiple hidden>
 
   <dialog id="edit-dialog">
     <form id="edit-form">
@@ -37,6 +91,17 @@
       <menu>
         <button type="button" id="edit-cancel">Cancel</button>
         <button type="submit" class="primary">Save</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog">
+    <form method="dialog">
+      <h2>Nightstand</h2>
+      <p class="muted">Single-user library, served by the Go api in this binary.</p>
+      <p class="muted" id="settings-server"></p>
+      <menu>
+        <button value="close" class="primary">Done</button>
       </menu>
     </form>
   </dialog>

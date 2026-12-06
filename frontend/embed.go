@@ -4,5 +4,5 @@ package frontend
 
 import "embed"
 
-//go:embed index.html app.js reader.html reader.js style.css vendor
+//go:embed index.html app.js app.css reader.html reader.js style.css vendor
 var Assets embed.FS

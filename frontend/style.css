@@ -257,6 +257,8 @@ dialog menu {
 
 .reader-bar button { padding: .35rem .65rem; }
 
+html.embed .reader-bar .back { display: none; }
+
 .reader-bar a {
   font: 1.15rem/1 ui-sans-serif, system-ui, sans-serif;
   text-decoration: none;

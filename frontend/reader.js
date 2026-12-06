@@ -30,9 +30,15 @@ async function flushProgress() {
   }
 }
 
+function notifyShell(percent) {
+  if (window === window.parent || !bookId) return;
+  window.parent.postMessage({ source: "nightstand-reader", bookId, percent }, "*");
+}
+
 function saveProgress(location, percent) {
   pendingProgress = { location, percent };
   progressEl.value = percent || 0;
+  notifyShell(percent);
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushProgress, 800);
 }
@@ -142,6 +148,15 @@ async function openEPUB() {
     allowScriptedContent: false,
   });
 
+  // A book ships its own colours; keep them legible on this host's page.
+  const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  rendition.themes.register("nightstand", {
+    body: { color: dark ? "#ebe6d9" : "#211f1b", background: "transparent" },
+    a: { color: dark ? "#d98a6c" : "#9a3f2b" },
+    "h1, h2, h3, h4, h5, h6": { color: dark ? "#f4efe3" : "#17150f" },
+  });
+  rendition.themes.select("nightstand");
+
   let locationsReady = false;
   let lastLocation = null;
 
@@ -231,6 +246,7 @@ async function init() {
     return;
   }
   book = await response.json();
+  notifyShell(book.progress?.percent ?? 0);
   titleEl.textContent = book.title;
   titleEl.title = book.author ? `${book.title} — ${book.author}` : book.title;
   document.title = `${book.title} · nightstand`;

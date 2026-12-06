@@ -10,9 +10,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"testing/fstest"
 
 	"nightstand/backend/internal/store"
+	"nightstand/frontend"
 )
 
 const testCoverJPEG = "\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"
@@ -73,8 +73,7 @@ func newTestServer(t *testing.T) (*httptest.Server, *store.Store) {
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { st.Close() })
-	web := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>library</html>")}}
-	srv := httptest.NewServer(New(st, web, 1<<20))
+	srv := httptest.NewServer(New(st, frontend.Assets, 1<<20))
 	t.Cleanup(srv.Close)
 	return srv, st
 }
@@ -296,12 +295,30 @@ func TestUnknownAPIRouteIsJSON404(t *testing.T) {
 
 func TestFrontendIsServed(t *testing.T) {
 	srv, _ := newTestServer(t)
+	for _, path := range []string{"/", "/app.css", "/app.js", "/reader.html", "/vendor/epubjs/epub.min.js"} {
+		res, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("%s status = %d, want 200", path, res.StatusCode)
+		}
+		closeBody(t, res)
+	}
+
+	// The shell is the app's entry point, not the bare library page.
 	res, err := http.Get(srv.URL + "/")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closeBody(t, res)
-	if res.StatusCode != http.StatusOK {
-		t.Errorf("status = %d, want 200", res.StatusCode)
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<title>Nightstand</title>", `id="tabs"`, `id="rail"`} {
+		if !strings.Contains(string(body), want) {
+			t.Errorf("the shell is missing %s", want)
+		}
 	}
 }

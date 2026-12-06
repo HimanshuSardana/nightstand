@@ -6,10 +6,17 @@
   <title>nightstand</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%239a3f2b'/%3E%3Cpath d='M9 8h10a4 4 0 0 1 4 4v12H13a4 4 0 0 1-4-4Z' fill='%23f6f3ec'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
+  <script>
+    // Inside the app's tab the shell owns the chrome, so the reader drops its
+    // own way back to the library.
+    if (new URLSearchParams(location.search).has("embed")) {
+      document.documentElement.classList.add("embed");
+    }
+  </script>
 </head>
 <body class="reader-body">
   <header class="reader-bar">
-    <a href="/" title="Back to library" aria-label="Back to library">←</a>
+    <a href="/" class="back" title="Back to library" aria-label="Back to library">←</a>
     <span class="title" id="title">Loading…</span>
     <progress id="progress" value="0" max="1"></progress>
     <span class="pos" id="pos"></span>
