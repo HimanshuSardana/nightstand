@@ -13,6 +13,7 @@ function h(tag, attrs = {}, children = []) {
   for (const [key, value] of Object.entries(attrs)) {
     if (value === undefined || value === null || value === false) continue;
     if (key === "class") node.className = value;
+    else if (key.startsWith("on")) node[key] = value;
     else node.setAttribute(key, value === true ? "" : value);
   }
   for (const child of [].concat(children)) {
@@ -85,7 +86,8 @@ async function refresh() {
   }
 }
 
-async function uploadFiles(files) {
+async function uploadFiles(fileList) {
+  const files = [...fileList];
   if (!files.length) return;
   fileInput.value = "";
   uploadLabel.setAttribute("aria-busy", "true");
@@ -111,11 +113,13 @@ async function uploadFiles(files) {
 
 function openEdit(book) {
   editingId = book.id;
-  editForm.title.value = book.title;
-  editForm.author.value = book.author || "";
-  editForm.description.value = book.description || "";
+  const fields = editForm.elements;
+  fields.title.value = book.title;
+  fields.author.value = book.author || "";
+  fields.description.value = book.description || "";
   editDialog.showModal();
-  editForm.title.focus();
+  fields.title.focus();
+  fields.title.select();
 }
 
 async function removeBook(book) {
@@ -133,10 +137,11 @@ fileInput.addEventListener("change", () => uploadFiles(fileInput.files));
 
 editForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  const fields = editForm.elements;
   const payload = {
-    title: editForm.title.value.trim(),
-    author: editForm.author.value.trim(),
-    description: editForm.description.value.trim(),
+    title: fields.title.value.trim(),
+    author: fields.author.value.trim(),
+    description: fields.description.value.trim(),
   };
   try {
     await api(`/api/books/${encodeURIComponent(editingId)}`, {
