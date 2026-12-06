@@ -5,12 +5,14 @@ page and an in-browser reader on port 8000; books and reading progress stay on
 your disk.
 
 ```bash
-go build -o nightstand .
+go build -o nightstand ./backend
 ./nightstand            # http://localhost:8000, data in ./data
 ```
 
 No database server, no Node build step, no accounts. SQLite is compiled in and
-the frontend ships inside the binary.
+the frontend ships inside the binary: `frontend/` is embedded by the
+`nightstand/frontend` package, `backend/` is the server. One module at the root
+holds both.
 
 ## Features
 
@@ -38,8 +40,11 @@ build, so `CGO_ENABLED=0` works.
 
 ```bash
 git clone <repo> nightstand && cd nightstand
-go build -o nightstand .
+go build -o nightstand ./backend
 ```
+
+Editing `frontend/` needs no rebuild of anything else; editing Go needs the
+build again because the assets are compiled in.
 
 ## Usage
 
@@ -104,7 +109,7 @@ checked by hand in Chromium.
   the last write wins.
 - No annotation, highlight, bookmark or in-book search support. There is a table
   of contents for EPUBs and nothing equivalent for PDFs.
-- Reading a book downloads the whole file (PDF.js keeps it in memory), so very
-  large PDFs are heavy on the browser.
+- pdf.js and epub.js fetch the book in ranges but keep what they have read in
+  memory, so very large books are heavy in the browser.
 - The schema is versioned with `PRAGMA user_version` but version 1 is the only
   version, so there are no migrations to run yet.
