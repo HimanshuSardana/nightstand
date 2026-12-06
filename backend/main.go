@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"embed"
 	"errors"
 	"flag"
-	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -13,12 +11,10 @@ import (
 	"syscall"
 	"time"
 
-	"nightstand/internal/api"
-	"nightstand/internal/store"
+	"nightstand/backend/internal/api"
+	"nightstand/backend/internal/store"
+	"nightstand/frontend"
 )
-
-//go:embed all:web
-var embeddedWeb embed.FS
 
 func main() {
 	addr := flag.String("addr", ":8000", "address to listen on")
@@ -26,10 +22,6 @@ func main() {
 	maxUploadMB := flag.Int64("max-upload-mb", 200, "maximum upload size in megabytes")
 	flag.Parse()
 
-	web, err := fs.Sub(embeddedWeb, "web")
-	if err != nil {
-		log.Fatal(err)
-	}
 	st, err := store.Open(*dataDir)
 	if err != nil {
 		log.Fatalf("open store: %v", err)
@@ -38,7 +30,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           api.New(st, web, *maxUploadMB<<20),
+		Handler:           api.New(st, frontend.Assets, *maxUploadMB<<20),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

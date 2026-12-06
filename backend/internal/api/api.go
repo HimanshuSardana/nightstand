@@ -17,8 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"nightstand/internal/ebook"
-	"nightstand/internal/store"
+	"nightstand/backend/internal/ebook"
+	"nightstand/backend/internal/store"
 )
 
 const maxLocationBytes = 8 << 10

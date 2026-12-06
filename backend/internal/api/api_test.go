@@ -12,7 +12,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"nightstand/internal/store"
+	"nightstand/backend/internal/store"
 )
 
 const testCoverJPEG = "\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"

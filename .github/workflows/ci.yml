@@ -81,7 +81,8 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
-        run: go build -trimpath -ldflags="-s -w" -o nightstand-$GOOS-$GOARCH .
+        # The app is embedded from frontend/, so this one file pair is the whole build.
+        run: go build -trimpath -ldflags="-s -w" -o nightstand-$GOOS-$GOARCH ./backend
       - uses: actions/upload-artifact@v4
         with:
           name: nightstand-${{ matrix.goos }}-${{ matrix.goarch }}
