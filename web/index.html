@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>nightstand</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>nightstand</h1>
+    <label class="upload" id="upload-label">
+      Add a book
+      <input type="file" id="file" accept=".pdf,.epub,application/pdf,application/epub+zip" multiple hidden>
+    </label>
+  </header>
+
+  <p class="status" id="status" role="status" hidden></p>
+
+  <main class="library" id="library">
+    <p class="empty">Loading library…</p>
+  </main>
+
+  <dialog id="edit-dialog">
+    <form id="edit-form">
+      <h2>Edit details</h2>
+      <label>Title
+        <input name="title" required maxlength="300">
+      </label>
+      <label>Author
+        <input name="author" maxlength="300">
+      </label>
+      <label>Description
+        <textarea name="description" rows="4" maxlength="4000"></textarea>
+      </label>
+      <menu>
+        <button type="button" id="edit-cancel">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
