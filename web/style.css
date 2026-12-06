@@ -97,7 +97,7 @@ a { color: inherit; }
 
 .library {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: clamp(1rem, 2.5vw, 1.75rem);
   padding: clamp(1.25rem, 4vw, 3rem);
 }
@@ -257,6 +257,15 @@ dialog menu {
 
 .reader-bar button { padding: .35rem .65rem; }
 
+.reader-bar a {
+  font: 1.15rem/1 ui-sans-serif, system-ui, sans-serif;
+  text-decoration: none;
+  padding: .2rem .4rem;
+  border-radius: 6px;
+}
+
+.reader-bar a:hover { background: var(--bg); }
+
 .reader-bar .pos { color: var(--muted); font-variant-numeric: tabular-nums; }
 
 .reader-bar progress {
@@ -288,6 +297,11 @@ dialog menu {
   height: auto;
   box-shadow: var(--shadow);
   background: #fff;
+}
+
+.viewer .epub-page {
+  width: min(740px, 100%);
+  height: 100%;
 }
 
 .viewer iframe { border: 0; }
@@ -323,3 +337,9 @@ dialog menu {
 .toc li a:hover { background: var(--bg); }
 
 .toc li li a { padding-left: 1.5rem; font-size: .85rem; color: var(--muted); }
+
+@media (max-width: 560px) {
+  .reader-bar progress { display: none; }
+  .reader-bar { gap: .5rem; }
+  .viewer { padding: 1rem .25rem; }
+}

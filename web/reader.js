@@ -77,13 +77,25 @@ async function openPDF(pdfjsLib) {
   const ctx = canvas.getContext("2d");
   viewer.replaceChildren(canvas);
 
-  async function render() {
+  // Renders are serialized: pdf.js forbids drawing to a canvas that is still
+  // busy, and the token drops pages that were turned past while queued.
+  let queue = Promise.resolve();
+
+  function render() {
     const token = ++renderToken;
+    queue = queue.then(() => renderNow(token));
+    return queue;
+  }
+
+  async function renderNow(token) {
+    if (token !== renderToken) return;
     const pdfPage = await doc.getPage(page);
     if (token !== renderToken) return;
     const unscaled = pdfPage.getViewport({ scale: 1 });
-    const available = Math.max(viewer.clientWidth - 32, 240);
-    const scale = Math.min(available / unscaled.width, 2.5);
+    const availableWidth = Math.max(viewer.clientWidth - 32, 240);
+    const availableHeight = Math.max(viewer.clientHeight - 32, 240);
+    let scale = Math.min(availableWidth / unscaled.width, availableHeight / unscaled.height, 2.5);
+    if (scale < 0.5) scale = Math.min(availableWidth / unscaled.width, 2.5);
     const viewport = pdfPage.getViewport({ scale });
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.floor(viewport.width * dpr);
@@ -118,8 +130,11 @@ async function openPDF(pdfjsLib) {
 }
 
 async function openEPUB() {
+  const column = document.createElement("div");
+  column.className = "epub-page";
+  viewer.replaceChildren(column);
   const epubBook = window.ePub(book.fileUrl);
-  const rendition = epubBook.renderTo(viewer, {
+  const rendition = epubBook.renderTo(column, {
     width: "100%",
     height: "100%",
     flow: "paginated",
