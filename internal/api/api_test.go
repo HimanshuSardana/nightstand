@@ -1,0 +1,290 @@
+package api
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"nightstand/internal/store"
+)
+
+const testCoverJPEG = "\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"
+
+func testEPUB(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	write := func(name, body string) {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(w, body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("mimetype", "application/epub+zip")
+	write("META-INF/container.xml", `<?xml version="1.0"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+</container>`)
+	write("content.opf", `<?xml version="1.0"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Piranesi</dc:title>
+    <dc:creator>Susanna Clarke</dc:creator>
+    <dc:description>The House.</dc:description>
+    <meta name="cover" content="cover"/>
+  </metadata>
+  <manifest><item id="cover" href="cover.jpg" media-type="image/jpeg"/></manifest>
+</package>`)
+	write("cover.jpg", testCoverJPEG)
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func newTestServer(t *testing.T) (*httptest.Server, *store.Store) {
+	t.Helper()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { st.Close() })
+	web := fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>library</html>")}}
+	srv := httptest.NewServer(New(st, web, 1<<20))
+	t.Cleanup(srv.Close)
+	return srv, st
+}
+
+func upload(t *testing.T, srv *httptest.Server, name string, data []byte) (*http.Response, bookJSON) {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	part, err := mw.CreateFormFile("file", name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	mw.Close()
+
+	res, err := http.Post(srv.URL+"/api/books", mw.FormDataContentType(), &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var book bookJSON
+	_ = json.NewDecoder(res.Body).Decode(&book)
+	return res, book
+}
+
+func do(t *testing.T, method, url string, payload any) *http.Response {
+	t.Helper()
+	var body io.Reader
+	if payload != nil {
+		data, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body = bytes.NewReader(data)
+	}
+	req, err := http.NewRequest(method, url, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func TestUploadListAndDelete(t *testing.T) {
+	srv, st := newTestServer(t)
+
+	res, book := upload(t, srv, "piranesi.epub", testEPUB(t))
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("upload status = %d, want 201", res.StatusCode)
+	}
+	if book.ID == "" || book.Title != "Piranesi" || book.Author != "Susanna Clarke" {
+		t.Fatalf("uploaded book = %+v", book)
+	}
+	if book.Description != "The House." {
+		t.Errorf("description = %q", book.Description)
+	}
+	if book.CoverURL == "" {
+		t.Error("expected a cover url")
+	}
+
+	// the same bytes again are rejected
+	res, _ = upload(t, srv, "piranesi-copy.epub", testEPUB(t))
+	if res.StatusCode != http.StatusConflict {
+		t.Errorf("duplicate upload status = %d, want 409", res.StatusCode)
+	}
+
+	var books []bookJSON
+	res = do(t, http.MethodGet, srv.URL+"/api/books", nil)
+	if err := json.NewDecoder(res.Body).Decode(&books); err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if len(books) != 1 || books[0].ID != book.ID {
+		t.Fatalf("list = %+v", books)
+	}
+
+	res = do(t, http.MethodGet, srv.URL+book.CoverURL, nil)
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/jpeg" {
+		t.Errorf("cover status = %d, content type = %q", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	res.Body.Close()
+
+	res = do(t, http.MethodDelete, srv.URL+"/api/books/"+book.ID, nil)
+	if res.StatusCode != http.StatusNoContent {
+		t.Errorf("delete status = %d, want 204", res.StatusCode)
+	}
+	res.Body.Close()
+	if _, err := st.Get(t.Context(), book.ID); err == nil {
+		t.Error("book still in store after delete")
+	}
+	res = do(t, http.MethodGet, srv.URL+"/api/books/"+book.ID, nil)
+	if res.StatusCode != http.StatusNotFound {
+		t.Errorf("get deleted book status = %d, want 404", res.StatusCode)
+	}
+	res.Body.Close()
+}
+
+func TestUploadRejectsUnsupportedFile(t *testing.T) {
+	srv, _ := newTestServer(t)
+	res, _ := upload(t, srv, "notes.txt", []byte("just some text"))
+	if res.StatusCode != http.StatusUnsupportedMediaType {
+		t.Errorf("status = %d, want 415", res.StatusCode)
+	}
+}
+
+func TestBookFileSupportsRanges(t *testing.T) {
+	srv, _ := newTestServer(t)
+	res, book := upload(t, srv, "piranesi.epub", testEPUB(t))
+	res.Body.Close()
+
+	req, err := http.NewRequest(http.MethodGet, srv.URL+book.FileURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Range", "bytes=0-3")
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusPartialContent {
+		t.Fatalf("status = %d, want 206", res.StatusCode)
+	}
+	if got := res.Header.Get("Content-Type"); got != "application/epub+zip" {
+		t.Errorf("content type = %q", got)
+	}
+	data, _ := io.ReadAll(res.Body)
+	if string(data) != "PK\x03\x04" {
+		t.Errorf("range body = %q", data)
+	}
+}
+
+func TestMetadataAndProgress(t *testing.T) {
+	srv, _ := newTestServer(t)
+	res, book := upload(t, srv, "piranesi.epub", testEPUB(t))
+	res.Body.Close()
+
+	res = do(t, http.MethodPatch, srv.URL+"/api/books/"+book.ID, map[string]string{
+		"title":       "  Piranesi (illustrated)  ",
+		"author":      "",
+		"description": "A house of statues.",
+	})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("patch status = %d", res.StatusCode)
+	}
+	var patched bookJSON
+	json.NewDecoder(res.Body).Decode(&patched)
+	res.Body.Close()
+	if patched.Title != "Piranesi (illustrated)" || patched.Description != "A house of statues." {
+		t.Errorf("patched = %+v", patched)
+	}
+
+	res = do(t, http.MethodPatch, srv.URL+"/api/books/"+book.ID, map[string]string{"title": "   "})
+	if res.StatusCode != http.StatusBadRequest {
+		t.Errorf("blank title status = %d, want 400", res.StatusCode)
+	}
+	res.Body.Close()
+
+	res = do(t, http.MethodPut, srv.URL+"/api/books/"+book.ID+"/progress", map[string]any{
+		"location": map[string]string{"cfi": "epubcfi(/6/4!/4/2)"},
+		"percent":  0.31,
+	})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("put progress status = %d", res.StatusCode)
+	}
+	var progress progressJSON
+	json.NewDecoder(res.Body).Decode(&progress)
+	res.Body.Close()
+	if progress.Percent != 0.31 || !strings.Contains(string(progress.Location), "epubcfi") {
+		t.Errorf("progress = %+v (location %s)", progress, progress.Location)
+	}
+
+	var fetched bookJSON
+	res = do(t, http.MethodGet, srv.URL+"/api/books/"+book.ID, nil)
+	json.NewDecoder(res.Body).Decode(&fetched)
+	res.Body.Close()
+	if fetched.Progress.Percent != 0.31 || len(fetched.Progress.Location) == 0 {
+		t.Errorf("book progress = %+v", fetched.Progress)
+	}
+
+	res = do(t, http.MethodPut, srv.URL+"/api/books/"+book.ID+"/progress", map[string]any{
+		"location": map[string]string{"page": "not a number"},
+		"percent":  0.1,
+	})
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Errorf("arbitrary json location status = %d, want 200", res.StatusCode)
+	}
+
+	res = do(t, http.MethodPut, srv.URL+"/api/books/nope/progress", map[string]any{"percent": 0.1})
+	res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Errorf("progress on missing book status = %d, want 404", res.StatusCode)
+	}
+}
+
+func TestUnknownAPIRouteIsJSON404(t *testing.T) {
+	srv, _ := newTestServer(t)
+	res := do(t, http.MethodGet, srv.URL+"/api/nope", nil)
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", res.StatusCode)
+	}
+	if got := res.Header.Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
+		t.Errorf("content type = %q", got)
+	}
+}
+
+func TestFrontendIsServed(t *testing.T) {
+	srv, _ := newTestServer(t)
+	res, err := http.Get(srv.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Errorf("status = %d, want 200", res.StatusCode)
+	}
+}
