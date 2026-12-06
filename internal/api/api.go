@@ -278,7 +278,7 @@ func (s *Server) bookFile(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	w.Header().Set("Content-Type", contentTypeFor(b.Format))
 	w.Header().Set("Content-Disposition", `inline; filename="`+b.ID+`.`+b.Format+`"`)
 	http.ServeContent(w, r, "", b.CreatedAt, f)
@@ -295,7 +295,7 @@ func (s *Server) bookCover(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no cover")
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	w.Header().Set("Content-Type", b.CoverMIME)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	http.ServeContent(w, r, "", b.UpdatedAt, f)

@@ -52,6 +52,20 @@ func testEPUB(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
+func decodeJSON(t *testing.T, r io.Reader, v any) {
+	t.Helper()
+	if err := json.NewDecoder(r).Decode(v); err != nil {
+		t.Fatalf("decode json: %v", err)
+	}
+}
+
+func closeBody(t *testing.T, res *http.Response) {
+	t.Helper()
+	if err := res.Body.Close(); err != nil {
+		t.Errorf("close body: %v", err)
+	}
+}
+
 func newTestServer(t *testing.T) (*httptest.Server, *store.Store) {
 	t.Helper()
 	st, err := store.Open(t.TempDir())
@@ -76,15 +90,17 @@ func upload(t *testing.T, srv *httptest.Server, name string, data []byte) (*http
 	if _, err := part.Write(data); err != nil {
 		t.Fatal(err)
 	}
-	mw.Close()
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	res, err := http.Post(srv.URL+"/api/books", mw.FormDataContentType(), &body)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer closeBody(t, res)
 	var book bookJSON
-	_ = json.NewDecoder(res.Body).Decode(&book)
+	decodeJSON(t, res.Body, &book)
 	return res, book
 }
 
@@ -140,10 +156,8 @@ func TestUploadListAndDelete(t *testing.T) {
 
 	var books []bookJSON
 	res = do(t, http.MethodGet, srv.URL+"/api/books", nil)
-	if err := json.NewDecoder(res.Body).Decode(&books); err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
+	decodeJSON(t, res.Body, &books)
+	closeBody(t, res)
 	if len(books) != 1 || books[0].ID != book.ID {
 		t.Fatalf("list = %+v", books)
 	}
@@ -152,13 +166,13 @@ func TestUploadListAndDelete(t *testing.T) {
 	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/jpeg" {
 		t.Errorf("cover status = %d, content type = %q", res.StatusCode, res.Header.Get("Content-Type"))
 	}
-	res.Body.Close()
+	closeBody(t, res)
 
 	res = do(t, http.MethodDelete, srv.URL+"/api/books/"+book.ID, nil)
 	if res.StatusCode != http.StatusNoContent {
 		t.Errorf("delete status = %d, want 204", res.StatusCode)
 	}
-	res.Body.Close()
+	closeBody(t, res)
 	if _, err := st.Get(t.Context(), book.ID); err == nil {
 		t.Error("book still in store after delete")
 	}
@@ -166,7 +180,7 @@ func TestUploadListAndDelete(t *testing.T) {
 	if res.StatusCode != http.StatusNotFound {
 		t.Errorf("get deleted book status = %d, want 404", res.StatusCode)
 	}
-	res.Body.Close()
+	closeBody(t, res)
 }
 
 func TestUploadRejectsUnsupportedFile(t *testing.T) {
@@ -180,7 +194,7 @@ func TestUploadRejectsUnsupportedFile(t *testing.T) {
 func TestBookFileSupportsRanges(t *testing.T) {
 	srv, _ := newTestServer(t)
 	res, book := upload(t, srv, "piranesi.epub", testEPUB(t))
-	res.Body.Close()
+	closeBody(t, res)
 
 	req, err := http.NewRequest(http.MethodGet, srv.URL+book.FileURL, nil)
 	if err != nil {
@@ -191,7 +205,7 @@ func TestBookFileSupportsRanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer closeBody(t, res)
 	if res.StatusCode != http.StatusPartialContent {
 		t.Fatalf("status = %d, want 206", res.StatusCode)
 	}
@@ -207,7 +221,7 @@ func TestBookFileSupportsRanges(t *testing.T) {
 func TestMetadataAndProgress(t *testing.T) {
 	srv, _ := newTestServer(t)
 	res, book := upload(t, srv, "piranesi.epub", testEPUB(t))
-	res.Body.Close()
+	closeBody(t, res)
 
 	res = do(t, http.MethodPatch, srv.URL+"/api/books/"+book.ID, map[string]string{
 		"title":       "  Piranesi (illustrated)  ",
@@ -218,8 +232,8 @@ func TestMetadataAndProgress(t *testing.T) {
 		t.Fatalf("patch status = %d", res.StatusCode)
 	}
 	var patched bookJSON
-	json.NewDecoder(res.Body).Decode(&patched)
-	res.Body.Close()
+	decodeJSON(t, res.Body, &patched)
+	closeBody(t, res)
 	if patched.Title != "Piranesi (illustrated)" || patched.Description != "A house of statues." {
 		t.Errorf("patched = %+v", patched)
 	}
@@ -228,7 +242,7 @@ func TestMetadataAndProgress(t *testing.T) {
 	if res.StatusCode != http.StatusBadRequest {
 		t.Errorf("blank title status = %d, want 400", res.StatusCode)
 	}
-	res.Body.Close()
+	closeBody(t, res)
 
 	res = do(t, http.MethodPut, srv.URL+"/api/books/"+book.ID+"/progress", map[string]any{
 		"location": map[string]string{"cfi": "epubcfi(/6/4!/4/2)"},
@@ -238,16 +252,16 @@ func TestMetadataAndProgress(t *testing.T) {
 		t.Fatalf("put progress status = %d", res.StatusCode)
 	}
 	var progress progressJSON
-	json.NewDecoder(res.Body).Decode(&progress)
-	res.Body.Close()
+	decodeJSON(t, res.Body, &progress)
+	closeBody(t, res)
 	if progress.Percent != 0.31 || !strings.Contains(string(progress.Location), "epubcfi") {
 		t.Errorf("progress = %+v (location %s)", progress, progress.Location)
 	}
 
 	var fetched bookJSON
 	res = do(t, http.MethodGet, srv.URL+"/api/books/"+book.ID, nil)
-	json.NewDecoder(res.Body).Decode(&fetched)
-	res.Body.Close()
+	decodeJSON(t, res.Body, &fetched)
+	closeBody(t, res)
 	if fetched.Progress.Percent != 0.31 || len(fetched.Progress.Location) == 0 {
 		t.Errorf("book progress = %+v", fetched.Progress)
 	}
@@ -256,13 +270,13 @@ func TestMetadataAndProgress(t *testing.T) {
 		"location": map[string]string{"page": "not a number"},
 		"percent":  0.1,
 	})
-	res.Body.Close()
+	closeBody(t, res)
 	if res.StatusCode != http.StatusOK {
 		t.Errorf("arbitrary json location status = %d, want 200", res.StatusCode)
 	}
 
 	res = do(t, http.MethodPut, srv.URL+"/api/books/nope/progress", map[string]any{"percent": 0.1})
-	res.Body.Close()
+	closeBody(t, res)
 	if res.StatusCode != http.StatusNotFound {
 		t.Errorf("progress on missing book status = %d, want 404", res.StatusCode)
 	}
@@ -271,7 +285,7 @@ func TestMetadataAndProgress(t *testing.T) {
 func TestUnknownAPIRouteIsJSON404(t *testing.T) {
 	srv, _ := newTestServer(t)
 	res := do(t, http.MethodGet, srv.URL+"/api/nope", nil)
-	defer res.Body.Close()
+	defer closeBody(t, res)
 	if res.StatusCode != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", res.StatusCode)
 	}
@@ -286,7 +300,7 @@ func TestFrontendIsServed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer closeBody(t, res)
 	if res.StatusCode != http.StatusOK {
 		t.Errorf("status = %d, want 200", res.StatusCode)
 	}

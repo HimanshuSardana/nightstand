@@ -34,7 +34,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("open store: %v", err)
 	}
-	defer st.Close()
+	defer func() { _ = st.Close() }()
 
 	srv := &http.Server{
 		Addr:              *addr,
