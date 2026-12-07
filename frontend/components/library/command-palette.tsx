@@ -41,6 +41,7 @@ export function CommandPalette({
       onOpenChange={onOpenChange}
       title="Find a book"
       description="Search the shelf, or run a command."
+      className="top-[10vh] sm:top-[12vh]"
     >
       <CommandInput placeholder="Search books or type a command…" />
       <CommandList>
