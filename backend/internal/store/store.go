@@ -19,7 +19,7 @@ var (
 	ErrDuplicate = errors.New("book already exists")
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 // sqliteConstraintUnique is SQLITE_CONSTRAINT_UNIQUE.
 const sqliteConstraintUnique = 2067
@@ -77,10 +77,27 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.db.QueryRowContext(ctx, "pragma user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version >= schemaVersion {
-		return nil
+	for _, step := range migrations {
+		if version >= step.version {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, step.sql); err != nil {
+			return fmt.Errorf("migrate to %d: %w", step.version, err)
+		}
 	}
-	const schema = `
+	if version < schemaVersion {
+		if _, err := s.db.ExecContext(ctx, fmt.Sprintf("pragma user_version = %d", schemaVersion)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var migrations = []struct {
+	version int
+	sql     string
+}{
+	{1, `
 create table if not exists books (
 	id                   text primary key,
 	title                text not null,
@@ -97,12 +114,20 @@ create table if not exists books (
 	updated_at           integer not null
 );
 create index if not exists books_created_at on books (created_at desc);
-`
-	if _, err := s.db.ExecContext(ctx, schema); err != nil {
-		return err
-	}
-	_, err := s.db.ExecContext(ctx, fmt.Sprintf("pragma user_version = %d", schemaVersion))
-	return err
+`},
+	{2, `
+create table if not exists highlights (
+	id          text primary key,
+	book_id     text not null references books (id) on delete cascade,
+	anchor      text not null,
+	text        text not null default '',
+	color       text not null,
+	note        text not null default '',
+	created_at  integer not null,
+	updated_at  integer not null
+);
+create index if not exists highlights_book on highlights (book_id, created_at);
+`},
 }
 
 func (s *Store) BookPath(b Book) string {
@@ -229,4 +254,105 @@ func scanBook(row rowScanner) (Book, error) {
 		b.Progress.UpdatedAt = time.UnixMilli(progressAt.Int64)
 	}
 	return b, nil
+}
+
+// Palette is the closed set of highlight tints. A tint is a name, not a
+// colour, so each host can choose the shade its light or dark appearance needs.
+var Palette = []string{"yellow", "green", "blue", "pink", "purple"}
+
+func ValidColor(color string) bool {
+	for _, c := range Palette {
+		if c == color {
+			return true
+		}
+	}
+	return false
+}
+
+// Highlight is a marked span in a book. Anchor is the format's own JSON: a CFI
+// range for an EPUB, a page and rectangles for a PDF.
+type Highlight struct {
+	ID        string
+	BookID    string
+	Anchor    string
+	Text      string
+	Color     string
+	Note      string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+func (s *Store) AddHighlight(ctx context.Context, h *Highlight) error {
+	now := time.UnixMilli(time.Now().UnixMilli())
+	h.CreatedAt, h.UpdatedAt = now, now
+	_, err := s.db.ExecContext(ctx, `
+		insert into highlights (id, book_id, anchor, text, color, note, created_at, updated_at)
+		values (?, ?, ?, ?, ?, ?, ?, ?)`,
+		h.ID, h.BookID, h.Anchor, h.Text, h.Color, h.Note, h.CreatedAt.UnixMilli(), h.UpdatedAt.UnixMilli())
+	return err
+}
+
+const selectHighlights = `select id, book_id, anchor, text, color, note, created_at, updated_at
+	from highlights`
+
+func (s *Store) ListHighlights(ctx context.Context, bookID string) ([]Highlight, error) {
+	rows, err := s.db.QueryContext(ctx, selectHighlights+" where book_id = ? order by created_at", bookID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	highlights := []Highlight{}
+	for rows.Next() {
+		h, err := scanHighlight(rows)
+		if err != nil {
+			return nil, err
+		}
+		highlights = append(highlights, h)
+	}
+	return highlights, rows.Err()
+}
+
+func (s *Store) GetHighlight(ctx context.Context, id string) (Highlight, error) {
+	h, err := scanHighlight(s.db.QueryRowContext(ctx, selectHighlights+" where id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Highlight{}, ErrNotFound
+	}
+	return h, err
+}
+
+func (s *Store) UpdateHighlight(ctx context.Context, id, color, note string) (Highlight, error) {
+	_, err := s.db.ExecContext(ctx, "update highlights set color = ?, note = ?, updated_at = ? where id = ?",
+		color, note, time.Now().UnixMilli(), id)
+	if err != nil {
+		return Highlight{}, err
+	}
+	return s.GetHighlight(ctx, id)
+}
+
+func (s *Store) DeleteHighlight(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, "delete from highlights where id = ?", id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func scanHighlight(row rowScanner) (Highlight, error) {
+	var (
+		h         Highlight
+		createdAt int64
+		updatedAt int64
+	)
+	err := row.Scan(&h.ID, &h.BookID, &h.Anchor, &h.Text, &h.Color, &h.Note, &createdAt, &updatedAt)
+	if err != nil {
+		return Highlight{}, err
+	}
+	h.CreatedAt = time.UnixMilli(createdAt)
+	h.UpdatedAt = time.UnixMilli(updatedAt)
+	return h, nil
 }
