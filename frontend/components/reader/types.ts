@@ -19,6 +19,9 @@ export type ReaderControls = {
   jumpTo?: (entry: TocEntry) => void;
   previous?: () => void;
   next?: () => void;
+  zoomIn?: () => void;
+  zoomOut?: () => void;
+  zoomFit?: () => void;
 };
 
 export type ViewerProps = {
