@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, listBooks, readingPercent, uploadBook, type Book } from "@/lib/api";
+import { ensurePdfCover } from "@/lib/pdf-thumbnail";
 
 export function Library() {
   const [books, setBooks] = useState<Book[] | null>(null);
@@ -25,6 +26,9 @@ export function Library() {
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  // PDFs have no cover of their own: their first page is drawn once, here, and
+  // stored, so every visit after this one is a plain image.
+  const coverJobs = useRef(new Set<string>());
 
   const refresh = useCallback(async () => {
     try {
@@ -38,6 +42,32 @@ export function Library() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (!books) return;
+    const pending = books.filter(
+      (book) => book.format === "pdf" && !book.coverUrl && !coverJobs.current.has(book.id),
+    );
+    if (!pending.length) return;
+    for (const book of pending) coverJobs.current.add(book.id);
+
+    let cancelled = false;
+    void (async () => {
+      let added = 0;
+      for (const book of pending) {
+        try {
+          if (await ensurePdfCover(book)) added += 1;
+        } catch (error) {
+          console.warn("could not draw a cover for", book.title, error);
+        }
+      }
+      if (!cancelled && added > 0) await refresh();
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [books, refresh]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
