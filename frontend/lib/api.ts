@@ -77,6 +77,14 @@ export function updateBook(
   }).then(json<Book>);
 }
 
+export function putCover(id: string, image: Blob): Promise<Book> {
+  return fetch(`/api/books/${encodeURIComponent(id)}/cover`, {
+    method: "PUT",
+    headers: { "Content-Type": image.type || "image/png" },
+    body: image,
+  }).then(json<Book>);
+}
+
 export function deleteBook(id: string): Promise<void> {
   return fetch(`/api/books/${encodeURIComponent(id)}`, { method: "DELETE" }).then(json<void>);
 }
