@@ -41,6 +41,7 @@ func New(st *store.Store, web fs.FS, maxUpload int64) http.Handler {
 	// file route carries one (file.epub, file.pdf).
 	mux.HandleFunc("GET /api/books/{id}/{name}", s.bookFile)
 	mux.HandleFunc("GET /api/books/{id}/cover", s.bookCover)
+	mux.HandleFunc("PUT /api/books/{id}/cover", s.putCover)
 	mux.HandleFunc("GET /api/books/{id}/highlights", s.listHighlights)
 	mux.HandleFunc("POST /api/books/{id}/highlights", s.addHighlight)
 	mux.HandleFunc("PATCH /api/highlights/{id}", s.updateHighlight)
@@ -303,6 +304,41 @@ func (s *Server) bookCover(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", b.CoverMIME)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	http.ServeContent(w, r, "", b.UpdatedAt, f)
+}
+
+// putCover stores a cover the client drew: a PDF's first page, rendered by
+// pdf.js in the browser, because the server has no PDF renderer.
+func (s *Server) putCover(w http.ResponseWriter, r *http.Request) {
+	book, err := s.store.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, http.StatusRequestEntityTooLarge, "the cover is larger than 4 MB")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "the cover could not be read")
+		return
+	}
+	mime := http.DetectContentType(data)
+	if len(data) == 0 || !strings.HasPrefix(mime, "image/") {
+		writeError(w, http.StatusUnsupportedMediaType, "the cover must be an image")
+		return
+	}
+	if err := os.WriteFile(s.store.CoverPath(book), data, 0o644); err != nil {
+		s.fail(w, err)
+		return
+	}
+	updated, err := s.store.SetCover(r.Context(), book.ID, mime)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newBookJSON(updated))
 }
 
 func (s *Server) getProgress(w http.ResponseWriter, r *http.Request) {

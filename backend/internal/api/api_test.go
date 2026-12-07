@@ -480,3 +480,72 @@ func TestCFIRanges(t *testing.T) {
 		}
 	}
 }
+
+// A 1x1 PNG, so DetectContentType sees an image.
+var pngPixel = []byte{
+	0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+	0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+	0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+	0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+	0x42, 0x60, 0x82,
+}
+
+func TestPutCover(t *testing.T) {
+	srv, _ := newTestServer(t)
+	res, book := upload(t, srv, "notes.pdf", []byte("%PDF-1.7\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"))
+	closeBody(t, res)
+	if book.CoverURL != "" {
+		t.Fatalf("a PDF should start without a cover, got %q", book.CoverURL)
+	}
+
+	req, err := http.NewRequest(http.MethodPut, srv.URL+"/api/books/"+book.ID+"/cover", bytes.NewReader(pngPixel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "image/png")
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("put cover status = %d, want 200", res.StatusCode)
+	}
+	var updated bookJSON
+	decodeJSON(t, res.Body, &updated)
+	closeBody(t, res)
+	if updated.CoverURL != "/api/books/"+book.ID+"/cover" {
+		t.Errorf("cover url = %q", updated.CoverURL)
+	}
+
+	res = do(t, http.MethodGet, srv.URL+updated.CoverURL, nil)
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "image/png" {
+		t.Errorf("cover status = %d, type = %q", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	closeBody(t, res)
+
+	req, err = http.NewRequest(http.MethodPut, srv.URL+"/api/books/"+book.ID+"/cover", bytes.NewReader([]byte("not an image")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusUnsupportedMediaType {
+		t.Errorf("junk cover status = %d, want 415", res.StatusCode)
+	}
+	closeBody(t, res)
+
+	req, err = http.NewRequest(http.MethodPut, srv.URL+"/api/books/nope/cover", bytes.NewReader(pngPixel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusNotFound {
+		t.Errorf("cover on a missing book status = %d, want 404", res.StatusCode)
+	}
+	closeBody(t, res)
+}
