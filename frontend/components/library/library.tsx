@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { BookCard } from "@/components/library/book-card";
+import { CommandPalette } from "@/components/library/command-palette";
 import { DeleteBookAlert } from "@/components/library/delete-book-alert";
 import { EditBookDialog } from "@/components/library/edit-book-dialog";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ export function Library() {
   const [editing, setEditing] = useState<Book | null>(null);
   const [deleting, setDeleting] = useState<Book | null>(null);
   const [uploading, setUploading] = useState(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(async () => {
@@ -30,6 +32,17 @@ export function Library() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "k" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   async function addFiles(files: FileList | null) {
     if (!files?.length) return;
@@ -63,6 +76,17 @@ export function Library() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Search books"
+            aria-keyshortcuts="Meta+K"
+          >
+            Search
+            <kbd className="ml-1 rounded border bg-muted px-1 text-[10px] text-muted-foreground">
+              ⌘K
+            </kbd>
+          </Button>
           <Button
             variant="outline"
             onClick={() => void refresh()}
@@ -125,6 +149,14 @@ export function Library() {
           ))}
         </div>
       )}
+
+      <CommandPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        books={books}
+        onAddBook={() => fileInput.current?.click()}
+        onRefresh={() => void refresh()}
+      />
 
       <EditBookDialog
         book={editing}
