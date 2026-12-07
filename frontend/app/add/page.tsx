@@ -262,11 +262,12 @@ function SearchPanel() {
 
       {results.length > 0 ? (
         <ul className="divide-y rounded-md border">
-          {results.map((result) => {
+          {results.map((result, index) => {
             const key = result.md5 || result.title;
+            const rowKey = `${key}-${index}`;
             const book = imported[key];
             return (
-              <li key={key} className="flex items-start gap-3 px-3 py-3">
+              <li key={rowKey} className="flex items-start gap-3 px-3 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{result.title}</p>
                   <p className="truncate text-xs text-muted-foreground">
