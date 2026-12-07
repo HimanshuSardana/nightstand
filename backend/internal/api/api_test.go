@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"nightstand/backend/internal/libgen"
 	"nightstand/backend/internal/store"
 	"nightstand/frontend"
 )
@@ -66,14 +67,14 @@ func closeBody(t *testing.T, res *http.Response) {
 	}
 }
 
-func newTestServer(t *testing.T) (*httptest.Server, *store.Store) {
+func newTestServer(t *testing.T, options ...Option) (*httptest.Server, *store.Store) {
 	t.Helper()
 	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatalf("store.Open: %v", err)
 	}
 	t.Cleanup(func() { st.Close() })
-	srv := httptest.NewServer(New(st, frontend.Assets, 1<<20))
+	srv := httptest.NewServer(New(st, frontend.Assets, 1<<20, options...))
 	t.Cleanup(srv.Close)
 	return srv, st
 }
@@ -546,6 +547,85 @@ func TestPutCover(t *testing.T) {
 	}
 	if res.StatusCode != http.StatusNotFound {
 		t.Errorf("cover on a missing book status = %d, want 404", res.StatusCode)
+	}
+	closeBody(t, res)
+}
+
+func TestSearchAndImport(t *testing.T) {
+	library := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/index.php":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<table id="tablelibgen"><tr>
+				<td><a href="/file.php?id=7">Piranesi - Susanna Clarke</a></td>
+				<td>Susanna Clarke</td><td>Bloomsbury</td><td>2020</td><td>English</td>
+				<td>245</td><td><a href="/x">4 MB</a></td><td>pdf</td>
+				<td><a href="/ads.php?md5=abc123">GET</a></td></tr></table>`))
+		case "/ads.php":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<a href="/get.php?md5=abc123&amp;key=K">GET</a>`))
+		case "/get.php":
+			w.Header().Set("Content-Type", "application/pdf")
+			_, _ = w.Write([]byte("%PDF-1.7\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(library.Close)
+
+	srv, st := newTestServer(t, WithLibgen(&libgen.Client{
+		Mirrors:  []string{library.URL},
+		HTTP:     library.Client(),
+		Download: library.Client(),
+	}))
+
+	res := do(t, http.MethodGet, srv.URL+"/api/search?q=piranesi", nil)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("search status = %d", res.StatusCode)
+	}
+	var found struct {
+		Results []libgen.Result `json:"results"`
+	}
+	decodeJSON(t, res.Body, &found)
+	closeBody(t, res)
+	if len(found.Results) != 1 || found.Results[0].MD5 != "abc123" {
+		t.Fatalf("results = %+v", found.Results)
+	}
+
+	res = do(t, http.MethodPost, srv.URL+"/api/import", map[string]any{
+		"mirror": library.URL + "/ads.php?md5=abc123",
+		"md5":    "abc123",
+		"title":  "Piranesi - Susanna Clarke",
+		"format": "pdf",
+	})
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("import status = %d, want 201", res.StatusCode)
+	}
+	var book bookJSON
+	decodeJSON(t, res.Body, &book)
+	closeBody(t, res)
+	if book.Format != "pdf" || book.Title == "" {
+		t.Errorf("imported book = %+v", book)
+	}
+	if _, err := st.Get(t.Context(), book.ID); err != nil {
+		t.Errorf("book not stored: %v", err)
+	}
+
+	// A client cannot make the server fetch an arbitrary host.
+	res = do(t, http.MethodPost, srv.URL+"/api/import", map[string]any{
+		"mirror": "http://169.254.169.254/latest/meta-data",
+		"md5":    "abc123",
+		"title":  "metadata",
+		"format": "pdf",
+	})
+	if res.StatusCode != http.StatusBadRequest {
+		t.Errorf("foreign mirror status = %d, want 400", res.StatusCode)
+	}
+	closeBody(t, res)
+
+	res = do(t, http.MethodGet, srv.URL+"/api/search?q=ab", nil)
+	if res.StatusCode != http.StatusBadGateway {
+		t.Errorf("short query status = %d, want 502", res.StatusCode)
 	}
 	closeBody(t, res)
 }
