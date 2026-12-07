@@ -41,7 +41,6 @@ import {
   SidebarMenuSubItem,
   SidebarProvider,
   SidebarRail,
-  SidebarTrigger,
 } from "@/components/ui/sidebar";
 import {
   createHighlight,
@@ -264,8 +263,6 @@ export function Reader({ book }: { book: Book }) {
           focused && "sr-only",
         )}
       >
-        <SidebarTrigger aria-label="Toggle the contents" />
-
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium leading-tight tracking-tight">{book.title}</p>
           <p className="truncate text-xs text-muted-foreground">
