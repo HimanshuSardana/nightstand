@@ -41,6 +41,10 @@ func New(st *store.Store, web fs.FS, maxUpload int64) http.Handler {
 	// file route carries one (file.epub, file.pdf).
 	mux.HandleFunc("GET /api/books/{id}/{name}", s.bookFile)
 	mux.HandleFunc("GET /api/books/{id}/cover", s.bookCover)
+	mux.HandleFunc("GET /api/books/{id}/highlights", s.listHighlights)
+	mux.HandleFunc("POST /api/books/{id}/highlights", s.addHighlight)
+	mux.HandleFunc("PATCH /api/highlights/{id}", s.updateHighlight)
+	mux.HandleFunc("DELETE /api/highlights/{id}", s.deleteHighlight)
 	mux.HandleFunc("GET /api/books/{id}/progress", s.getProgress)
 	mux.HandleFunc("PUT /api/books/{id}/progress", s.putProgress)
 	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {

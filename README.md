@@ -16,7 +16,10 @@ holds both.
 
 ## Features
 
-- **Library page** with covers, authors, file size and a reading progress bar.
+- **App shell**: a dark icon rail for the sections (all books, reading, finished,
+  add a book) and a tab strip above the panes. Opening a book adds a tab, tabs
+  survive a reload, and a book's tab closes when the book is deleted.
+- **Library** with covers, authors, file size and a reading progress bar.
 - **Upload** a PDF or EPUB from the browser. Format is detected from the file
   contents, metadata comes from the EPUB package document, and duplicate files
   are rejected by SHA-256 hash.
@@ -30,6 +33,11 @@ holds both.
 - **Progress that follows you**: each book stores one position (page for PDF,
   CFI for EPUB) plus a derived percentage, updated as you read and written back
   last-write-wins.
+- **Highlights**: select text and it is kept at once in yellow; tap the mark for
+  five tints, a note, or delete. The Highlights button lists a book's marks and
+  jumps to one. An EPUB mark is a CFI range, a PDF mark is a page plus
+  rectangles, so both survive a resize. Scanned PDFs have no text layer and so
+  cannot be highlighted.
 
 ## Requirements
 
@@ -79,9 +87,18 @@ All routes live under `/api`. Errors are `{"error": "..."}`.
 | `GET /api/books/{id}/cover` | extracted EPUB cover, 404 when absent |
 | `GET /api/books/{id}/progress` | current `location` and `percent` |
 | `PUT /api/books/{id}/progress` | `{"location": {...}, "percent": 0.31}` |
+| `GET /api/books/{id}/highlights` | the book's highlights, oldest first |
+| `POST /api/books/{id}/highlights` | `{"anchor": {...}, "text": "…", "color": "yellow", "note": ""}` |
+| `PATCH /api/highlights/{id}` | change `color` and/or `note` |
+| `DELETE /api/highlights/{id}` | delete one highlight |
 
 `location` is opaque JSON that the reader owns: `{"page": 42}` for PDFs,
-`{"cfi": "epubcfi(/6/8!/4/2)"}` for EPUBs.
+`{"cfi": "epubcfi(/6/8!/4/2)"}` for EPUBs. A highlight's `anchor` is the same
+idea: `{"cfi": "epubcfi(…)"}` for an EPUB range and
+`{"page": 3, "rects": [[0.1, 0.2, 0.4, 0.02], …]}` for a PDF, with rectangles as
+fractions of the page. Colours are the palette `yellow`, `green`, `blue`, `pink`,
+`purple`; the server refuses anything else, and an EPUB range that starts in one
+chapter and ends in another.
 
 ```bash
 curl -F file=@piranesi.epub localhost:8000/api/books
@@ -95,9 +112,10 @@ go test ./...
 ```
 
 Covers EPUB/PDF detection and metadata extraction, the SQLite store (uploads,
-dedupe, progress, delete, reopen) and the HTTP API end to end with `httptest`,
-including range requests. The readers themselves are not under test; they were
-checked by hand in Chromium.
+dedupe, progress, highlights, the schema migration, delete, reopen) and the HTTP
+API end to end with `httptest`, including range requests and highlight
+validation. The readers themselves are not under test; they were checked by hand
+in Chromium, including selecting text in both formats and reloading.
 
 ## Notes and limitations
 
@@ -107,8 +125,11 @@ checked by hand in Chromium.
   image, the card falls back to the title.
 - One position per book, not per device. Two open tabs overwrite each other and
   the last write wins.
-- No annotation, highlight, bookmark or in-book search support. There is a table
-  of contents for EPUBs and nothing equivalent for PDFs.
+- Highlights are the only annotation: no bookmarks, no in-book search, and no
+  export. A note is text, not Markdown.
+- A highlight cannot span two EPUB chapters; a drag across a page turn is
+  refused rather than stored. There is a table of contents for EPUBs and nothing
+  equivalent for PDFs.
 - pdf.js and epub.js fetch the book in ranges but keep what they have read in
   memory, so very large books are heavy in the browser.
 - The schema is versioned with `PRAGMA user_version` but version 1 is the only
