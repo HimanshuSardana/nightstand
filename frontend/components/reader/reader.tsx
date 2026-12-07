@@ -12,6 +12,8 @@ import {
   Minimize2,
   PanelLeft,
 } from "lucide-react";
+
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { toast } from "sonner";
 
 import { EpubView } from "@/components/reader/epub-view";
@@ -33,6 +35,9 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarProvider,
   SidebarRail,
   SidebarTrigger,
@@ -54,6 +59,9 @@ export function Reader({ book }: { book: Book }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const [toc, setToc] = useState<TocEntry[]>([]);
+  // Every group starts closed: the outline of a technical book is deeper than
+  // the rail is tall, so opening one is the reader's choice.
+  const [openGroups, setOpenGroups] = useState<string[]>([]);
   const [location, setLocation] = useState<Record<string, unknown>>(book.progress.location ?? {});
   const controls = useRef<ReaderControls>({});
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -95,6 +103,12 @@ export function Reader({ book }: { book: Book }) {
         controls.current.next?.();
       } else if (key === "Escape") {
         setFocused(false);
+      } else if (key === "+" || key === "=") {
+        controls.current.zoomIn?.();
+      } else if (key === "-" || key === "_") {
+        controls.current.zoomOut?.();
+      } else if (key === "0") {
+        controls.current.zoomFit?.();
       } else if (key.toLowerCase() === "f") {
         setFocused((value) => !value);
       }
@@ -154,11 +168,20 @@ export function Reader({ book }: { book: Book }) {
     return best?.key;
   })();
 
+  const tree = buildTocTree(toc);
+  const toggleGroup = (key: string) =>
+    setOpenGroups((current) =>
+      current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
+    );
+
   const View = book.format === "epub" ? EpubView : PdfView;
   const viewer = (props: Parameters<typeof EpubView>[0]) => <View {...props} />;
 
   return (
-    <SidebarProvider className="h-dvh min-h-0 overflow-hidden">
+    <SidebarProvider
+      className="h-dvh min-h-0 overflow-hidden"
+      style={{ "--sidebar-width": "18rem" } as React.CSSProperties}
+    >
       {focused ? null : (
         <Sidebar collapsible="icon">
           <SidebarHeader>
@@ -192,22 +215,13 @@ export function Reader({ book }: { book: Book }) {
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   ) : (
-                    toc.map((entry) => (
-                      <SidebarMenuItem
-                        key={entry.key}
-                        className={entry.depth > 0 ? "group-data-[collapsible=icon]:hidden" : undefined}
-                      >
-                        <SidebarMenuButton
-                          isActive={entry.key === activeKey}
-                          tooltip={entry.title}
-                          onClick={() => controls.current.jumpTo?.(entry)}
-                          style={{ paddingLeft: `${8 + Math.min(entry.depth, 4) * 12}px` }}
-                        >
-                          <FileText />
-                          <span className="truncate">{entry.title}</span>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    ))
+                    <TocRows
+                      nodes={tree}
+                      activeKey={activeKey}
+                      openGroups={openGroups}
+                      onToggle={toggleGroup}
+                      onJump={(entry) => controls.current.jumpTo?.(entry)}
+                    />
                   )}
                 </SidebarMenu>
               </SidebarGroupContent>
@@ -341,5 +355,106 @@ export function Reader({ book }: { book: Book }) {
         </div>
       </SidebarInset>
     </SidebarProvider>
+  );
+}
+
+type TocNode = TocEntry & { children: TocNode[] };
+
+// buildTocTree turns the flat depth-tagged entries into groups: a PDF's parts
+// with their chapters, an EPUB's sections with their pages.
+function buildTocTree(entries: TocEntry[]): TocNode[] {
+  const roots: TocNode[] = [];
+  const stack: TocNode[] = [];
+  for (const entry of entries) {
+    const node: TocNode = { ...entry, children: [] };
+    while (stack.length > 0 && stack[stack.length - 1].depth >= node.depth) stack.pop();
+    if (stack.length > 0) stack[stack.length - 1].children.push(node);
+    else roots.push(node);
+    stack.push(node);
+  }
+  return roots;
+}
+
+function TocRows({
+  nodes,
+  activeKey,
+  openGroups,
+  onToggle,
+  onJump,
+  nested = false,
+}: {
+  nodes: TocNode[];
+  activeKey?: string;
+  openGroups: string[];
+  onToggle: (key: string) => void;
+  onJump: (entry: TocEntry) => void;
+  nested?: boolean;
+}) {
+  return (
+    <>
+      {nodes.map((node) => {
+        const hasChildren = node.children.length > 0;
+        const open = openGroups.includes(node.key);
+        const active = node.key === activeKey;
+
+        const label = (
+          <>
+            {hasChildren ? (
+              <ChevronRight
+                className={cn(
+                  "transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+                  open && "rotate-90",
+                )}
+              />
+            ) : (
+              <FileText />
+            )}
+            <span className="truncate">{node.title}</span>
+          </>
+        );
+
+        const row = hasChildren ? (
+          <Collapsible open={open} onOpenChange={() => onToggle(node.key)}>
+            <CollapsibleTrigger
+              render={
+                nested ? (
+                  <SidebarMenuSubButton isActive={active} />
+                ) : (
+                  <SidebarMenuButton isActive={active} tooltip={node.title} />
+                )
+              }
+            >
+              {label}
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <SidebarMenuSub>
+                <TocRows
+                  nodes={node.children}
+                  activeKey={activeKey}
+                  openGroups={openGroups}
+                  onToggle={onToggle}
+                  onJump={onJump}
+                  nested
+                />
+              </SidebarMenuSub>
+            </CollapsibleContent>
+          </Collapsible>
+        ) : nested ? (
+          <SidebarMenuSubButton isActive={active} onClick={() => onJump(node)}>
+            {label}
+          </SidebarMenuSubButton>
+        ) : (
+          <SidebarMenuButton isActive={active} tooltip={node.title} onClick={() => onJump(node)}>
+            {label}
+          </SidebarMenuButton>
+        );
+
+        return nested ? (
+          <SidebarMenuSubItem key={node.key}>{row}</SidebarMenuSubItem>
+        ) : (
+          <SidebarMenuItem key={node.key}>{row}</SidebarMenuItem>
+        );
+      })}
+    </>
   );
 }

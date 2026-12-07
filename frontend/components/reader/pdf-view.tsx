@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { Minus, Plus, Scan } from "lucide-react";
+
 import { Button } from "@/components/ui/button";
 import { markFill } from "@/lib/highlight-tint";
 import type { TocEntry, ViewerProps } from "./types";
@@ -68,6 +70,9 @@ export function PdfView({
   const [page, setPage] = useState(
     Math.max(Number((book.progress.location as { page?: number } | undefined)?.page) || 1, 1),
   );
+  // 1 is fit-to-window; the buttons multiply that, so a resize keeps the fit.
+  const [zoom, setZoom] = useState(1);
+  const [draftPage, setDraftPage] = useState("");
   const latest = useRef({ highlights, onProgress, onSelected, onPick });
   latest.current = { highlights, onProgress, onSelected, onPick };
   const [pageCount, setPageCount] = useState(0);
@@ -180,6 +185,7 @@ export function PdfView({
       const availableHeight = Math.max((holder.current?.clientHeight ?? 800) - 32, 240);
       let scale = Math.min(availableWidth / unscaled.width, availableHeight / unscaled.height, 2.5);
       if (scale < 0.5) scale = Math.min(availableWidth / unscaled.width, 2.5);
+      scale *= zoom;
       const viewport = pdfPage.getViewport({ scale });
       const context = sheet.getContext("2d");
       if (!context) return;
@@ -215,7 +221,7 @@ export function PdfView({
     void render();
     // pageCount changes once the document is ready, which is what a render
     // started before it must be retried with.
-  }, [pdf, page, pageCount]);
+  }, [pdf, page, pageCount, zoom]);
 
   // Redraw marks when they change, without re-rendering the page.
   useEffect(() => {
@@ -239,6 +245,9 @@ export function PdfView({
     controls.current.jumpTo = (entry) => {
       if (entry.page) setPage(entry.page);
     };
+    controls.current.zoomIn = () => setZoom((value) => Math.min(3, Math.round((value + 0.25) * 100) / 100));
+    controls.current.zoomOut = () => setZoom((value) => Math.max(0.5, Math.round((value - 0.25) * 100) / 100));
+    controls.current.zoomFit = () => setZoom(1);
     controls.current.jump = (highlight) => {
       const target = Number((highlight.anchor as { page?: number }).page);
       if (target) setPage(target);
@@ -282,21 +291,79 @@ export function PdfView({
   const count = paged?.numPages ?? pageCount;
 
   return (
-    <div className="flex flex-1 flex-col min-h-0">
-      <div ref={holder} className="flex flex-1 items-start justify-center overflow-auto bg-muted/40 p-4">
+    <div className="relative flex flex-1 flex-col min-h-0">
+      <div
+        ref={holder}
+        className="relative flex flex-1 items-start justify-center overflow-auto bg-muted/40 p-4"
+      >
         <div ref={pageElement} className="pdf-page" style={{ position: "relative" }}>
           <canvas ref={canvas} />
           <div ref={markLayer} className="highlight-layer" />
           <div ref={textLayer} className="textLayer" />
         </div>
+
       </div>
+      {/* Zoom floats over the page, where the eye already is. */}
+      <div className="absolute right-4 bottom-16 z-20 flex flex-col items-center gap-0.5 rounded-full border border-border/70 bg-background/85 p-1 shadow-lg backdrop-blur">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Zoom in"
+          onClick={() => controls.current.zoomIn?.()}
+          className="transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none"
+        >
+          <Plus />
+        </Button>
+        <span className="px-1 text-[0.65rem] tabular-nums text-muted-foreground">
+          {Math.round(zoom * 100)}%
+        </span>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Zoom out"
+          onClick={() => controls.current.zoomOut?.()}
+          className="transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none"
+        >
+          <Minus />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Fit the page"
+          onClick={() => controls.current.zoomFit?.()}
+          className="transition-[transform,background-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:transition-none"
+        >
+          <Scan />
+        </Button>
+      </div>
+
       <div className="flex items-center justify-center gap-3 border-t px-4 py-2">
         <Button variant="outline" size="sm" onClick={() => turn(-1)} disabled={page <= 1}>
           Previous
         </Button>
-        <span className="text-sm tabular-nums text-muted-foreground" data-page={page}>
-          {Math.round((page / Math.max(count, 1)) * 100)}% · page {page} of {count}
-        </span>
+        <form
+          className="flex items-center gap-1.5 text-sm text-muted-foreground"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const target = Number(draftPage);
+            if (Number.isFinite(target) && target >= 1) {
+              setPage(Math.min(Math.max(Math.round(target), 1), Math.max(count, 1)));
+            }
+            setDraftPage("");
+          }}
+        >
+          <input
+            value={draftPage}
+            onChange={(event) => setDraftPage(event.target.value.replace(/[^0-9]/g, ""))}
+            placeholder={String(page)}
+            inputMode="numeric"
+            aria-label="Go to page"
+            className="w-11 rounded border border-transparent bg-transparent px-1 py-0.5 text-center tabular-nums text-foreground transition-colors hover:border-border focus:border-ring focus:outline-none"
+          />
+          <span className="tabular-nums" data-page={page}>
+            / {count} · {Math.round((page / Math.max(count, 1)) * 100)}%
+          </span>
+        </form>
         <Button
           variant="outline"
           size="sm"
