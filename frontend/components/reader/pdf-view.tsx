@@ -145,8 +145,9 @@ export function PdfView({
     if (!layer || !box) return;
     layer.replaceChildren();
     for (const highlight of latest.current.highlights) {
-      const anchor = highlight.anchor as { page?: number; rects?: Rect[] };
-      if (anchor.page !== page) continue;
+      const anchor = highlight.anchor as { page?: number | string; rects?: Rect[] };
+      // Anchors written by an older client may carry the page as text.
+      if (Number(anchor.page) !== page) continue;
       for (const raw of anchor.rects ?? []) {
         const rect = clampRect(raw);
         const mark = document.createElement("button");
@@ -223,10 +224,16 @@ export function PdfView({
     // started before it must be retried with.
   }, [pdf, page, pageCount, zoom]);
 
-  // Redraw marks when they change, without re-rendering the page.
+  // Redraw marks whenever the marks or the page change, without re-rendering
+  // the page: a mark that exists on this page must be drawn even if the page's
+  // own render was superseded by a fast turn.
   useEffect(() => {
     drawMarks();
-  }, [version, highlights, pageCount]);
+    // Once more after layout settles: a page that was still being measured when
+    // the first call ran would otherwise leave its marks unsized.
+    const frame = requestAnimationFrame(drawMarks);
+    return () => cancelAnimationFrame(frame);
+  }, [version, highlights, page, pageCount]);
 
   function turn(delta: number) {
     const count = doc.current?.numPages ?? 0;
