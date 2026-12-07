@@ -194,18 +194,23 @@
   user-select: none;
 }
 
+/* The layer carries the transparency, once, as a group: two highlights over the
+   same words (or two line rects that touch) must not compound into a darker
+   band. Multiply keeps the text itself on top of the tint. */
 .highlight-layer {
   position: absolute;
   inset: 0;
   z-index: 3;
   pointer-events: none;
+  opacity: 0.45;
+  mix-blend-mode: multiply;
 }
 
 .highlight-mark {
   position: absolute;
   border: 0;
   border-radius: 2px;
-  opacity: 0.45;
+  opacity: 1;
   pointer-events: auto;
   cursor: pointer;
 }
