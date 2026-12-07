@@ -188,3 +188,107 @@ func TestReopenKeepsData(t *testing.T) {
 		t.Errorf("Get after reopen: %v", err)
 	}
 }
+
+func addHighlight(t *testing.T, s *Store, bookID, id string) {
+	t.Helper()
+	h := Highlight{ID: id, BookID: bookID, Anchor: `{"cfi":"epubcfi(/6/4!/4/2/1:0,/6/4!/4/2/1:8)"}`, Text: "statue", Color: "yellow"}
+	if err := s.AddHighlight(context.Background(), &h); err != nil {
+		t.Fatalf("AddHighlight: %v", err)
+	}
+}
+
+func TestHighlights(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	if err := s.Add(ctx, sampleBook("a")); err != nil {
+		t.Fatal(err)
+	}
+
+	addHighlight(t, s, "a", "h1")
+	addHighlight(t, s, "a", "h2")
+
+	highlights, err := s.ListHighlights(ctx, "a")
+	if err != nil {
+		t.Fatalf("ListHighlights: %v", err)
+	}
+	if len(highlights) != 2 || highlights[0].ID != "h1" || highlights[1].ID != "h2" {
+		t.Fatalf("list = %+v", highlights)
+	}
+	if highlights[0].Anchor == "" || highlights[0].Color != "yellow" {
+		t.Errorf("stored highlight = %+v", highlights[0])
+	}
+
+	updated, err := s.UpdateHighlight(ctx, "h1", "green", "the faun")
+	if err != nil {
+		t.Fatalf("UpdateHighlight: %v", err)
+	}
+	if updated.Color != "green" || updated.Note != "the faun" {
+		t.Errorf("updated = %+v", updated)
+	}
+
+	if err := s.DeleteHighlight(ctx, "h1"); err != nil {
+		t.Fatalf("DeleteHighlight: %v", err)
+	}
+	if err := s.DeleteHighlight(ctx, "h1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("second delete err = %v, want ErrNotFound", err)
+	}
+	if _, err := s.GetHighlight(ctx, "h1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("GetHighlight after delete err = %v", err)
+	}
+	if highlights, _ := s.ListHighlights(ctx, "a"); len(highlights) != 1 {
+		t.Errorf("list after delete = %d highlights", len(highlights))
+	}
+}
+
+func TestDeletingABookTakesItsHighlights(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	if err := s.Add(ctx, sampleBook("a")); err != nil {
+		t.Fatal(err)
+	}
+	addHighlight(t, s, "a", "h1")
+
+	if err := s.Delete(ctx, "a"); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	if _, err := s.GetHighlight(ctx, "h1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("highlight survived its book: err = %v", err)
+	}
+}
+
+func TestMigrationKeepsABooksHighlights(t *testing.T) {
+	dir := t.TempDir()
+	old, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Add(context.Background(), sampleBook("a")); err != nil {
+		t.Fatal(err)
+	}
+	// A database from before highlights: no table, version 1.
+	if _, err := old.db.Exec("drop table highlights"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.db.Exec("pragma user_version = 1"); err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+
+	upgraded, err := Open(dir)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	defer upgraded.Close()
+
+	var version int
+	if err := upgraded.db.QueryRow("pragma user_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != schemaVersion {
+		t.Errorf("user_version = %d, want %d", version, schemaVersion)
+	}
+	if _, err := upgraded.Get(context.Background(), "a"); err != nil {
+		t.Errorf("book lost in migration: %v", err)
+	}
+	addHighlight(t, upgraded, "a", "h1")
+}
