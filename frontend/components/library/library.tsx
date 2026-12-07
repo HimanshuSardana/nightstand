@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { Search } from "lucide-react";
 import { toast } from "sonner";
 
@@ -144,8 +145,8 @@ export function Library() {
             <span className="text-muted-foreground">⌘K</span>
           </Button>
 
-          <Button size="sm" onClick={() => fileInput.current?.click()} disabled={uploading > 0}>
-            {uploading > 0 ? "Adding…" : "Add a book"}
+          <Button size="sm" render={<Link href="/add" />}>
+            Add a book
           </Button>
         </div>
       </header>
@@ -205,7 +206,7 @@ export function Library() {
               Add a PDF or an EPUB, or drop one anywhere on this page. The page or chapter you stop
               at is kept.
             </p>
-            <Button className="mt-1" onClick={() => fileInput.current?.click()} disabled={uploading > 0}>
+            <Button className="mt-1" render={<Link href="/add" />}>
               Add a book
             </Button>
           </div>
@@ -251,7 +252,7 @@ export function Library() {
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         books={books}
-        onAddBook={() => fileInput.current?.click()}
+        onAddBook={() => window.location.assign("/add")}
         onRefresh={() => void refresh()}
       />
 

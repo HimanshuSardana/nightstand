@@ -136,6 +136,43 @@ export function deleteHighlight(id: string): Promise<void> {
   return fetch(`/api/highlights/${encodeURIComponent(id)}`, { method: "DELETE" }).then(json<void>);
 }
 
+export type SearchResult = {
+  title: string;
+  author: string;
+  publisher: string;
+  year: string;
+  language: string;
+  pages: string;
+  size: string;
+  format: string;
+  md5: string;
+  mirror: string;
+};
+
+export function searchLibrary(
+  query: string,
+  page = 1,
+): Promise<{ page: number; results: SearchResult[] }> {
+  const params = new URLSearchParams({ q: query, page: String(page) });
+  return fetch(`/api/search?${params}`, { cache: "no-store" }).then(
+    json<{ page: number; results: SearchResult[] }>,
+  );
+}
+
+export function importResult(result: SearchResult): Promise<Book> {
+  return fetch("/api/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      mirror: result.mirror,
+      md5: result.md5,
+      title: result.title,
+      author: result.author,
+      format: result.format,
+    }),
+  }).then(json<Book>);
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
