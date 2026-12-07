@@ -322,3 +322,154 @@ func TestFrontendIsServed(t *testing.T) {
 		}
 	}
 }
+
+func epubAnchor(cfi string) map[string]any {
+	return map[string]any{"cfi": cfi}
+}
+
+func TestHighlightsCRUD(t *testing.T) {
+	srv, _ := newTestServer(t)
+	res, book := upload(t, srv, "piranesi.epub", testEPUB(t))
+	closeBody(t, res)
+
+	res = do(t, http.MethodPost, srv.URL+"/api/books/"+book.ID+"/highlights", map[string]any{
+		"anchor": epubAnchor("epubcfi(/6/4!/4/2/1:0,/6/4!/4/2/1:8)"),
+		"text":   "a statue",
+	})
+	if res.StatusCode != http.StatusCreated {
+		t.Fatalf("create status = %d, want 201", res.StatusCode)
+	}
+	var created highlightJSON
+	decodeJSON(t, res.Body, &created)
+	closeBody(t, res)
+	if created.ID == "" || created.Color != "yellow" || created.BookID != book.ID {
+		t.Errorf("created = %+v", created)
+	}
+
+	var list []highlightJSON
+	res = do(t, http.MethodGet, srv.URL+"/api/books/"+book.ID+"/highlights", nil)
+	decodeJSON(t, res.Body, &list)
+	closeBody(t, res)
+	if len(list) != 1 || list[0].ID != created.ID || string(list[0].Anchor) == "" {
+		t.Fatalf("list = %+v", list)
+	}
+
+	green := "green"
+	note := "the faun"
+	res = do(t, http.MethodPatch, srv.URL+"/api/highlights/"+created.ID, map[string]any{
+		"color": green,
+		"note":  note,
+	})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("patch status = %d", res.StatusCode)
+	}
+	var patched highlightJSON
+	decodeJSON(t, res.Body, &patched)
+	closeBody(t, res)
+	if patched.Color != "green" || patched.Note != "the faun" {
+		t.Errorf("patched = %+v", patched)
+	}
+
+	res = do(t, http.MethodDelete, srv.URL+"/api/highlights/"+created.ID, nil)
+	if res.StatusCode != http.StatusNoContent {
+		t.Errorf("delete status = %d, want 204", res.StatusCode)
+	}
+	closeBody(t, res)
+
+	res = do(t, http.MethodGet, srv.URL+"/api/books/"+book.ID+"/highlights", nil)
+	decodeJSON(t, res.Body, &list)
+	closeBody(t, res)
+	if len(list) != 0 {
+		t.Errorf("list after delete = %+v", list)
+	}
+}
+
+func TestHighlightValidation(t *testing.T) {
+	srv, _ := newTestServer(t)
+	res, book := upload(t, srv, "piranesi.epub", testEPUB(t))
+	closeBody(t, res)
+	highlights := srv.URL + "/api/books/" + book.ID + "/highlights"
+
+	for name, body := range map[string]map[string]any{
+		"cross chapter": {"anchor": epubAnchor("epubcfi(/6/4!/4/2/1:0,/6/6!/4/2/1:9)"), "text": "two chapters"},
+		"no cfi":        {"anchor": map[string]any{"page": 2}, "text": "wrong format"},
+		"bad colour":    {"anchor": epubAnchor("epubcfi(/6/4!/4/2/1:0,/6/4!/4/2/1:8)"), "color": "chartreuse"},
+		"no anchor":     {"text": "nothing to anchor to"},
+		"anchor scalar": {"anchor": "epubcfi(/6/4!/4/2/1:0)", "text": "not an object"},
+	} {
+		res := do(t, http.MethodPost, highlights, body)
+		if res.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", name, res.StatusCode)
+		}
+		closeBody(t, res)
+	}
+
+	res = do(t, http.MethodPost, srv.URL+"/api/books/nope/highlights", map[string]any{
+		"anchor": epubAnchor("epubcfi(/6/4!/4/2/1:0,/6/4!/4/2/1:8)"),
+	})
+	if res.StatusCode != http.StatusNotFound {
+		t.Errorf("highlight on a missing book status = %d, want 404", res.StatusCode)
+	}
+	closeBody(t, res)
+
+	res = do(t, http.MethodPatch, srv.URL+"/api/highlights/nope", map[string]any{"color": "blue"})
+	if res.StatusCode != http.StatusNotFound {
+		t.Errorf("patch of a missing highlight status = %d, want 404", res.StatusCode)
+	}
+	closeBody(t, res)
+}
+
+func TestPDFHighlightNeedsRects(t *testing.T) {
+	srv, _ := newTestServer(t)
+	res, book := upload(t, srv, "notes.pdf", []byte("%PDF-1.7\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n"))
+	closeBody(t, res)
+	url := srv.URL + "/api/books/" + book.ID + "/highlights"
+
+	res = do(t, http.MethodPost, url, map[string]any{"anchor": map[string]any{"page": 1}, "text": "no rects"})
+	if res.StatusCode != http.StatusBadRequest {
+		t.Errorf("anchor without rects status = %d, want 400", res.StatusCode)
+	}
+	closeBody(t, res)
+
+	res = do(t, http.MethodPost, url, map[string]any{
+		"anchor": map[string]any{"page": 2, "rects": []any{[]any{0.1, 0.2, 0.3, 0.05}}},
+		"text":   "a sentence",
+		"color":  "blue",
+	})
+	if res.StatusCode != http.StatusCreated {
+		t.Errorf("valid pdf anchor status = %d, want 201", res.StatusCode)
+	}
+	closeBody(t, res)
+}
+
+func TestDeletingABookDeletesItsHighlights(t *testing.T) {
+	srv, st := newTestServer(t)
+	res, book := upload(t, srv, "piranesi.epub", testEPUB(t))
+	closeBody(t, res)
+	res = do(t, http.MethodPost, srv.URL+"/api/books/"+book.ID+"/highlights", map[string]any{
+		"anchor": epubAnchor("epubcfi(/6/4!/4/2/1:0,/6/4!/4/2/1:8)"),
+	})
+	var created highlightJSON
+	decodeJSON(t, res.Body, &created)
+	closeBody(t, res)
+
+	res = do(t, http.MethodDelete, srv.URL+"/api/books/"+book.ID, nil)
+	closeBody(t, res)
+	if _, err := st.GetHighlight(t.Context(), created.ID); err == nil {
+		t.Error("highlight survived its book")
+	}
+}
+
+func TestCFIParentPath(t *testing.T) {
+	inside := "epubcfi(/6/4!/4/2/1:0,/6/4!/4/2/1:42)"
+	if cfiSpansChapters(inside) {
+		t.Errorf("%q should stay inside one chapter", inside)
+	}
+	across := "epubcfi(/6/4!/4/2/1:0,/6/6!/4/2/1:9)"
+	if !cfiSpansChapters(across) {
+		t.Errorf("%q should be refused", across)
+	}
+	if cfiSpansChapters("not a cfi") {
+		t.Error("a non-CFI string should not be judged")
+	}
+}
