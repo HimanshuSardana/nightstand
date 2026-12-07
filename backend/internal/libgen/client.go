@@ -1,0 +1,371 @@
+// Package libgen searches Library Genesis and resolves a result's download
+// link. It follows the same mirror protocol as the libgen-api-enhanced client:
+// a search page built by index.php, and a detail page whose "GET" link carries
+// the key that the cdn wants.
+package libgen
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	"golang.org/x/net/html"
+)
+
+// A result is what the search table offers: enough to show a row and to ask for
+// the download afterwards.
+type Result struct {
+	Title     string `json:"title"`
+	Author    string `json:"author"`
+	Publisher string `json:"publisher"`
+	Year      string `json:"year"`
+	Language  string `json:"language"`
+	Pages     string `json:"pages"`
+	Size      string `json:"size"`
+	Format    string `json:"format"`
+	MD5       string `json:"md5"`
+	Mirror    string `json:"mirror"`
+}
+
+type Client struct {
+	// Mirrors are tried in order; the protocol is the same on each.
+	Mirrors []string
+	// HTTP answers searches and detail pages, which are quick.
+	HTTP *http.Client
+	// Download is separate because a book can be tens of megabytes.
+	Download *http.Client
+}
+
+// Headers the mirrors and their cdn expect: the cdn refuses a request without
+// a browser user agent and a referer.
+const userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
+
+var formats = map[string]bool{"pdf": true, "epub": true}
+
+func New() *Client {
+	return &Client{
+		Mirrors:  []string{"https://libgen.li", "https://libgen.bz"},
+		HTTP:     &http.Client{Timeout: 30 * time.Second},
+		Download: &http.Client{Timeout: 5 * time.Minute},
+	}
+}
+
+// Search asks each mirror in turn and returns the PDF and EPUB rows of the
+// first that answers with something.
+func (c *Client) Search(ctx context.Context, query string, page int) ([]Result, error) {
+	query = strings.TrimSpace(query)
+	if len(query) < 3 {
+		return nil, fmt.Errorf("search for at least three characters")
+	}
+	if page < 1 {
+		page = 1
+	}
+	var lastErr error
+	for _, mirror := range c.Mirrors {
+		results, err := c.searchAt(ctx, mirror, query, page)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		if len(results) > 0 {
+			return results, nil
+		}
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return []Result{}, nil
+}
+
+func (c *Client) searchAt(ctx context.Context, mirror, query string, page int) ([]Result, error) {
+	params := url.Values{}
+	params.Set("req", query)
+	for _, column := range []string{"t", "a", "s", "y", "p", "i"} {
+		params.Add("columns[]", column)
+	}
+	for _, object := range []string{"f", "e", "s", "a", "p", "w"} {
+		params.Add("objects[]", object)
+	}
+	params.Add("topics[]", "l")
+	params.Set("filesuns", "all")
+	params.Set("page", fmt.Sprint(page))
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, mirror+"/index.php?"+params.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("User-Agent", userAgent)
+	request.AddCookie(&http.Cookie{Name: "covers", Value: "on"})
+	response, err := c.HTTP.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = response.Body.Close() }()
+	if response.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s answered %d", mirror, response.StatusCode)
+	}
+	document, err := html.Parse(response.Body)
+	if err != nil {
+		return nil, err
+	}
+	table := findTable(document, "tablelibgen")
+	if table == nil {
+		return []Result{}, nil
+	}
+	results := []Result{}
+	for _, row := range rows(table) {
+		if result, ok := parseRow(row, mirror); ok {
+			if formats[result.Format] {
+				results = append(results, result)
+			}
+		}
+	}
+	return results, nil
+}
+
+// Resolve turns a result's detail page into the cdn link that serves the file.
+func (c *Client) Resolve(ctx context.Context, result Result) (string, error) {
+	if result.Mirror == "" || result.MD5 == "" {
+		return "", fmt.Errorf("the result has no mirror to resolve")
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, result.Mirror, nil)
+	if err != nil {
+		return "", err
+	}
+	request.Header.Set("User-Agent", userAgent)
+	request.Header.Set("Referer", "https://libgen.li/")
+	response, err := c.HTTP.Do(request)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = response.Body.Close() }()
+
+	// A mirror that serves the file directly is already the answer.
+	if !strings.Contains(response.Header.Get("Content-Type"), "text/html") {
+		return result.Mirror, nil
+	}
+	document, err := html.Parse(response.Body)
+	if err != nil {
+		return "", err
+	}
+	var key string
+	walk(document, func(node *html.Node) {
+		if key != "" || node.Type != html.ElementNode || node.Data != "a" {
+			return
+		}
+		if strings.TrimSpace(textOf(node)) != "GET" {
+			return
+		}
+		href := attr(node, "href")
+		if href == "" {
+			return
+		}
+		resolved, err := url.Parse(href)
+		if err != nil {
+			return
+		}
+		key = resolved.Query().Get("key")
+	})
+	if key == "" {
+		return "", fmt.Errorf("the mirror offered no download key")
+	}
+	root := mirrorRoot(result.Mirror)
+	return fmt.Sprintf("%s/get.php?md5=%s&key=%s", root, url.QueryEscape(result.MD5), url.QueryEscape(key)), nil
+}
+
+// Open fetches a resolved download, with the headers the cdn insists on.
+func (c *Client) Open(ctx context.Context, downloadURL string) (io.ReadCloser, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("User-Agent", userAgent)
+	request.Header.Set("Referer", "https://libgen.li/")
+	response, err := c.Download.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	if response.StatusCode != http.StatusOK {
+		_ = response.Body.Close()
+		return nil, fmt.Errorf("the download answered %d", response.StatusCode)
+	}
+	return response.Body, nil
+}
+
+// Allowed reports whether a url belongs to a mirror or its cdn, so a client
+// cannot make the server fetch anything it likes.
+func (c *Client) Allowed(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != "https" && parsed.Scheme != "http" {
+		return false
+	}
+	host := parsed.Hostname()
+	for _, mirror := range c.Mirrors {
+		root, err := url.Parse(mirror)
+		if err != nil {
+			continue
+		}
+		if host == root.Hostname() || strings.HasSuffix(host, "."+root.Hostname()) {
+			return true
+		}
+	}
+	return false
+}
+
+func mirrorRoot(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	return parsed.Scheme + "://" + parsed.Host
+}
+
+var spaces = regexp.MustCompile(`\s+`)
+
+func parseRow(row *html.Node, mirror string) (Result, bool) {
+	cells := childrenNamed(row, "td")
+	if len(cells) < 9 {
+		return Result{}, false
+	}
+	offset := 0
+	if hasCover(cells[0]) {
+		offset = 1
+	}
+	if len(cells) < offset+9 {
+		return Result{}, false
+	}
+
+	titleLinks := links(cells[offset])
+	if len(titleLinks) == 0 {
+		return Result{}, false
+	}
+	var title strings.Builder
+	for _, link := range titleLinks {
+		title.WriteString(textOf(link))
+	}
+
+	result := Result{
+		Title:     tidy(title.String()),
+		Author:    textOf(cells[offset+1]),
+		Publisher: textOf(cells[offset+2]),
+		Year:      textOf(cells[offset+3]),
+		Language:  textOf(cells[offset+4]),
+		Pages:     textOf(cells[offset+5]),
+		Format:    strings.ToLower(textOf(cells[offset+7])),
+	}
+	if size := firstLink(cells[offset+6]); size != nil {
+		result.Size = textOf(size)
+	} else {
+		result.Size = textOf(cells[offset+6])
+	}
+	mirrors := links(cells[offset+8])
+	if len(mirrors) > 0 {
+		href := attr(mirrors[0], "href")
+		if parsed, err := url.Parse(href); err == nil {
+			if !parsed.IsAbs() {
+				parsed, _ = url.Parse(mirror + "/" + strings.TrimPrefix(href, "/"))
+			}
+			result.Mirror = parsed.String()
+			result.MD5 = parsed.Query().Get("md5")
+		}
+	}
+	return result, true
+}
+
+func tidy(s string) string {
+	// The table pads titles with markup and stray punctuation.
+	cleaned := spaces.ReplaceAllString(strings.TrimSpace(s), " ")
+	return strings.TrimSpace(strings.Trim(cleaned, "[]{}"))
+}
+
+func hasCover(cell *html.Node) bool {
+	found := false
+	walk(cell, func(node *html.Node) {
+		if node.Type == html.ElementNode && node.Data == "img" && strings.Contains(attr(node, "src"), "covers") {
+			found = true
+		}
+	})
+	return found
+}
+
+func findTable(node *html.Node, id string) *html.Node {
+	var found *html.Node
+	walk(node, func(candidate *html.Node) {
+		if found == nil && candidate.Type == html.ElementNode && candidate.Data == "table" && attr(candidate, "id") == id {
+			found = candidate
+		}
+	})
+	return found
+}
+
+// rows finds the body rows wherever the parser put them: html.Parse, like a
+// browser, inserts a tbody the markup never wrote.
+func rows(table *html.Node) []*html.Node {
+	var found []*html.Node
+	walk(table, func(node *html.Node) {
+		if node.Type == html.ElementNode && node.Data == "tr" {
+			found = append(found, node)
+		}
+	})
+	return found
+}
+
+func childrenNamed(node *html.Node, name string) []*html.Node {
+	var found []*html.Node
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.ElementNode && child.Data == name {
+			found = append(found, child)
+		}
+	}
+	return found
+}
+
+// links are the anchors under a cell, at any depth.
+func links(node *html.Node) []*html.Node {
+	var found []*html.Node
+	walk(node, func(candidate *html.Node) {
+		if candidate.Type == html.ElementNode && candidate.Data == "a" && attr(candidate, "href") != "" {
+			found = append(found, candidate)
+		}
+	})
+	return found
+}
+
+func firstLink(node *html.Node) *html.Node {
+	found := links(node)
+	if len(found) == 0 {
+		return nil
+	}
+	return found[0]
+}
+
+func attr(node *html.Node, key string) string {
+	for _, attribute := range node.Attr {
+		if attribute.Key == key {
+			return attribute.Val
+		}
+	}
+	return ""
+}
+
+func textOf(node *html.Node) string {
+	var text strings.Builder
+	walk(node, func(candidate *html.Node) {
+		if candidate.Type == html.TextNode {
+			text.WriteString(candidate.Data)
+		}
+	})
+	return strings.TrimSpace(text.String())
+}
+
+func walk(node *html.Node, visit func(*html.Node)) {
+	visit(node)
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		walk(child, visit)
+	}
+}
