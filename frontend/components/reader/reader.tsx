@@ -2,16 +2,41 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Bookmark, ChevronLeft, ChevronRight, ListTree, Maximize2, Minimize2 } from "lucide-react";
+import {
+  BookOpen,
+  Bookmark,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  Maximize2,
+  Minimize2,
+  PanelLeft,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { EpubView } from "@/components/reader/epub-view";
 import { HighlightSheet } from "@/components/reader/highlight-sheet";
 import { HighlightsPanel } from "@/components/reader/highlights-panel";
 import { PdfView } from "@/components/reader/pdf-view";
-import type { ReaderControls } from "@/components/reader/types";
+import type { ReaderControls, TocEntry } from "@/components/reader/types";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+} from "@/components/ui/sidebar";
 import {
   createHighlight,
   listHighlights,
@@ -28,6 +53,8 @@ export function Reader({ book }: { book: Book }) {
   const [editing, setEditing] = useState<Highlight | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [toc, setToc] = useState<TocEntry[]>([]);
+  const [location, setLocation] = useState<Record<string, unknown>>(book.progress.location ?? {});
   const controls = useRef<ReaderControls>({});
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pending = useRef<{ location: Record<string, unknown>; percent: number } | null>(null);
@@ -58,29 +85,40 @@ export function Reader({ book }: { book: Book }) {
     return () => document.removeEventListener("visibilitychange", onHide);
   }, [flush]);
 
-  // Reading keys: turn pages with the arrows, Escape or F leaves focus.
+  // Reading keys: turn pages with the arrows, Escape or F leaves focus. The
+  // same handler serves the page and the keys an EPUB's iframe forwards.
+  const handleKey = useCallback(
+    (key: string) => {
+      if (key === "ArrowLeft" || key === "PageUp") {
+        controls.current.previous?.();
+      } else if (key === "ArrowRight" || key === "PageDown" || key === " ") {
+        controls.current.next?.();
+      } else if (key === "Escape") {
+        setFocused(false);
+      } else if (key.toLowerCase() === "f") {
+        setFocused((value) => !value);
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
       if (target?.closest("input, textarea, [contenteditable=true]")) return;
-      if (event.key === "ArrowLeft" || event.key === "PageUp") {
+      if (["ArrowLeft", "ArrowRight", "PageUp", "PageDown", " "].includes(event.key)) {
         event.preventDefault();
-        controls.current.previous?.();
-      } else if (event.key === "ArrowRight" || event.key === "PageDown" || event.key === " ") {
-        event.preventDefault();
-        controls.current.next?.();
-      } else if (event.key === "Escape" && focused) {
-        setFocused(false);
-      } else if (event.key.toLowerCase() === "f" && !event.metaKey && !event.ctrlKey) {
-        setFocused((value) => !value);
       }
+      if (event.metaKey || event.ctrlKey) return;
+      handleKey(event.key);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [focused]);
+  }, [handleKey]);
 
   function onProgress(location: Record<string, unknown>, next: number) {
     setPercent(next);
+    setLocation(location);
     pending.current = { location, percent: next };
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => void flush(), 800);
@@ -106,24 +144,105 @@ export function Reader({ book }: { book: Book }) {
     setVersion((value) => value + 1);
   }
 
+  const page = Number(location.page) || 0;
+  const activeKey = (() => {
+    if (book.format !== "pdf" || !page) return toc.find((entry) => entry.href && entry.href === location.cfi)?.key;
+    let best: TocEntry | undefined;
+    for (const entry of toc) {
+      if (entry.page && entry.page <= page) best = entry;
+    }
+    return best?.key;
+  })();
+
   const View = book.format === "epub" ? EpubView : PdfView;
+  const viewer = (props: Parameters<typeof EpubView>[0]) => <View {...props} />;
 
   return (
-    <div className="flex h-dvh flex-col bg-background">
+    <SidebarProvider className="h-dvh min-h-0 overflow-hidden">
+      {focused ? null : (
+        <Sidebar collapsible="icon">
+          <SidebarHeader>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton size="lg" tooltip={book.title} render={<a href="/" />}>
+                  <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary">
+                    <BookOpen className="size-4" />
+                  </span>
+                  <span className="min-w-0 flex-col">
+                    <span className="truncate text-sm font-medium">{book.title}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {book.format.toUpperCase()}
+                    </span>
+                  </span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarHeader>
+
+          <SidebarContent>
+            <SidebarGroup>
+              <SidebarGroupLabel>Contents</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {toc.length === 0 ? (
+                    <SidebarMenuItem>
+                      <SidebarMenuButton disabled>
+                        <FileText />
+                        <span>Reading…</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ) : (
+                    toc.map((entry) => (
+                      <SidebarMenuItem
+                        key={entry.key}
+                        className={entry.depth > 0 ? "group-data-[collapsible=icon]:hidden" : undefined}
+                      >
+                        <SidebarMenuButton
+                          isActive={entry.key === activeKey}
+                          tooltip={entry.title}
+                          onClick={() => controls.current.jumpTo?.(entry)}
+                          style={{ paddingLeft: `${8 + Math.min(entry.depth, 4) * 12}px` }}
+                        >
+                          <FileText />
+                          <span className="truncate">{entry.title}</span>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    ))
+                  )}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          </SidebarContent>
+
+          <SidebarFooter>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton tooltip="Highlights" onClick={() => setPanelOpen(true)}>
+                  <Bookmark />
+                  <span>Highlights</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton tooltip="Back to the shelf" render={<a href="/" />}>
+                  <PanelLeft className="rotate-180" />
+                  <span>The shelf</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarFooter>
+          <SidebarRail />
+        </Sidebar>
+      )}
+
+      <SidebarInset className="min-h-0 overflow-hidden">
+        <div className="flex h-dvh flex-col">
       <header
         className={cn(
           "flex items-center gap-2 border-b border-border/70 px-3 py-2 transition-[opacity,height] duration-200 sm:px-4",
           focused && "sr-only",
         )}
       >
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Back to the shelf"
-          render={<Link href="/" aria-label="Back to the shelf" />}
-        >
-          <ArrowLeft />
-        </Button>
+        <SidebarTrigger aria-label="Toggle the contents" />
 
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium leading-tight tracking-tight">{book.title}</p>
@@ -161,16 +280,6 @@ export function Reader({ book }: { book: Book }) {
           >
             <ChevronRight />
           </Button>
-          {book.format === "epub" ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Contents"
-              onClick={() => controls.current.contents?.()}
-            >
-              <ListTree />
-            </Button>
-          ) : null}
           <Button
             variant="ghost"
             size="icon"
@@ -197,15 +306,17 @@ export function Reader({ book }: { book: Book }) {
           focused ? "max-w-3xl p-0" : "max-w-5xl p-2 sm:p-4",
         )}
       >
-        <View
-          book={book}
-          highlights={highlights}
-          version={version}
-          onProgress={onProgress}
-          onSelected={(anchor, text) => void onSelected(anchor, text)}
-          onPick={(highlight) => setEditing(highlight)}
-          controls={controls}
-        />
+        {viewer({
+          book,
+          highlights,
+          version,
+          onProgress,
+          onSelected: (anchor, text) => void onSelected(anchor, text),
+          onPick: (highlight) => setEditing(highlight),
+          onContents: setToc,
+          onKey: handleKey,
+          controls,
+        })}
       </main>
 
       {focused ? (
@@ -227,6 +338,8 @@ export function Reader({ book }: { book: Book }) {
         onJump={(highlight) => controls.current.jump?.(highlight)}
         onDeleted={remove}
       />
-    </div>
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { markFill } from "@/lib/highlight-tint";
-import type { ViewerProps } from "./types";
+import type { TocEntry, ViewerProps } from "./types";
 
 type Rect = [number, number, number, number];
 
@@ -16,9 +16,15 @@ type PdfPage = {
   getTextContent: () => Promise<unknown>;
 };
 
+type PdfOutlineItem = { title: string; dest: unknown; items?: PdfOutlineItem[] };
+
 type PdfDocument = {
   numPages: number;
   getPage: (page: number) => Promise<PdfPage>;
+  getOutline: () => Promise<PdfOutlineItem[] | null>;
+  getDestination: (name: string) => Promise<unknown>;
+  getPageIndex: (ref: unknown) => Promise<number>;
+  destroy: () => void;
 };
 
 type PdfJs = {
@@ -48,6 +54,7 @@ export function PdfView({
   onProgress,
   onSelected,
   onPick,
+  onContents,
   controls,
 }: ViewerProps) {
   const [pdf, setPdf] = useState<PdfJs | null>(null);
@@ -75,11 +82,50 @@ export function PdfView({
         setPdf(module);
         return module.getDocument({ url: book.fileUrl, isEvalSupported: false }).promise;
       })
-      .then((loaded) => {
+      .then(async (loaded) => {
         if (cancelled || !loaded) return;
-        doc.current = loaded;
-        setPageCount(loaded.numPages);
-        setPage((current) => Math.min(Math.max(current, 1), loaded.numPages));
+        const document = loaded;
+        doc.current = document;
+        setPageCount(document.numPages);
+        setPage((current) => Math.min(Math.max(current, 1), document.numPages));
+
+        // The document's own outline, resolved to page numbers; a PDF without
+        // one still gets a page list so the rail is never empty.
+        async function pageOf(dest: unknown): Promise<number | undefined> {
+          let target = dest;
+          if (typeof target === "string") target = await document.getDestination(target).catch(() => null);
+          if (!Array.isArray(target) || target.length === 0) return undefined;
+          try {
+            return (await document.getPageIndex(target[0])) + 1;
+          } catch {
+            return undefined;
+          }
+        }
+
+        const entries: TocEntry[] = [];
+        async function walk(items: PdfOutlineItem[], depth: number) {
+          for (const item of items) {
+            const page = await pageOf(item.dest);
+            entries.push({
+              key: `toc-${entries.length}`,
+              title: item.title?.trim() || "Untitled",
+              depth,
+              page,
+            });
+            if (item.items?.length) await walk(item.items, depth + 1);
+          }
+        }
+
+        const outline = await document.getOutline().catch(() => null);
+        if (outline?.length) {
+          await walk(outline, 0);
+        } else {
+          const limit = Math.min(document.numPages, 500);
+          for (let number = 1; number <= limit; number += 1) {
+            entries.push({ key: `page-${number}`, title: `Page ${number}`, depth: 0, page: number });
+          }
+        }
+        if (!cancelled) onContents(entries);
       })
       .catch((error: unknown) => console.error(error));
     return () => {
@@ -190,6 +236,9 @@ export function PdfView({
   useEffect(() => {
     controls.current.previous = () => turn(-1);
     controls.current.next = () => turn(1);
+    controls.current.jumpTo = (entry) => {
+      if (entry.page) setPage(entry.page);
+    };
     controls.current.jump = (highlight) => {
       const target = Number((highlight.anchor as { page?: number }).page);
       if (target) setPage(target);

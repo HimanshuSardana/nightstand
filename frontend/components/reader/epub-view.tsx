@@ -2,14 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { loadScript } from "@/lib/load-script";
 import { markFill } from "@/lib/highlight-tint";
 import type { Highlight } from "@/lib/api";
-import type { ViewerProps } from "./types";
+import type { TocEntry, ViewerProps } from "./types";
 
-type TocEntry = { label: string; href: string; subitems?: TocEntry[] };
+type NavigationEntry = { label: string; href: string; subitems?: NavigationEntry[] };
 
 type EpubContents = { range: (cfi: string) => Range | null };
 
@@ -49,7 +47,7 @@ type EpubBook = {
     percentageFromCfi: (cfi: string) => number;
   };
   spine: { length: number };
-  loaded: { navigation: Promise<{ toc: TocEntry[] }> };
+  loaded: { navigation: Promise<{ toc: NavigationEntry[] }> };
   destroy: () => void;
 };
 
@@ -60,15 +58,15 @@ export function EpubView({
   onProgress,
   onSelected,
   onPick,
+  onContents,
+  onKey,
   controls,
 }: ViewerProps) {
   const container = useRef<HTMLDivElement>(null);
   const rendition = useRef<Rendition | null>(null);
   const repaint = useRef<(marks: Highlight[]) => void>(() => {});
-  const latest = useRef({ highlights, onProgress, onSelected, onPick });
-  latest.current = { highlights, onProgress, onSelected, onPick };
-  const [toc, setToc] = useState<TocEntry[]>([]);
-  const [tocOpen, setTocOpen] = useState(false);
+  const latest = useRef({ highlights, onProgress, onSelected, onPick, onKey });
+  latest.current = { highlights, onProgress, onSelected, onPick, onKey };
 
   const startCfi = (book.progress.location as { cfi?: string } | undefined)?.cfi;
 
@@ -175,8 +173,17 @@ export function EpubView({
         }
       };
 
-      // A section rendered later gets the marks that live in it.
-      view.hooks.content.register(() => repaint.current(latest.current.highlights));
+      // A section rendered later gets the marks that live in it, and its keys.
+      view.hooks.content.register((contents?: { document?: Document }) => {
+        repaint.current(latest.current.highlights);
+        const document = contents?.document;
+        if (!document) return;
+        document.addEventListener("keydown", (event: KeyboardEvent) => {
+          if (!["ArrowLeft", "ArrowRight", "PageUp", "PageDown", " "].includes(event.key)) return;
+          event.preventDefault();
+          latest.current.onKey(event.key);
+        });
+      });
       dark.addEventListener("change", () => repaint.current(latest.current.highlights));
 
       view.on("selected", (cfiRange: unknown) => {
@@ -192,7 +199,9 @@ export function EpubView({
         const cfi = (highlight.anchor as { cfi?: string }).cfi;
         if (cfi) void view.display(cfi);
       };
-      controls.current.contents = () => setTocOpen(true);
+      controls.current.jumpTo = (target) => {
+        if (target.href) void view.display(target.href);
+      };
       controls.current.previous = () => void view.prev();
       controls.current.next = () => void view.next();
 
@@ -200,8 +209,23 @@ export function EpubView({
       repaint.current(latest.current.highlights);
 
       opened.loaded.navigation
-        .then((navigation) => setToc(navigation.toc ?? []))
-        .catch(() => {});
+        .then((navigation) => {
+          const entries: TocEntry[] = [];
+          const add = (items: NavigationEntry[], depth: number) => {
+            for (const item of items) {
+              entries.push({
+                key: `toc-${entries.length}`,
+                title: (item.label || "").trim() || "Untitled",
+                depth,
+                href: item.href,
+              });
+              if (item.subitems?.length) add(item.subitems, depth + 1);
+            }
+          };
+          add(navigation.toc ?? [], 0);
+          onContents(entries);
+        })
+        .catch(() => onContents([]));
     }
 
     boot().catch((error: unknown) => console.error(error));
@@ -213,7 +237,7 @@ export function EpubView({
       rendition.current = null;
       repaint.current = () => {};
     };
-  }, [book.fileUrl, controls, startCfi]);
+  }, [book.fileUrl, controls, startCfi, onContents]);
 
   // Any change to a mark redraws them all; the reader keeps a highlight's
   // identity, so this is cheap and idempotent.
@@ -221,51 +245,5 @@ export function EpubView({
     repaint.current(highlights);
   }, [version, highlights]);
 
-  return (
-    <>
-      <div ref={container} className="epub-view" />
-      <Sheet open={tocOpen} onOpenChange={setTocOpen}>
-        <SheetContent className="w-full sm:max-w-xs">
-          <SheetHeader>
-            <SheetTitle>Contents</SheetTitle>
-          </SheetHeader>
-          <ScrollArea className="flex-1 px-4">
-            <TocList
-              entries={toc}
-              onPick={(href) => {
-                setTocOpen(false);
-                void rendition.current?.display(href);
-              }}
-            />
-          </ScrollArea>
-        </SheetContent>
-      </Sheet>
-    </>
-  );
-}
-
-function TocList({ entries, onPick }: { entries: TocEntry[]; onPick: (href: string) => void }) {
-  if (!entries.length) {
-    return <p className="py-4 text-sm text-muted-foreground">No contents.</p>;
-  }
-  return (
-    <ol className="flex flex-col gap-1 py-2">
-      {entries.map((entry, index) => (
-        <li key={`${entry.href}-${index}`}>
-          <button
-            type="button"
-            className="w-full truncate rounded px-2 py-1.5 text-left text-sm hover:bg-muted"
-            onClick={() => onPick(entry.href)}
-          >
-            {entry.label || "Untitled"}
-          </button>
-          {entry.subitems?.length ? (
-            <div className="ml-3">
-              <TocList entries={entry.subitems} onPick={onPick} />
-            </div>
-          ) : null}
-        </li>
-      ))}
-    </ol>
-  );
+  return <div ref={container} className="epub-view" />;
 }
