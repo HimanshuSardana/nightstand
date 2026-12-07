@@ -20,6 +20,7 @@ import { EpubView } from "@/components/reader/epub-view";
 import { HighlightSheet } from "@/components/reader/highlight-sheet";
 import { HighlightsPanel } from "@/components/reader/highlights-panel";
 import { PdfView } from "@/components/reader/pdf-view";
+import { ReaderPalette } from "@/components/reader/reader-palette";
 import type { ReaderControls, TocEntry } from "@/components/reader/types";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -62,6 +63,7 @@ export function Reader({ book }: { book: Book }) {
   // Every group starts closed: the outline of a technical book is deeper than
   // the rail is tall, so opening one is the reader's choice.
   const [openGroups, setOpenGroups] = useState<string[]>([]);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [location, setLocation] = useState<Record<string, unknown>>(book.progress.location ?? {});
   const controls = useRef<ReaderControls>({});
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -119,6 +121,12 @@ export function Reader({ book }: { book: Book }) {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
+      // ⌘K is the palette; a field of the book's own must keep its keys.
+      if (event.key.toLowerCase() === "k" && (event.metaKey || event.ctrlKey)) {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
       if (target?.closest("input, textarea, [contenteditable=true]")) return;
       if (["ArrowLeft", "ArrowRight", "PageUp", "PageDown", " "].includes(event.key)) {
         event.preventDefault();
@@ -345,6 +353,17 @@ export function Reader({ book }: { book: Book }) {
         onChanged={apply}
         onDeleted={remove}
       />
+      <ReaderPalette
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        toc={toc}
+        highlights={highlights}
+        onJumpChapter={(entry) => controls.current.jumpTo?.(entry)}
+        onJumpHighlight={(highlight) => controls.current.jump?.(highlight)}
+        onShowHighlights={() => setPanelOpen(true)}
+        onToggleFocus={() => setFocused((value) => !value)}
+      />
+
       <HighlightsPanel
         open={panelOpen}
         onOpenChange={setPanelOpen}
