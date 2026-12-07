@@ -191,25 +191,29 @@ func checkAnchor(format string, raw json.RawMessage) error {
 	return nil
 }
 
-// cfiSpansChapters reports whether a CFI range's two ends have different parent
-// paths, which is what dragging a selection across a page turn into the next
-// spine item produces.
+// cfiSpansChapters reports whether a CFI range's two ends sit in different
+// documents, which is what dragging a selection across a page turn into the
+// next spine item produces. A range is either "start,end" or, when the two ends
+// share a parent, "parent,start,end".
 func cfiSpansChapters(cfi string) bool {
 	inner, ok := strings.CutPrefix(strings.TrimSpace(cfi), "epubcfi(")
 	if !ok {
 		return false
 	}
 	inner = strings.TrimSuffix(inner, ")")
-	start, end, ok := splitCFIRange(inner)
-	if !ok {
-		return false
+	parts := splitCFIParts(inner)
+	switch len(parts) {
+	case 2:
+		return cfiDocument(parts[0]) != cfiDocument(parts[1])
+	case 3:
+		return cfiDocument(parts[1]) != cfiDocument(parts[2])
 	}
-	a, b := cfiParentPath(start), cfiParentPath(end)
-	return a != "" && b != "" && a != b
+	return false
 }
 
-func splitCFIRange(s string) (start, end string, ok bool) {
-	depth, cut := 0, -1
+func splitCFIParts(s string) []string {
+	var parts []string
+	depth, from := 0, 0
 	for i, r := range s {
 		switch r {
 		case '[', '(':
@@ -218,33 +222,22 @@ func splitCFIRange(s string) (start, end string, ok bool) {
 			depth--
 		case ',':
 			if depth == 0 {
-				cut = i
+				parts = append(parts, s[from:i])
+				from = i + 1
 			}
 		}
 	}
-	if cut < 0 {
-		return "", "", false
-	}
-	return s[:cut], s[cut+1:], true
+	return append(parts, s[from:])
 }
 
-// cfiParentPath is the character offset's parent: everything before the colon.
-func cfiParentPath(s string) string {
-	depth, cut := 0, -1
-	for i, r := range s {
-		switch r {
-		case '[', '(':
-			depth++
-		case ']', ')':
-			depth--
-		case ':':
-			if depth == 0 {
-				cut = i
-			}
-		}
+// cfiDocument is the path of the spine item an end sits in: what precedes the
+// "!" indirection, or the character offset's parent when there is none.
+func cfiDocument(path string) string {
+	if i := strings.Index(path, "!"); i >= 0 {
+		return path[:i]
 	}
-	if cut < 0 {
-		return s
+	if i := strings.LastIndex(path, ":"); i >= 0 {
+		return path[:i]
 	}
-	return s[:cut]
+	return path
 }

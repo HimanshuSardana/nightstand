@@ -460,16 +460,23 @@ func TestDeletingABookDeletesItsHighlights(t *testing.T) {
 	}
 }
 
-func TestCFIParentPath(t *testing.T) {
-	inside := "epubcfi(/6/4!/4/2/1:0,/6/4!/4/2/1:42)"
-	if cfiSpansChapters(inside) {
-		t.Errorf("%q should stay inside one chapter", inside)
+func TestCFIRanges(t *testing.T) {
+	for _, cfi := range []string{
+		"epubcfi(/6/4!/4/2/1:0,/6/4!/4/2/1:42)",
+		"epubcfi(/6/2!/4/6,/1:0,/1:30)",
+		"epubcfi(/6/4!/4/2)",
+		"not a cfi",
+	} {
+		if cfiSpansChapters(cfi) {
+			t.Errorf("%q should stay inside one chapter", cfi)
+		}
 	}
-	across := "epubcfi(/6/4!/4/2/1:0,/6/6!/4/2/1:9)"
-	if !cfiSpansChapters(across) {
-		t.Errorf("%q should be refused", across)
-	}
-	if cfiSpansChapters("not a cfi") {
-		t.Error("a non-CFI string should not be judged")
+	for _, cfi := range []string{
+		"epubcfi(/6/4!/4/2/1:0,/6/6!/4/2/1:9)",
+		"epubcfi(/6/2!/4/6,/1:0,/6/4!/4/2/1:5)",
+	} {
+		if !cfiSpansChapters(cfi) {
+			t.Errorf("%q should be refused", cfi)
+		}
 	}
 }
