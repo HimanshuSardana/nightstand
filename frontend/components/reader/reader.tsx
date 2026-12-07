@@ -10,6 +10,7 @@ import { HighlightSheet } from "@/components/reader/highlight-sheet";
 import { HighlightsPanel } from "@/components/reader/highlights-panel";
 import { PdfView } from "@/components/reader/pdf-view";
 import type { ReaderControls } from "@/components/reader/types";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import {
   createHighlight,
@@ -178,6 +179,7 @@ export function Reader({ book }: { book: Book }) {
           >
             <Bookmark />
           </Button>
+          <ThemeToggle />
           <Button
             variant="ghost"
             size="icon"

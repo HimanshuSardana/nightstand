@@ -57,8 +57,10 @@ export function PdfView({
   const textLayer = useRef<HTMLDivElement>(null);
   const markLayer = useRef<HTMLDivElement>(null);
   const doc = useRef<PdfDocument | null>(null);
-  const page = useRef(Number((book.progress.location as { page?: number } | undefined)?.page) || 1);
   const token = useRef(0);
+  const [page, setPage] = useState(
+    Math.max(Number((book.progress.location as { page?: number } | undefined)?.page) || 1, 1),
+  );
   const latest = useRef({ highlights, onProgress, onSelected, onPick });
   latest.current = { highlights, onProgress, onSelected, onPick };
   const [pageCount, setPageCount] = useState(0);
@@ -76,8 +78,8 @@ export function PdfView({
       .then((loaded) => {
         if (cancelled || !loaded) return;
         doc.current = loaded;
-        page.current = Math.min(Math.max(page.current, 1), loaded.numPages);
         setPageCount(loaded.numPages);
+        setPage((current) => Math.min(Math.max(current, 1), loaded.numPages));
       })
       .catch((error: unknown) => console.error(error));
     return () => {
@@ -93,7 +95,7 @@ export function PdfView({
     layer.replaceChildren();
     for (const highlight of latest.current.highlights) {
       const anchor = highlight.anchor as { page?: number; rects?: Rect[] };
-      if (anchor.page !== page.current) continue;
+      if (anchor.page !== page) continue;
       for (const raw of anchor.rects ?? []) {
         const rect = clampRect(raw);
         const mark = document.createElement("button");
@@ -124,7 +126,7 @@ export function PdfView({
       const text = textLayer.current;
       if (!loaded || !box || !sheet || !text) return;
 
-      const pdfPage = await loaded.getPage(page.current);
+      const pdfPage = await loaded.getPage(page);
       if (current !== token.current) return;
 
       const unscaled = pdfPage.getViewport({ scale: 1 });
@@ -161,11 +163,13 @@ export function PdfView({
       if (current !== token.current) return;
 
       drawMarks();
-      latest.current.onProgress({ page: page.current }, page.current / loaded.numPages);
+      latest.current.onProgress({ page }, page / loaded.numPages);
     }
 
     void render();
-  }, [pdf, pageCount]);
+    // pageCount changes once the document is ready, which is what a render
+    // started before it must be retried with.
+  }, [pdf, page, pageCount]);
 
   // Redraw marks when they change, without re-rendering the page.
   useEffect(() => {
@@ -174,24 +178,23 @@ export function PdfView({
 
   function turn(delta: number) {
     const count = doc.current?.numPages ?? 0;
-    const next = Math.min(Math.max(page.current + delta, 1), count);
-    if (next === page.current) return;
-    page.current = next;
-    if (holder.current) holder.current.scrollTop = 0;
-    // A state bump re-runs the page effect for the new number.
-    setPageCount(count);
+    setPage((current) => {
+      const next = Math.min(Math.max(current + delta, 1), count || current);
+      if (next !== current && holder.current) holder.current.scrollTop = 0;
+      return next;
+    });
   }
 
+  // Re-point the header's controls on every render, so they never close over a
+  // stale page.
   useEffect(() => {
     controls.current.previous = () => turn(-1);
     controls.current.next = () => turn(1);
     controls.current.jump = (highlight) => {
       const target = Number((highlight.anchor as { page?: number }).page);
-      if (!target || target === page.current) return;
-      page.current = target;
-      setPageCount(doc.current?.numPages ?? pageCount);
+      if (target) setPage(target);
     };
-  }, [controls, pageCount]);
+  });
 
   // Selecting text in the layer stores a highlight at once.
   useEffect(() => {
@@ -219,7 +222,7 @@ export function PdfView({
         );
       }
       if (!rects.length) return;
-      latest.current.onSelected({ page: page.current, rects }, text);
+      latest.current.onSelected({ page, rects }, text);
       selection.removeAllRanges();
     }
     box.addEventListener("mouseup", onRelease);
@@ -239,18 +242,17 @@ export function PdfView({
         </div>
       </div>
       <div className="flex items-center justify-center gap-3 border-t px-4 py-2">
-        <Button variant="outline" size="sm" onClick={() => turn(-1)} disabled={page.current <= 1}>
+        <Button variant="outline" size="sm" onClick={() => turn(-1)} disabled={page <= 1}>
           Previous
         </Button>
-        <span className="text-sm tabular-nums text-muted-foreground" data-page={page.current}>
-          {Math.round(((page.current || 1) / Math.max(count, 1)) * 100)}% · page {page.current} of{" "}
-          {count}
+        <span className="text-sm tabular-nums text-muted-foreground" data-page={page}>
+          {Math.round((page / Math.max(count, 1)) * 100)}% · page {page} of {count}
         </span>
         <Button
           variant="outline"
           size="sm"
           onClick={() => turn(1)}
-          disabled={count > 0 && page.current >= count}
+          disabled={count > 0 && page >= count}
         >
           Next
         </Button>

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { BookCard } from "@/components/library/book-card";
 import { CommandPalette } from "@/components/library/command-palette";
 import { ContinueReading } from "@/components/library/continue-reading";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { DeleteBookAlert } from "@/components/library/delete-book-alert";
 import { EditBookDialog } from "@/components/library/edit-book-dialog";
 import { Button } from "@/components/ui/button";
@@ -136,6 +137,8 @@ export function Library() {
               className="h-8 pl-8"
             />
           </div>
+
+          <ThemeToggle />
 
           <Button variant="ghost" size="sm" onClick={() => setPaletteOpen(true)} aria-keyshortcuts="Meta+K">
             <span className="text-muted-foreground">⌘K</span>
