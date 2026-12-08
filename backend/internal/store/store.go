@@ -312,6 +312,21 @@ func (s *Store) ListHighlights(ctx context.Context, bookID string) ([]Highlight,
 	return highlights, rows.Err()
 }
 
+// SetCover records the image served at a book's cover url.
+func (s *Store) SetCover(ctx context.Context, id, mime string) (Book, error) {
+	res, err := s.db.ExecContext(ctx, "update books set cover_mime = ?, updated_at = ? where id = ?",
+		mime, time.Now().UnixMilli(), id)
+	if err != nil {
+		return Book{}, err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return Book{}, err
+	} else if n == 0 {
+		return Book{}, ErrNotFound
+	}
+	return s.Get(ctx, id)
+}
+
 func (s *Store) GetHighlight(ctx context.Context, id string) (Highlight, error) {
 	h, err := scanHighlight(s.db.QueryRowContext(ctx, selectHighlights+" where id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
