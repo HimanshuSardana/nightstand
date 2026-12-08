@@ -1,25 +1,32 @@
 # nightstand
 
-A single-user ebook reader for PDFs and EPUBs. One Go binary serves a library
-page and an in-browser reader on port 8000; books and reading progress stay on
-your disk.
+A single-user ebook reader for PDFs and EPUBs. A Go api keeps the books, their
+metadata, reading positions and highlights in SQLite on disk; a Next.js app is
+the shelf and the readers; an Expo app is the shelf on a phone.
 
 ```bash
-go build -o nightstand ./backend
-./nightstand            # http://localhost:8000, data in ./data
+go build -o nightstand ./backend && ./nightstand    # api on :8000
+cd frontend && npm install && npm run dev           # the app on :3000
 ```
 
-No database server, no Node build step, no accounts. SQLite is compiled in and
-the frontend ships inside the binary: `frontend/` is embedded by the
-`nightstand/frontend` package, `backend/` is the server. One module at the root
-holds both.
+No database server, no accounts, no cloud. The Go binary has SQLite compiled in
+and needs nothing beside it.
+
+## Layout
+
+- `backend/` the Go api: library, uploads, progress, highlights, and the Library
+  Genesis search behind `/api/search` and `/api/import`.
+- `frontend/` the Next.js app: shelf, add-a-book page, and the PDF and EPUB
+  readers. It reaches the api through a rewrite, so the browser stays on one
+  origin (`API_ORIGIN`, default `http://127.0.0.1:8000`).
+- `mobile/` the Expo app: a native shelf; a book opens the web reader in a web
+  view. See `mobile/README.md`.
 
 ## Features
 
-- **App shell**: a dark icon rail for the sections (all books, reading, finished,
-  add a book) and a tab strip above the panes. Opening a book adds a tab, tabs
-  survive a reload, and a book's tab closes when the book is deleted.
-- **Library** with covers, authors, file size and a reading progress bar.
+- **Library** with covers, authors, a hairline of progress, live search and a
+  continue-reading row. A PDF with no cover of its own gets its first page drawn
+  once and kept.
 - **Upload** a PDF or EPUB from the browser. Format is detected from the file
   contents, metadata comes from the EPUB package document, and duplicate files
   are rejected by SHA-256 hash.
@@ -34,25 +41,28 @@ holds both.
   CFI for EPUB) plus a derived percentage, updated as you read and written back
   last-write-wins.
 - **Highlights**: select text and it is kept at once in yellow; tap the mark for
-  five tints, a note, or delete. The Highlights button lists a book's marks and
-  jumps to one. An EPUB mark is a CFI range, a PDF mark is a page plus
-  rectangles, so both survive a resize. Scanned PDFs have no text layer and so
-  cannot be highlighted.
+  five tints, a note, or delete. An EPUB mark is a CFI range, a PDF mark is a
+  page plus rectangles, so both survive a resize. Scanned PDFs have no text layer
+  and so cannot be highlighted.
+- **Search and import**: `/add` also searches Library Genesis through the Go
+  api, which resolves and fetches the file server-side, so no mirror traffic
+  passes through the browser.
+- **A shelf in your pocket**: `mobile/` shows the same books on a phone.
 
 ## Requirements
 
-Go 1.27.3 or newer. Nothing else at runtime: `modernc.org/sqlite` is a pure Go
-build, so `CGO_ENABLED=0` works.
+Go 1.27.3 for the api (`modernc.org/sqlite` is a pure Go build, so
+`CGO_ENABLED=0` works). Node 22 and Bun or npm for the Next app, and Node for
+the Expo app.
 
 ## Install
 
 ```bash
 git clone <repo> nightstand && cd nightstand
 go build -o nightstand ./backend
+(cd frontend && npm install)
+(cd mobile && npm install)
 ```
-
-Editing `frontend/` needs no rebuild of anything else; editing Go needs the
-build again because the assets are compiled in.
 
 ## Usage
 
@@ -82,15 +92,18 @@ All routes live under `/api`. Errors are `{"error": "..."}`.
 | `POST /api/books` | multipart upload, field `file` |
 | `GET /api/books/{id}` | one book |
 | `PATCH /api/books/{id}` | update `title`, `author`, `description` |
-| `DELETE /api/books/{id}` | delete the row, the file and the cover |
+| `DELETE /api/books/{id}` | delete the row, the file, the cover and the marks |
 | `GET /api/books/{id}/file.epub` | ranged book file (also `file.pdf`, and `/file`) |
 | `GET /api/books/{id}/cover` | extracted EPUB cover, 404 when absent |
+| `PUT /api/books/{id}/cover` | store a cover image (a PDF's first page, drawn by the client) |
 | `GET /api/books/{id}/progress` | current `location` and `percent` |
 | `PUT /api/books/{id}/progress` | `{"location": {...}, "percent": 0.31}` |
 | `GET /api/books/{id}/highlights` | the book's highlights, oldest first |
 | `POST /api/books/{id}/highlights` | `{"anchor": {...}, "text": "…", "color": "yellow", "note": ""}` |
 | `PATCH /api/highlights/{id}` | change `color` and/or `note` |
 | `DELETE /api/highlights/{id}` | delete one highlight |
+| `GET /api/search?q=…&page=` | search Library Genesis for PDFs and EPUBs |
+| `POST /api/import` | resolve a search result and fetch it into the library |
 
 `location` is opaque JSON that the reader owns: `{"page": 42}` for PDFs,
 `{"cfi": "epubcfi(/6/8!/4/2)"}` for EPUBs. A highlight's `anchor` is the same
