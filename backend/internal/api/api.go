@@ -69,7 +69,7 @@ func New(st *store.Store, web fs.FS, maxUpload int64, options ...Option) http.Ha
 		})
 	}
 	mux.Handle("GET /", http.FileServerFS(s.web))
-	return mux
+	return withCORS(mux)
 }
 
 type progressJSON struct {
