@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"nightstand/backend/internal/ebook"
+	"nightstand/backend/internal/libgen"
 	"nightstand/backend/internal/store"
 )
 
@@ -27,10 +28,22 @@ type Server struct {
 	store     *store.Store
 	web       fs.FS
 	maxUpload int64
+	libgen    *libgen.Client
 }
 
-func New(st *store.Store, web fs.FS, maxUpload int64) http.Handler {
-	s := &Server{store: st, web: web, maxUpload: maxUpload}
+// Option replaces a dependency, which is how tests point the search at a local
+// server instead of the mirrors.
+type Option func(*Server)
+
+func WithLibgen(client *libgen.Client) Option {
+	return func(s *Server) { s.libgen = client }
+}
+
+func New(st *store.Store, web fs.FS, maxUpload int64, options ...Option) http.Handler {
+	s := &Server{store: st, web: web, maxUpload: maxUpload, libgen: libgen.New()}
+	for _, option := range options {
+		option(s)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/books", s.listBooks)
 	mux.HandleFunc("POST /api/books", s.uploadBook)
@@ -41,10 +54,13 @@ func New(st *store.Store, web fs.FS, maxUpload int64) http.Handler {
 	// file route carries one (file.epub, file.pdf).
 	mux.HandleFunc("GET /api/books/{id}/{name}", s.bookFile)
 	mux.HandleFunc("GET /api/books/{id}/cover", s.bookCover)
+	mux.HandleFunc("PUT /api/books/{id}/cover", s.putCover)
 	mux.HandleFunc("GET /api/books/{id}/highlights", s.listHighlights)
 	mux.HandleFunc("POST /api/books/{id}/highlights", s.addHighlight)
 	mux.HandleFunc("PATCH /api/highlights/{id}", s.updateHighlight)
 	mux.HandleFunc("DELETE /api/highlights/{id}", s.deleteHighlight)
+	mux.HandleFunc("GET /api/search", s.searchBooks)
+	mux.HandleFunc("POST /api/import", s.importBook)
 	mux.HandleFunc("GET /api/books/{id}/progress", s.getProgress)
 	mux.HandleFunc("PUT /api/books/{id}/progress", s.putProgress)
 	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
@@ -194,7 +210,12 @@ func (s *Server) uploadBook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, `missing "file" field`)
 		return
 	}
+	s.saveUpload(w, r, part, part.FileName())
+}
 
+// saveUpload streams a book to a temp file, hashes it, reads its metadata and
+// files it. An upload and an import differ only in where the bytes come from.
+func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request, body io.Reader, filename string) {
 	tmp, err := s.store.TempFile()
 	if err != nil {
 		s.fail(w, err)
@@ -202,14 +223,14 @@ func (s *Server) uploadBook(w http.ResponseWriter, r *http.Request) {
 	}
 	keepTemp := false
 	defer func() {
-		tmp.Close()
+		_ = tmp.Close()
 		if !keepTemp {
-			os.Remove(tmp.Name())
+			_ = os.Remove(tmp.Name())
 		}
 	}()
 
 	hash := sha256.New()
-	size, err := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(part, s.maxUpload+1))
+	size, err := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(body, s.maxUpload+1))
 	if err != nil {
 		s.uploadError(w, err)
 		return
@@ -223,7 +244,7 @@ func (s *Server) uploadBook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := filepath.Base(part.FileName())
+	name := filepath.Base(filename)
 	fallbackTitle := strings.TrimSuffix(name, filepath.Ext(name))
 	meta, err := ebook.Inspect(tmp, size, fallbackTitle)
 	if err != nil {
@@ -254,7 +275,7 @@ func (s *Server) uploadBook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := os.Rename(tmp.Name(), s.store.BookPath(book)); err != nil {
-		s.store.Delete(r.Context(), book.ID)
+		_ = s.store.Delete(r.Context(), book.ID)
 		s.fail(w, err)
 		return
 	}
@@ -303,6 +324,41 @@ func (s *Server) bookCover(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", b.CoverMIME)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	http.ServeContent(w, r, "", b.UpdatedAt, f)
+}
+
+// putCover stores a cover the client drew: a PDF's first page, rendered by
+// pdf.js in the browser, because the server has no PDF renderer.
+func (s *Server) putCover(w http.ResponseWriter, r *http.Request) {
+	book, err := s.store.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 4<<20))
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, http.StatusRequestEntityTooLarge, "the cover is larger than 4 MB")
+			return
+		}
+		writeError(w, http.StatusBadRequest, "the cover could not be read")
+		return
+	}
+	mime := http.DetectContentType(data)
+	if len(data) == 0 || !strings.HasPrefix(mime, "image/") {
+		writeError(w, http.StatusUnsupportedMediaType, "the cover must be an image")
+		return
+	}
+	if err := os.WriteFile(s.store.CoverPath(book), data, 0o644); err != nil {
+		s.fail(w, err)
+		return
+	}
+	updated, err := s.store.SetCover(r.Context(), book.ID, mime)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newBookJSON(updated))
 }
 
 func (s *Server) getProgress(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,216 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* A reading room, not a dashboard: warm paper, ink, and one quiet accent for
+   the thing you are meant to press. */
+:root {
+  --background: oklch(0.988 0.004 95);
+  --foreground: oklch(0.216 0.009 60);
+  --card: oklch(0.998 0.002 95);
+  --card-foreground: oklch(0.216 0.009 60);
+  --popover: oklch(0.998 0.002 95);
+  --popover-foreground: oklch(0.216 0.009 60);
+  --primary: oklch(0.276 0.012 60);
+  --primary-foreground: oklch(0.985 0.004 95);
+  --secondary: oklch(0.955 0.006 92);
+  --secondary-foreground: oklch(0.276 0.012 60);
+  --muted: oklch(0.955 0.006 92);
+  --muted-foreground: oklch(0.53 0.012 70);
+  --accent: oklch(0.955 0.01 85);
+  --accent-foreground: oklch(0.276 0.012 60);
+  --destructive: oklch(0.53 0.19 27);
+  --border: oklch(0.905 0.008 90);
+  --input: oklch(0.905 0.008 90);
+  --ring: oklch(0.66 0.02 70);
+  --chart-1: oklch(0.6 0.09 60);
+  --chart-2: oklch(0.5 0.06 200);
+  --chart-3: oklch(0.45 0.05 300);
+  --chart-4: oklch(0.62 0.08 130);
+  --chart-5: oklch(0.55 0.1 20);
+  --radius: 0.5rem;
+  --sidebar: oklch(0.975 0.005 92);
+  --sidebar-foreground: oklch(0.216 0.009 60);
+  --sidebar-primary: oklch(0.276 0.012 60);
+  --sidebar-primary-foreground: oklch(0.985 0.004 95);
+  --sidebar-accent: oklch(0.955 0.006 92);
+  --sidebar-accent-foreground: oklch(0.276 0.012 60);
+  --sidebar-border: oklch(0.905 0.008 90);
+  --sidebar-ring: oklch(0.66 0.02 70);
+}
+
+.dark {
+  --background: oklch(0.166 0.006 70);
+  --foreground: oklch(0.94 0.006 85);
+  --card: oklch(0.203 0.007 70);
+  --card-foreground: oklch(0.94 0.006 85);
+  --popover: oklch(0.203 0.007 70);
+  --popover-foreground: oklch(0.94 0.006 85);
+  --primary: oklch(0.9 0.008 85);
+  --primary-foreground: oklch(0.2 0.008 70);
+  --secondary: oklch(0.25 0.008 70);
+  --secondary-foreground: oklch(0.94 0.006 85);
+  --muted: oklch(0.25 0.008 70);
+  --muted-foreground: oklch(0.7 0.01 80);
+  --accent: oklch(0.27 0.01 75);
+  --accent-foreground: oklch(0.94 0.006 85);
+  --destructive: oklch(0.65 0.16 27);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.6 0.02 80);
+  --chart-1: oklch(0.7 0.09 60);
+  --chart-2: oklch(0.65 0.07 200);
+  --chart-3: oklch(0.6 0.06 300);
+  --chart-4: oklch(0.72 0.08 130);
+  --chart-5: oklch(0.66 0.1 20);
+  --sidebar: oklch(0.2 0.007 70);
+  --sidebar-foreground: oklch(0.94 0.006 85);
+  --sidebar-primary: oklch(0.9 0.008 85);
+  --sidebar-primary-foreground: oklch(0.2 0.008 70);
+  --sidebar-accent: oklch(0.25 0.008 70);
+  --sidebar-accent-foreground: oklch(0.94 0.006 85);
+  --sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-ring: oklch(0.6 0.02 80);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+}
+/* readers */
+
+.epub-view {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.75rem;
+}
+
+@media (max-width: 640px) {
+  .epub-view {
+    padding: 1rem 1.1rem;
+  }
+}
+
+.pdf-page {
+  position: relative;
+  margin: 0 auto;
+  background: white;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.08);
+}
+
+.pdf-page canvas {
+  display: block;
+}
+
+/* pdf.js's text layer: transparent spans over the canvas, so the page can be
+   selected. */
+.textLayer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  line-height: 1;
+  text-align: initial;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  z-index: 2;
+}
+
+.textLayer :is(span, br) {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+}
+
+.textLayer ::selection {
+  background: rgb(37 99 235 / 0.25);
+}
+
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: -1;
+  cursor: default;
+  user-select: none;
+}
+
+/* The layer carries the transparency, once, as a group: two highlights over the
+   same words (or two line rects that touch) must not compound into a darker
+   band. Multiply keeps the text itself on top of the tint. */
+.highlight-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0.45;
+  mix-blend-mode: multiply;
+}
+
+.highlight-mark {
+  position: absolute;
+  border: 0;
+  border-radius: 2px;
+  opacity: 1;
+  pointer-events: auto;
+  cursor: pointer;
+}
