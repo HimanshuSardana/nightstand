@@ -3,8 +3,9 @@
 A single-user ebook and manga reader for PDFs and EPUBs. A Go api keeps the
 books, their metadata, reading positions and highlights in SQLite on disk; a
 Next.js app is the shelf and the readers; an Expo app is the shelf on a phone.
-Manga comes from Atsumaru — a Go port of the Keiyoushi Mihon extension's API —
-streamed through this server with covers and per-chapter progress kept locally.
+Manga comes from Weeb Central — a Go port of the Keiyoushi Mihon extension's
+scraping — streamed through this server with covers and per-chapter progress
+kept locally.
 
 ```bash
 go build -o nightstand ./backend && ./nightstand    # api on :8000
@@ -17,8 +18,8 @@ and needs nothing beside it.
 ## Layout
 
 - `backend/` the Go api: library, uploads, progress, highlights, the Library
-  Genesis search behind `/api/search` and `/api/import`, and the Atsumaru manga
-  source behind `/api/manga/*` (`internal/atsumaru`).
+  Genesis search behind `/api/search` and `/api/import`, and the Weeb Central
+  manga source behind `/api/manga/*` (`internal/weebcentral`).
 - `frontend/` the Next.js app: shelf, add-a-book page, the PDF and EPUB readers,
   and the manga browse/series/chapter pages. It reaches the api through a
   rewrite, so the browser stays on one origin (`API_ORIGIN`, default
@@ -51,9 +52,9 @@ and needs nothing beside it.
 - **Search and import**: `/add` also searches Library Genesis through the Go
   api, which resolves and fetches the file server-side, so no mirror traffic
   passes through the browser.
-- **Manga via Atsumaru**: `/manga` browses Popular, Latest and search from
-  Atsumaru (the Keiyoushi Mihon extension's source, ported to Go in
-  `internal/atsumaru` — extensions are Android APKs and cannot run in this
+- **Manga via Weeb Central**: `/manga` browses Popular, Latest and search from
+  Weeb Central (the Keiyoushi Mihon extension's source, ported to Go in
+  `internal/weebcentral` — extensions are Android APKs and cannot run in this
   binary). Following a series stores it, downloads its cover, and seeds the
   chapter list; the chapter reader (paged or webtoon) saves the last page read
   per chapter, so Continue resumes where you stopped. Page images are proxied
@@ -115,12 +116,12 @@ All routes live under `/api`. Errors are `{"error": "..."}`.
 | `DELETE /api/highlights/{id}` | delete one highlight |
 | `GET /api/search?q=…&page=` | search Library Genesis for PDFs and EPUBs |
 | `POST /api/import` | resolve a search result and fetch it into the library |
-| `GET /api/manga/popular?page=` | Atsumaru popular manga |
-| `GET /api/manga/latest?page=` | Atsumaru latest updates |
-| `GET /api/manga/search?q=…&page=` | search Atsumaru |
+| `GET /api/manga/popular?page=` | Weeb Central popular manga |
+| `GET /api/manga/latest?page=` | Weeb Central latest updates |
+| `GET /api/manga/search?q=…&page=` | search Weeb Central |
 | `GET /api/manga/series` | followed manga series (`?all=1` for every cached one) |
 | `POST /api/manga/series` | `{"sourceId": "…", "follow": true}` — fetch, store and follow a series |
-| `GET /api/manga/series/{id}` | one series (`?refresh=1` refetches from Atsumaru) |
+| `GET /api/manga/series/{id}` | one series (`?refresh=1` refetches from Weeb Central) |
 | `PATCH /api/manga/series/{id}` | `{"following": bool}` |
 | `DELETE /api/manga/series/{id}` | delete the series, its chapters and cover |
 | `GET /api/manga/series/{id}/cover` | the series cover downloaded at follow time |
@@ -153,7 +154,7 @@ go test ./...
 Covers EPUB/PDF detection and metadata extraction, the SQLite store (uploads,
 dedupe, progress, highlights, the schema migration, delete, reopen), the HTTP
 API end to end with `httptest` including range requests and highlight
-validation, and the Atsumaru client + manga API against a fake upstream. The
+validation, and the Weeb Central client + manga API against a fake upstream. The
 readers themselves are not under test; they were checked by hand in Chromium,
 including selecting text in both formats and reloading.
 
@@ -173,7 +174,7 @@ including selecting text in both formats and reloading.
 - pdf.js and epub.js fetch the book in ranges but keep what they have read in
   memory, so very large books are heavy in the browser.
 - Manga is streamed, not downloaded: page images are proxied on demand and
-  only covers are kept on disk, so reading needs the network. Atsumaru's daily
-  chapter limit applies (the reader retries once, like the extension).
+  only covers are kept on disk, so reading needs the network. Requests to Weeb
+  Central itself are spaced out like the extension's own rate limit.
 - The schema is versioned with `PRAGMA user_version` (currently 3: books,
   highlights, manga series/chapters).
