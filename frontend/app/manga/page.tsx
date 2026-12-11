@@ -32,7 +32,7 @@ export default function MangaPage() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight">Manga</h1>
           <p className="text-sm text-muted-foreground">
-            Follow a series from Atsumaru; chapters stream through this server.
+            Follow a series from Weeb Central; chapters stream through this server.
           </p>
         </div>
       </header>
@@ -112,7 +112,7 @@ function FollowingPanel() {
       <div className="flex flex-col items-center gap-3 rounded-md border border-dashed py-16 text-center">
         <p className="max-w-sm text-balance text-lg font-medium">No manga followed yet</p>
         <p className="max-w-sm text-sm text-muted-foreground">
-          Popular and Latest browse Atsumaru. Opening a series and pressing Follow keeps it here,
+          Popular and Latest browse Weeb Central. Opening a series and pressing Follow keeps it here,
           with covers and your place in each chapter.
         </p>
       </div>
@@ -148,7 +148,7 @@ function BrowsePanel({ kind }: { kind: "popular" | "latest" }) {
         setPage(next);
         setHasNext(answer.hasNext);
       } catch (error) {
-        setFailure(error instanceof Error ? error.message : "Atsumaru could not be reached");
+        setFailure(error instanceof Error ? error.message : "Weeb Central could not be reached");
       } finally {
         setLoading(false);
       }
@@ -243,7 +243,7 @@ function MangaSearchPanel() {
       setHasNext(answer.hasNext);
       setSearched(true);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : "Atsumaru could not be searched");
+      setFailure(error instanceof Error ? error.message : "Weeb Central could not be searched");
     } finally {
       setSearching(false);
     }
@@ -274,7 +274,7 @@ function MangaSearchPanel() {
         <Input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search manga on Atsumaru"
+          placeholder="Search manga on Weeb Central"
           aria-label="Search manga"
           className="flex-1"
           autoFocus
@@ -317,7 +317,7 @@ function MangaSearchPanel() {
       ) : null}
 
       <p className="text-center text-xs text-muted-foreground">
-        Results come from Atsumaru (the Keiyoushi Mihon extension&apos;s source), fetched by this server.
+        Results come from Weeb Central (the Keiyoushi Mihon extension&apos;s source), fetched by this server.
       </p>
     </div>
   );
@@ -372,7 +372,7 @@ function BrowseGrid({
                 <h3 className="truncate text-[0.95rem] font-medium leading-snug tracking-tight">
                   {item.title}
                 </h3>
-                <p className="truncate text-sm text-muted-foreground">{item.type || "Atsumaru"}</p>
+                <p className="truncate text-sm text-muted-foreground">{item.type || "Weeb Central"}</p>
               </div>
               {series ? (
                 <Button variant="outline" size="sm" onClick={() => onOpen(series.id)}>

@@ -231,7 +231,7 @@ export function Library() {
             <p className="max-w-sm text-balance text-lg font-medium">Nothing on the shelf yet</p>
             <p className="max-w-sm text-sm text-muted-foreground">
               Add a PDF or an EPUB, or drop one anywhere on this page. The page or chapter you stop
-              at is kept. Manga follows from Atsumaru in the Manga tab.
+              at is kept. Manga follows from Weeb Central in the Manga tab.
             </p>
             <Button className="mt-1" render={<Link href="/add" />}>
               Add a book
