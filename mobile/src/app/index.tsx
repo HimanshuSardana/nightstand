@@ -13,11 +13,13 @@ import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Fonts, Radius, Spacing } from "@/constants/theme";
+import { useColorScheme } from "@/hooks/use-color-scheme";
 import { useTheme } from "@/hooks/use-theme";
 import { coverURL, listBooks, readingPercent, type Book } from "@/lib/api";
 
 export default function ShelfScreen() {
   const theme = useTheme();
+  const scheme = useColorScheme();
   const router = useRouter();
   const [books, setBooks] = useState<Book[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -45,9 +47,16 @@ export default function ShelfScreen() {
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: theme.background }]} edges={["top"]}>
       <View style={styles.header}>
-        <Text style={[styles.wordmark, { color: theme.text, fontFamily: Fonts.semibold }]}>
-          nightstand
-        </Text>
+        <Image
+          source={
+            scheme === "dark"
+              ? require("../../assets/images/logo-dark.png")
+              : require("../../assets/images/logo-light.png")
+          }
+          style={styles.logo}
+          accessibilityLabel="nightstand"
+          contentFit="cover"
+        />
         <Text style={[styles.count, { color: theme.muted, fontFamily: Fonts.regular }]}>
           {books === null
             ? "Reading the shelf…"
@@ -153,7 +162,7 @@ function BookCard({ book, onPress }: { book: Book; onPress: () => void }) {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   header: { paddingHorizontal: Spacing.xl, paddingTop: Spacing.lg, paddingBottom: Spacing.md },
-  wordmark: { fontSize: 24, letterSpacing: -0.4 },
+  logo: { width: 32, height: 32, borderRadius: 8 },
   count: { fontSize: 13, marginTop: 2 },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", padding: Spacing.xl },
   emptyTitle: { fontSize: 17, marginBottom: 6 },
