@@ -17,10 +17,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"nightstand/backend/internal/atsumaru"
 	"nightstand/backend/internal/ebook"
 	"nightstand/backend/internal/libgen"
 	"nightstand/backend/internal/store"
+	"nightstand/backend/internal/weebcentral"
 )
 
 const maxLocationBytes = 8 << 10
@@ -30,7 +30,7 @@ type Server struct {
 	web       fs.FS
 	maxUpload int64
 	libgen    *libgen.Client
-	atsumaru  *atsumaru.Client
+	weeb      *weebcentral.Client
 }
 
 // Option replaces a dependency, which is how tests point the search at a local
@@ -41,14 +41,14 @@ func WithLibgen(client *libgen.Client) Option {
 	return func(s *Server) { s.libgen = client }
 }
 
-// WithAtsumaru replaces the manga source, which is how tests point it at a
-// local server instead of atsumaru.com.
-func WithAtsumaru(client *atsumaru.Client) Option {
-	return func(s *Server) { s.atsumaru = client }
+// WithWeebCentral replaces the manga source, which is how tests point it at a
+// local server instead of weebcentral.com.
+func WithWeebCentral(client *weebcentral.Client) Option {
+	return func(s *Server) { s.weeb = client }
 }
 
 func New(st *store.Store, web fs.FS, maxUpload int64, options ...Option) http.Handler {
-	s := &Server{store: st, web: web, maxUpload: maxUpload, libgen: libgen.New(), atsumaru: atsumaru.New()}
+	s := &Server{store: st, web: web, maxUpload: maxUpload, libgen: libgen.New(), weeb: weebcentral.New()}
 	for _, option := range options {
 		option(s)
 	}
@@ -71,7 +71,7 @@ func New(st *store.Store, web fs.FS, maxUpload int64, options ...Option) http.Ha
 	mux.HandleFunc("POST /api/import", s.importBook)
 	mux.HandleFunc("GET /api/books/{id}/progress", s.getProgress)
 	mux.HandleFunc("PUT /api/books/{id}/progress", s.putProgress)
-	// Manga via Atsumaru (Go port of the Keiyoushi Mihon extension).
+	// Manga via Weeb Central (Go port of the Keiyoushi Mihon extension).
 	mux.HandleFunc("GET /api/manga/popular", s.mangaPopular)
 	mux.HandleFunc("GET /api/manga/latest", s.mangaLatest)
 	mux.HandleFunc("GET /api/manga/search", s.mangaSearch)

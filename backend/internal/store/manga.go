@@ -95,7 +95,7 @@ func scanChapter(row rowScanner) (MangaChapter, error) {
 // returns the stored row.
 func (s *Store) UpsertSeries(ctx context.Context, m *MangaSeries) error {
 	if m.Source == "" {
-		m.Source = "atsumaru"
+		m.Source = "weebcentral"
 	}
 	now := time.UnixMilli(time.Now().UnixMilli())
 	following := 0

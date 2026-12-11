@@ -1,71 +1,105 @@
 package api
 
 import (
-	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
-	"nightstand/backend/internal/atsumaru"
+	"nightstand/backend/internal/weebcentral"
 )
 
-func fakeAtsumaru(t *testing.T) *atsumaru.Client {
+func fakeWeebCentral(t *testing.T) *weebcentral.Client {
 	t.Helper()
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/manga/page", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"mangaPage": map[string]any{
-			"id": "one-piece", "title": "One Piece",
-			"poster":     map[string]any{"largeImage": "/covers/op-large.jpg"},
-			"authors":    []any{map[string]any{"name": "Eiichiro Oda", "type": "Author"}},
-			"synopsis":   "Pirates.",
-			"genres":     []any{map[string]any{"name": "Action"}},
-			"tags":       []any{},
-			"status":     "Ongoing",
-			"type":       "Manga",
-			"otherNames": []any{"OP"},
-			"scanlators": []any{map[string]any{"id": "s1", "name": "Group A", "score": 5}},
-			"relations":  []any{},
-		}})
+	host := func(r *http.Request) string { return "http://" + r.Host }
+
+	mux.HandleFunc("/search/data", func(w http.ResponseWriter, r *http.Request) {
+		b := host(r)
+		fmt.Fprintf(w, `<article class="bg-base-300 flex gap-4 p-4">
+			<section class="w-full">
+				<a href="%[1]s/series/one-piece/One-Piece">
+					<article><picture>
+						<source srcset="%[1]s/cover/normal/one-piece.webp">
+						<img src="%[1]s/cover/fallback/one-piece.jpg" alt="One Piece cover">
+					</picture></article>
+				</a>
+			</section>
+			<section><div class="text-lg"><span class="tooltip" data-tip="One Piece">
+				<a href="%[1]s/series/one-piece/One-Piece" class="line-clamp-1 link">One Piece</a>
+			</span></div></section>
+		</article>`, b)
 	})
-	mux.HandleFunc("/api/manga/allChapters", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"chapters": []any{
-			map[string]any{"id": "c2", "number": 2.0, "title": "Ch 2", "scanlationMangaId": "s1", "createdAt": 2000},
-			map[string]any{"id": "c1", "number": 1.0, "title": "Ch 1", "scanlationMangaId": "s1", "createdAt": 1000},
-		}})
+
+	mux.HandleFunc("/series/one-piece", func(w http.ResponseWriter, r *http.Request) {
+		b := host(r)
+		fmt.Fprintf(w, `<section x-data="{ show_detail: false }">
+			<section>
+				<picture><source srcset="%[1]s/cover/normal/one-piece.webp"><img src="%[1]s/cover/fallback/one-piece.jpg"></picture>
+				<ul>
+					<li><strong>Author(s): </strong><span><a href="#">Eiichiro Oda</a></span></li>
+					<li><strong>Tags(s): </strong><span><a href="#">Action</a></span></li>
+					<li><strong>Type: </strong><a href="#">Manga</a></li>
+					<li><strong>Status: </strong><a href="#">Ongoing</a></li>
+				</ul>
+			</section>
+			<section><h1>One Piece</h1><ul>
+				<li><strong>Description</strong><p>Pirates.</p></li>
+			</ul></section>
+		</section>`, b)
 	})
-	mux.HandleFunc("/api/read/chapter", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"readChapter": map[string]any{
-			"pages": []any{map[string]any{"image": "/p1.jpg"}, map[string]any{"image": "/p2.jpg"}},
-		}})
+
+	mux.HandleFunc("/series/one-piece/full-chapter-list", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `<div id="chapter-list">
+			<div><a href="/chapters/c2">
+				<span class="me-2"></span>
+				<span class="grow flex items-center gap-2"><span>Chapter 2</span></span>
+				<time datetime="2024-01-02T00:00:00Z"></time>
+			</a></div>
+			<div><a href="/chapters/c1">
+				<span class="grow flex items-center gap-2"><span>Chapter 1</span></span>
+				<time datetime="2024-01-01T00:00:00Z"></time>
+			</a></div>
+		</div>`)
 	})
-	mux.HandleFunc("/collections/manga/documents/search", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{
-			"page": 1, "found": 1,
-			"hits":           []any{map[string]any{"document": map[string]any{"id": "one-piece", "title": "One Piece", "posterMedium": "/covers/op-medium.jpg"}}},
-			"request_params": map[string]any{"per_page": 40},
-		})
+
+	mux.HandleFunc("/chapters/c1/images", func(w http.ResponseWriter, r *http.Request) {
+		b := host(r)
+		fmt.Fprintf(w, `<section id="chapter-images" x-data="{ scrollDown() {} }">
+			<img src="%[1]s/manga/p1.png">
+			<img src="%[1]s/manga/p2.png">
+		</section>`, b)
 	})
-	mux.HandleFunc("/static/covers/op-large.jpg", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "image/jpeg")
-		w.Write([]byte("\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01"))
-	})
-	mux.HandleFunc("/static/p1.jpg", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "image/jpeg")
+
+	mux.HandleFunc("/manga/p1.png", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Referer") == "" {
+			t.Error("page image requested without referer")
+		}
+		w.Header().Set("Content-Type", "image/png")
 		w.Write([]byte("page-one"))
 	})
+	mux.HandleFunc("/manga/p2.png", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Write([]byte("page-two"))
+	})
+	mux.HandleFunc("/cover/normal/one-piece.webp", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Write([]byte(testCoverJPEG))
+	})
+
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	c := atsumaru.New()
+	c := weebcentral.New()
 	c.Base = srv.URL
 	c.MinInterval = 0
 	return c
 }
 
 func TestMangaFlow(t *testing.T) {
-	srv, _ := newTestServer(t, WithAtsumaru(fakeAtsumaru(t)))
+	srv, _ := newTestServer(t, WithWeebCentral(fakeWeebCentral(t)))
 
-	// Search hits the fake Typesense endpoint through the client.
+	// Search hits the fake search-data fragment through the client.
 	res := do(t, "GET", srv.URL+"/api/manga/search?q=one+piece&page=1", nil)
 	defer closeBody(t, res)
 	if res.StatusCode != http.StatusOK {
@@ -79,7 +113,7 @@ func TestMangaFlow(t *testing.T) {
 		t.Fatalf("search = %+v", search)
 	}
 
-	// Follow: creates + stores + seeds chapters.
+	// Follow: creates + stores + downloads cover + seeds chapters.
 	res = do(t, "POST", srv.URL+"/api/manga/series", map[string]any{"sourceId": "one-piece", "follow": true})
 	defer closeBody(t, res)
 	if res.StatusCode != http.StatusCreated {
@@ -89,6 +123,9 @@ func TestMangaFlow(t *testing.T) {
 	decodeJSON(t, res.Body, &series)
 	if series.ID == "" || series.Title != "One Piece" || !series.Following || series.ChapterCount != 2 {
 		t.Fatalf("series = %+v", series)
+	}
+	if series.Author != "Eiichiro Oda" {
+		t.Errorf("author = %q", series.Author)
 	}
 	if !strings.HasPrefix(series.CoverURL, "/api/manga/series/") {
 		t.Errorf("coverUrl = %q, want local cover", series.CoverURL)
@@ -105,7 +142,7 @@ func TestMangaFlow(t *testing.T) {
 	if len(chapters) != 2 || chapters[0].Number != 2 {
 		t.Fatalf("chapters = %+v", chapters)
 	}
-	first := chapters[1] // chapter 1 (list is newest first)
+	first := chapters[1] // chapter 1 (newest first)
 
 	// Continue -> chapter 1.
 	res = do(t, "GET", srv.URL+"/api/manga/series/"+series.ID+"/continue", nil)
@@ -181,7 +218,7 @@ func TestMangaFlow(t *testing.T) {
 }
 
 func TestMangaCreateRequiresSourceID(t *testing.T) {
-	srv, _ := newTestServer(t, WithAtsumaru(fakeAtsumaru(t)))
+	srv, _ := newTestServer(t, WithWeebCentral(fakeWeebCentral(t)))
 	res := do(t, "POST", srv.URL+"/api/manga/series", map[string]any{})
 	defer closeBody(t, res)
 	if res.StatusCode != http.StatusBadRequest {

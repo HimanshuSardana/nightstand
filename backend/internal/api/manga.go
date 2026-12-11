@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"nightstand/backend/internal/atsumaru"
 	"nightstand/backend/internal/store"
+	"nightstand/backend/internal/weebcentral"
 )
 
 // --- JSON shapes -----------------------------------------------------------
@@ -113,34 +113,33 @@ func pageParam(r *http.Request) int {
 	return n
 }
 
-func (s *Server) ats() *atsumaru.Client {
-	if s.atsumaru != nil {
-		return s.atsumaru
+func (s *Server) source() *weebcentral.Client {
+	if s.weeb != nil {
+		return s.weeb
 	}
-	return atsumaru.New()
+	return weebcentral.New()
 }
 
 // ensureSeries returns the stored series for a source id, fetching + upserting
-// from Atsumaru when missing or when refresh is asked. follow marks it followed.
-func (s *Server) ensureSeries(ctx context.Context, sourceID string, follow bool) (store.MangaSeries, atsumaru.Detail, error) {
-	det, err := s.ats().FetchDetail(ctx, sourceID)
+// from Weeb Central when missing or when refresh is asked. follow marks it followed.
+func (s *Server) ensureSeries(ctx context.Context, sourceID string, follow bool) (store.MangaSeries, weebcentral.Detail, error) {
+	det, err := s.source().FetchDetail(ctx, sourceID)
 	if err != nil {
-		return store.MangaSeries{}, atsumaru.Detail{}, err
+		return store.MangaSeries{}, weebcentral.Detail{}, err
 	}
 	m := store.MangaSeries{
-		Source:      "atsumaru",
+		Source:      "weebcentral",
 		SourceID:    det.ID,
 		Title:       det.Title,
 		Author:      det.Author,
 		Description: det.Description,
-		CoverURL:    det.Thumbnail,
+		CoverURL:    det.CoverURL,
 		Status:      det.Status,
 		Type:        det.Type,
 		Genres:      strings.Join(det.Genres, ", "),
-		OtherNames:  strings.Join(det.OtherNames, ", "),
 		Following:   follow,
 	}
-	existing, gerr := s.store.GetSeriesBySource(ctx, "atsumaru", det.ID)
+	existing, gerr := s.store.GetSeriesBySource(ctx, "weebcentral", det.ID)
 	if gerr == nil {
 		m.ID = existing.ID
 		if m.CoverURL == "" {
@@ -161,8 +160,8 @@ func (s *Server) ensureSeries(ctx context.Context, sourceID string, follow bool)
 		return m, det, err
 	}
 	// Best-effort cover download so the shelf shows it offline.
-	if stored.CoverMIME == "" && det.Thumbnail != "" {
-		s.fetchCover(ctx, stored, det.Thumbnail)
+	if stored.CoverMIME == "" && det.CoverURL != "" {
+		s.fetchCover(ctx, stored, det.CoverURL)
 		if refreshed, err := s.store.GetSeries(ctx, m.ID); err == nil {
 			stored = refreshed
 		}
@@ -171,10 +170,10 @@ func (s *Server) ensureSeries(ctx context.Context, sourceID string, follow bool)
 }
 
 func (s *Server) fetchCover(ctx context.Context, m store.MangaSeries, imageURL string) {
-	if !s.ats().Allowed(imageURL) {
+	if !s.source().Allowed(imageURL) {
 		return
 	}
-	resp, err := s.ats().OpenImage(ctx, imageURL)
+	resp, err := s.source().OpenImage(ctx, imageURL)
 	if err != nil || resp.StatusCode != http.StatusOK {
 		if resp != nil {
 			_ = resp.Body.Close()
@@ -200,7 +199,7 @@ func (s *Server) fetchCover(ctx context.Context, m store.MangaSeries, imageURL s
 }
 
 func (s *Server) refreshChapters(ctx context.Context, m store.MangaSeries) ([]store.MangaChapter, error) {
-	remote, err := s.ats().Chapters(ctx, m.SourceID)
+	remote, err := s.source().Chapters(ctx, m.SourceID)
 	if err != nil {
 		return nil, err
 	}
@@ -229,14 +228,14 @@ func (s *Server) mangaFail(w http.ResponseWriter, err error) {
 		return
 	}
 	log.Printf("manga error: %v", err)
-	writeError(w, http.StatusBadGateway, "atsumaru could not be reached: "+err.Error())
+	writeError(w, http.StatusBadGateway, "weeb central could not be reached: "+err.Error())
 }
 
 // --- handlers --------------------------------------------------------------
 
 // GET /api/manga/popular?page=1 ; GET /api/manga/latest?page=1 ; GET /api/manga/search?q=&page=
 func (s *Server) mangaPopular(w http.ResponseWriter, r *http.Request) {
-	list, hasNext, err := s.ats().Popular(r.Context(), pageParam(r))
+	list, hasNext, err := s.source().Popular(r.Context(), pageParam(r))
 	if err != nil {
 		s.mangaFail(w, err)
 		return
@@ -245,7 +244,7 @@ func (s *Server) mangaPopular(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) mangaLatest(w http.ResponseWriter, r *http.Request) {
-	list, hasNext, err := s.ats().Latest(r.Context(), pageParam(r))
+	list, hasNext, err := s.source().Latest(r.Context(), pageParam(r))
 	if err != nil {
 		s.mangaFail(w, err)
 		return
@@ -254,7 +253,7 @@ func (s *Server) mangaLatest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) mangaSearch(w http.ResponseWriter, r *http.Request) {
-	list, hasNext, err := s.ats().Search(r.Context(), r.URL.Query().Get("q"), pageParam(r))
+	list, hasNext, err := s.source().Search(r.Context(), r.URL.Query().Get("q"), pageParam(r))
 	if err != nil {
 		s.mangaFail(w, err)
 		return
@@ -262,11 +261,11 @@ func (s *Server) mangaSearch(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, browseJSON(list, hasNext))
 }
 
-func browseJSON(list []atsumaru.Series, hasNext bool) map[string]any {
+func browseJSON(list []weebcentral.Series, hasNext bool) map[string]any {
 	items := make([]map[string]any, 0, len(list))
 	for _, it := range list {
 		items = append(items, map[string]any{
-			"id": it.ID, "title": it.Title, "thumbnailUrl": it.Thumbnail, "type": it.Type,
+			"id": it.ID, "title": it.Title, "thumbnailUrl": it.Thumbnail,
 		})
 	}
 	return map[string]any{"items": items, "hasNext": hasNext}
@@ -303,18 +302,9 @@ func (s *Server) getSeries(w http.ResponseWriter, r *http.Request) {
 			s.mangaFail(w, ferr)
 			return
 		}
-		out = detailJSON{seriesJSON: newSeriesJSON(stored), Artist: det.Artist, Views: det.Views}
+		out = detailJSON{seriesJSON: newSeriesJSON(stored)}
 		for _, rel := range det.Relations {
-			out.Relations = append(out.Relations, relationJSON{Type: rel.Type, SeriesID: rel.SeriesID, Title: rel.Title, Thumbnail: rel.Thumbnail})
-		}
-	} else {
-		// Relations only exist remote-side; serve them best-effort without failing.
-		if det, ferr := s.ats().FetchDetail(r.Context(), m.SourceID); ferr == nil {
-			out.Artist = det.Artist
-			out.Views = det.Views
-			for _, rel := range det.Relations {
-				out.Relations = append(out.Relations, relationJSON{Type: rel.Type, SeriesID: rel.SeriesID, Title: rel.Title, Thumbnail: rel.Thumbnail})
-			}
+			out.Relations = append(out.Relations, relationJSON{Type: rel.Type, SeriesID: rel.SeriesID, Title: rel.Title})
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -474,7 +464,7 @@ func (s *Server) getChapter(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	pages, err := s.ats().Pages(r.Context(), m.SourceID, ch.SourceChapterID)
+	pages, err := s.source().Pages(r.Context(), m.SourceID, ch.SourceChapterID)
 	if err != nil {
 		s.mangaFail(w, err)
 		return
@@ -545,7 +535,7 @@ func (s *Server) chapterPage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid page index")
 		return
 	}
-	pages, err := s.ats().Pages(r.Context(), m.SourceID, ch.SourceChapterID)
+	pages, err := s.source().Pages(r.Context(), m.SourceID, ch.SourceChapterID)
 	if err != nil {
 		s.mangaFail(w, err)
 		return
@@ -554,11 +544,11 @@ func (s *Server) chapterPage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "page not found")
 		return
 	}
-	if !s.ats().Allowed(pages[idx]) {
+	if !s.source().Allowed(pages[idx]) {
 		writeError(w, http.StatusBadGateway, "the page points somewhere unexpected")
 		return
 	}
-	resp, err := s.ats().OpenImage(r.Context(), pages[idx])
+	resp, err := s.source().OpenImage(r.Context(), pages[idx])
 	if err != nil {
 		s.mangaFail(w, err)
 		return
