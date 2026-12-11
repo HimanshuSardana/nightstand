@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -168,7 +169,15 @@ func (c *Client) CDNURL(path string) string {
 	if err != nil {
 		return path
 	}
-	u := &url.URL{Scheme: base.Scheme, Host: "cdn." + base.Hostname(), Path: "/static/"}
+	host := "cdn." + base.Hostname()
+	if ip := net.ParseIP(base.Hostname()); ip != nil {
+		// IP hosts (local test servers) have no subdomain form; keep the
+		// host (and port) so the CDN path stays on the same origin.
+		host = base.Host
+	} else if port := base.Port(); port != "" {
+		host += ":" + port
+	}
+	u := &url.URL{Scheme: base.Scheme, Host: host, Path: "/static/"}
 	ref, err := url.Parse(path)
 	if err != nil {
 		return path
@@ -582,5 +591,9 @@ func (c *Client) Allowed(raw string) bool {
 		return false
 	}
 	host := parsed.Hostname()
-	return host == base.Hostname() || host == "cdn."+base.Hostname()
+	if host == base.Hostname() || host == "cdn."+base.Hostname() {
+		return true
+	}
+	// Same-origin test servers: CDN urls keep the base host (with port).
+	return parsed.Host == base.Host
 }

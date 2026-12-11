@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"nightstand/backend/internal/atsumaru"
 	"nightstand/backend/internal/ebook"
 	"nightstand/backend/internal/libgen"
 	"nightstand/backend/internal/store"
@@ -29,6 +30,7 @@ type Server struct {
 	web       fs.FS
 	maxUpload int64
 	libgen    *libgen.Client
+	atsumaru  *atsumaru.Client
 }
 
 // Option replaces a dependency, which is how tests point the search at a local
@@ -39,8 +41,14 @@ func WithLibgen(client *libgen.Client) Option {
 	return func(s *Server) { s.libgen = client }
 }
 
+// WithAtsumaru replaces the manga source, which is how tests point it at a
+// local server instead of atsumaru.com.
+func WithAtsumaru(client *atsumaru.Client) Option {
+	return func(s *Server) { s.atsumaru = client }
+}
+
 func New(st *store.Store, web fs.FS, maxUpload int64, options ...Option) http.Handler {
-	s := &Server{store: st, web: web, maxUpload: maxUpload, libgen: libgen.New()}
+	s := &Server{store: st, web: web, maxUpload: maxUpload, libgen: libgen.New(), atsumaru: atsumaru.New()}
 	for _, option := range options {
 		option(s)
 	}
@@ -63,6 +71,22 @@ func New(st *store.Store, web fs.FS, maxUpload int64, options ...Option) http.Ha
 	mux.HandleFunc("POST /api/import", s.importBook)
 	mux.HandleFunc("GET /api/books/{id}/progress", s.getProgress)
 	mux.HandleFunc("PUT /api/books/{id}/progress", s.putProgress)
+	// Manga via Atsumaru (Go port of the Keiyoushi Mihon extension).
+	mux.HandleFunc("GET /api/manga/popular", s.mangaPopular)
+	mux.HandleFunc("GET /api/manga/latest", s.mangaLatest)
+	mux.HandleFunc("GET /api/manga/search", s.mangaSearch)
+	mux.HandleFunc("GET /api/manga/series", s.listSeries)
+	mux.HandleFunc("POST /api/manga/series", s.createSeries)
+	mux.HandleFunc("GET /api/manga/series/{id}", s.getSeries)
+	mux.HandleFunc("PATCH /api/manga/series/{id}", s.patchSeries)
+	mux.HandleFunc("DELETE /api/manga/series/{id}", s.deleteSeries)
+	mux.HandleFunc("GET /api/manga/series/{id}/cover", s.seriesCover)
+	mux.HandleFunc("GET /api/manga/series/{id}/chapters", s.listChapters)
+	mux.HandleFunc("GET /api/manga/series/{id}/continue", s.continueSeries)
+	mux.HandleFunc("GET /api/manga/chapters/{id}", s.getChapter)
+	mux.HandleFunc("PUT /api/manga/chapters/{id}/progress", s.putChapterProgress)
+	mux.HandleFunc("PATCH /api/manga/chapters/{id}", s.patchChapter)
+	mux.HandleFunc("GET /api/manga/chapters/{id}/pages/{index}", s.chapterPage)
 	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
 		mux.HandleFunc(method+" /api/", func(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "not found")

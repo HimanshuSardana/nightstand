@@ -1,0 +1,579 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+
+	"nightstand/backend/internal/atsumaru"
+	"nightstand/backend/internal/store"
+)
+
+// --- JSON shapes -----------------------------------------------------------
+
+type seriesJSON struct {
+	ID            string   `json:"id"`
+	Source        string   `json:"source"`
+	SourceID      string   `json:"sourceId"`
+	Title         string   `json:"title"`
+	Author        string   `json:"author,omitempty"`
+	Description   string   `json:"description,omitempty"`
+	Status        string   `json:"status,omitempty"`
+	Type          string   `json:"type,omitempty"`
+	Genres        []string `json:"genres,omitempty"`
+	OtherNames    []string `json:"otherNames,omitempty"`
+	CoverURL      string   `json:"coverUrl,omitempty"`
+	Following     bool     `json:"following"`
+	ChapterCount  int      `json:"chapterCount"`
+	RemoteUpdated int64    `json:"remoteUpdated,omitempty"`
+	CreatedAt     string   `json:"createdAt"`
+	UpdatedAt     string   `json:"updatedAt"`
+}
+
+type chapterJSON struct {
+	ID              string  `json:"id"`
+	SeriesID        string  `json:"seriesId"`
+	SourceChapterID string  `json:"sourceChapterId"`
+	Number          float64 `json:"number"`
+	Title           string  `json:"title"`
+	Scanlator       string  `json:"scanlator,omitempty"`
+	DateUpload      int64   `json:"dateUpload,omitempty"`
+	LastPageRead    int     `json:"lastPageRead"`
+	Read            bool    `json:"read"`
+}
+
+type relationJSON struct {
+	Type      string `json:"type"`
+	SeriesID  string `json:"seriesId"`
+	Title     string `json:"title"`
+	Thumbnail string `json:"thumbnail,omitempty"`
+}
+
+type detailJSON struct {
+	seriesJSON
+	Artist    string         `json:"artist,omitempty"`
+	Views     string         `json:"views,omitempty"`
+	Relations []relationJSON `json:"relations,omitempty"`
+}
+
+func splitCSV(s string) []string {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func newSeriesJSON(m store.MangaSeries) seriesJSON {
+	out := seriesJSON{
+		ID: m.ID, Source: m.Source, SourceID: m.SourceID, Title: m.Title,
+		Author: m.Author, Description: m.Description, Status: m.Status, Type: m.Type,
+		Genres: splitCSV(m.Genres), OtherNames: splitCSV(m.OtherNames),
+		Following: m.Following, ChapterCount: m.ChapterCount,
+		RemoteUpdated: m.RemoteUpdated,
+		CreatedAt:     m.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		UpdatedAt:     m.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+	}
+	if m.CoverMIME != "" {
+		out.CoverURL = "/api/manga/series/" + m.ID + "/cover"
+	} else if m.CoverURL != "" {
+		out.CoverURL = m.CoverURL
+	}
+	return out
+}
+
+func newChapterJSON(c store.MangaChapter) chapterJSON {
+	return chapterJSON{
+		ID: c.ID, SeriesID: c.SeriesID, SourceChapterID: c.SourceChapterID,
+		Number: c.Number, Title: c.Title, Scanlator: c.Scanlator,
+		DateUpload: c.DateUpload, LastPageRead: c.LastPageRead, Read: c.Read,
+	}
+}
+
+// --- helpers ---------------------------------------------------------------
+
+func pageParam(r *http.Request) int {
+	n, err := strconv.Atoi(r.URL.Query().Get("page"))
+	if err != nil || n < 1 {
+		return 1
+	}
+	return n
+}
+
+func (s *Server) ats() *atsumaru.Client {
+	if s.atsumaru != nil {
+		return s.atsumaru
+	}
+	return atsumaru.New()
+}
+
+// ensureSeries returns the stored series for a source id, fetching + upserting
+// from Atsumaru when missing or when refresh is asked. follow marks it followed.
+func (s *Server) ensureSeries(ctx context.Context, sourceID string, follow bool) (store.MangaSeries, atsumaru.Detail, error) {
+	det, err := s.ats().FetchDetail(ctx, sourceID)
+	if err != nil {
+		return store.MangaSeries{}, atsumaru.Detail{}, err
+	}
+	m := store.MangaSeries{
+		Source:      "atsumaru",
+		SourceID:    det.ID,
+		Title:       det.Title,
+		Author:      det.Author,
+		Description: det.Description,
+		CoverURL:    det.Thumbnail,
+		Status:      det.Status,
+		Type:        det.Type,
+		Genres:      strings.Join(det.Genres, ", "),
+		OtherNames:  strings.Join(det.OtherNames, ", "),
+		Following:   follow,
+	}
+	existing, gerr := s.store.GetSeriesBySource(ctx, "atsumaru", det.ID)
+	if gerr == nil {
+		m.ID = existing.ID
+		if m.CoverURL == "" {
+			m.CoverURL = existing.CoverURL
+		}
+		if existing.Following {
+			m.Following = true
+		}
+	}
+	if m.ID == "" {
+		m.ID = randomID()
+	}
+	if err := s.store.UpsertSeries(ctx, &m); err != nil {
+		return store.MangaSeries{}, det, err
+	}
+	stored, err := s.store.GetSeries(ctx, m.ID)
+	if err != nil {
+		return m, det, err
+	}
+	// Best-effort cover download so the shelf shows it offline.
+	if stored.CoverMIME == "" && det.Thumbnail != "" {
+		s.fetchCover(ctx, stored, det.Thumbnail)
+		if refreshed, err := s.store.GetSeries(ctx, m.ID); err == nil {
+			stored = refreshed
+		}
+	}
+	return stored, det, nil
+}
+
+func (s *Server) fetchCover(ctx context.Context, m store.MangaSeries, imageURL string) {
+	if !s.ats().Allowed(imageURL) {
+		return
+	}
+	resp, err := s.ats().OpenImage(ctx, imageURL)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil || len(data) == 0 {
+		return
+	}
+	mime := http.DetectContentType(data)
+	if !strings.HasPrefix(mime, "image/") {
+		return
+	}
+	if err := os.WriteFile(s.store.SeriesCoverPath(m), data, 0o644); err != nil {
+		log.Printf("write manga cover %s: %v", m.ID, err)
+		return
+	}
+	if _, err := s.store.SetSeriesCover(ctx, m.ID, mime); err != nil {
+		log.Printf("record manga cover %s: %v", m.ID, err)
+	}
+}
+
+func (s *Server) refreshChapters(ctx context.Context, m store.MangaSeries) ([]store.MangaChapter, error) {
+	remote, err := s.ats().Chapters(ctx, m.SourceID)
+	if err != nil {
+		return nil, err
+	}
+	chs := make([]store.MangaChapter, 0, len(remote))
+	for _, rc := range remote {
+		chs = append(chs, store.MangaChapter{
+			ID:              randomID(),
+			SeriesID:        m.ID,
+			SourceChapterID: rc.ID,
+			Number:          rc.Number,
+			Title:           rc.Title,
+			Scanlator:       rc.Scanlator,
+			DateUpload:      rc.DateUpload,
+			LastPageRead:    -1,
+		})
+	}
+	if err := s.store.ReplaceChapters(ctx, m.ID, chs); err != nil {
+		return nil, err
+	}
+	return s.store.ListChapters(ctx, m.ID)
+}
+
+func (s *Server) mangaFail(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "series not found")
+		return
+	}
+	log.Printf("manga error: %v", err)
+	writeError(w, http.StatusBadGateway, "atsumaru could not be reached: "+err.Error())
+}
+
+// --- handlers --------------------------------------------------------------
+
+// GET /api/manga/popular?page=1 ; GET /api/manga/latest?page=1 ; GET /api/manga/search?q=&page=
+func (s *Server) mangaPopular(w http.ResponseWriter, r *http.Request) {
+	list, hasNext, err := s.ats().Popular(r.Context(), pageParam(r))
+	if err != nil {
+		s.mangaFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, browseJSON(list, hasNext))
+}
+
+func (s *Server) mangaLatest(w http.ResponseWriter, r *http.Request) {
+	list, hasNext, err := s.ats().Latest(r.Context(), pageParam(r))
+	if err != nil {
+		s.mangaFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, browseJSON(list, hasNext))
+}
+
+func (s *Server) mangaSearch(w http.ResponseWriter, r *http.Request) {
+	list, hasNext, err := s.ats().Search(r.Context(), r.URL.Query().Get("q"), pageParam(r))
+	if err != nil {
+		s.mangaFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, browseJSON(list, hasNext))
+}
+
+func browseJSON(list []atsumaru.Series, hasNext bool) map[string]any {
+	items := make([]map[string]any, 0, len(list))
+	for _, it := range list {
+		items = append(items, map[string]any{
+			"id": it.ID, "title": it.Title, "thumbnailUrl": it.Thumbnail, "type": it.Type,
+		})
+	}
+	return map[string]any{"items": items, "hasNext": hasNext}
+}
+
+// GET /api/manga/series — followed (default) or all cached series.
+func (s *Server) listSeries(w http.ResponseWriter, r *http.Request) {
+	all := r.URL.Query().Get("all") == "1"
+	list, err := s.store.ListSeries(r.Context(), !all)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	out := make([]seriesJSON, 0, len(list))
+	for _, m := range list {
+		out = append(out, newSeriesJSON(m))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// GET /api/manga/series/{id} — stored detail; ?refresh=1 refetches remote.
+// POST /api/manga/series {sourceId, follow} — fetch + store (+ follow).
+func (s *Server) getSeries(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	m, err := s.store.GetSeries(r.Context(), id)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	out := detailJSON{seriesJSON: newSeriesJSON(m)}
+	if r.URL.Query().Get("refresh") == "1" {
+		stored, det, ferr := s.ensureSeries(r.Context(), m.SourceID, m.Following)
+		if ferr != nil {
+			s.mangaFail(w, ferr)
+			return
+		}
+		out = detailJSON{seriesJSON: newSeriesJSON(stored), Artist: det.Artist, Views: det.Views}
+		for _, rel := range det.Relations {
+			out.Relations = append(out.Relations, relationJSON{Type: rel.Type, SeriesID: rel.SeriesID, Title: rel.Title, Thumbnail: rel.Thumbnail})
+		}
+	} else {
+		// Relations only exist remote-side; serve them best-effort without failing.
+		if det, ferr := s.ats().FetchDetail(r.Context(), m.SourceID); ferr == nil {
+			out.Artist = det.Artist
+			out.Views = det.Views
+			for _, rel := range det.Relations {
+				out.Relations = append(out.Relations, relationJSON{Type: rel.Type, SeriesID: rel.SeriesID, Title: rel.Title, Thumbnail: rel.Thumbnail})
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) createSeries(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		SourceID string `json:"sourceId"`
+		Follow   *bool  `json:"follow"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	sourceID := strings.TrimSpace(body.SourceID)
+	if sourceID == "" {
+		writeError(w, http.StatusBadRequest, "sourceId is required")
+		return
+	}
+	follow := true
+	if body.Follow != nil {
+		follow = *body.Follow
+	}
+	stored, _, err := s.ensureSeries(r.Context(), sourceID, follow)
+	if err != nil {
+		s.mangaFail(w, err)
+		return
+	}
+	// First follow also seeds the chapter list so Continue works immediately.
+	if chs, cerr := s.store.ListChapters(r.Context(), stored.ID); cerr == nil && len(chs) == 0 {
+		_, _ = s.refreshChapters(r.Context(), stored)
+	}
+	if refreshed, err := s.store.GetSeries(r.Context(), stored.ID); err == nil {
+		stored = refreshed
+	}
+	writeJSON(w, http.StatusCreated, newSeriesJSON(stored))
+}
+
+// PATCH /api/manga/series/{id} {following: bool}
+func (s *Server) patchSeries(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Following *bool `json:"following"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	if body.Following == nil {
+		writeError(w, http.StatusBadRequest, "following is required")
+		return
+	}
+	updated, err := s.store.SetFollowing(r.Context(), r.PathValue("id"), *body.Following)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newSeriesJSON(updated))
+}
+
+func (s *Server) deleteSeries(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.DeleteSeries(r.Context(), r.PathValue("id")); err != nil {
+		s.fail(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) seriesCover(w http.ResponseWriter, r *http.Request) {
+	m, err := s.store.GetSeries(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if m.CoverMIME == "" {
+		writeError(w, http.StatusNotFound, "no cover")
+		return
+	}
+	f, err := os.Open(s.store.SeriesCoverPath(m))
+	if err != nil {
+		writeError(w, http.StatusNotFound, "no cover")
+		return
+	}
+	defer func() { _ = f.Close() }()
+	w.Header().Set("Content-Type", m.CoverMIME)
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	http.ServeContent(w, r, "", m.UpdatedAt, f)
+}
+
+// GET /api/manga/series/{id}/chapters?refresh=1
+func (s *Server) listChapters(w http.ResponseWriter, r *http.Request) {
+	m, err := s.store.GetSeries(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	var chs []store.MangaChapter
+	if r.URL.Query().Get("refresh") == "1" {
+		chs, err = s.refreshChapters(r.Context(), m)
+		if err != nil {
+			s.mangaFail(w, err)
+			return
+		}
+	} else {
+		chs, err = s.store.ListChapters(r.Context(), m.ID)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		if len(chs) == 0 {
+			chs, err = s.refreshChapters(r.Context(), m)
+			if err != nil {
+				s.mangaFail(w, err)
+				return
+			}
+		}
+	}
+	out := make([]chapterJSON, 0, len(chs))
+	for _, c := range chs {
+		out = append(out, newChapterJSON(c))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// GET /api/manga/series/{id}/continue — chapter to resume.
+func (s *Server) continueSeries(w http.ResponseWriter, r *http.Request) {
+	m, err := s.store.GetSeries(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	ch, err := s.store.ContinueChapter(r.Context(), m.ID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			if _, rerr := s.refreshChapters(r.Context(), m); rerr == nil {
+				ch, err = s.store.ContinueChapter(r.Context(), m.ID)
+			}
+		}
+		if err != nil {
+			s.mangaFail(w, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, newChapterJSON(ch))
+}
+
+// GET /api/manga/chapters/{id} — chapter + page urls (proxied).
+// PUT /api/manga/chapters/{id}/progress {page, pageCount}
+// PATCH /api/manga/chapters/{id} {read: bool}
+func (s *Server) getChapter(w http.ResponseWriter, r *http.Request) {
+	ch, err := s.store.GetChapter(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	m, err := s.store.GetSeries(r.Context(), ch.SeriesID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	pages, err := s.ats().Pages(r.Context(), m.SourceID, ch.SourceChapterID)
+	if err != nil {
+		s.mangaFail(w, err)
+		return
+	}
+	urls := make([]string, 0, len(pages))
+	for i := range pages {
+		urls = append(urls, fmt.Sprintf("/api/manga/chapters/%s/pages/%d", ch.ID, i))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"chapter":   newChapterJSON(ch),
+		"series":    newSeriesJSON(m),
+		"pages":     urls,
+		"pageCount": len(pages),
+	})
+}
+
+func (s *Server) putChapterProgress(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Page      int `json:"page"`
+		PageCount int `json:"pageCount"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	updated, err := s.store.SetChapterProgress(r.Context(), r.PathValue("id"), body.Page, body.PageCount)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newChapterJSON(updated))
+}
+
+func (s *Server) patchChapter(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Read *bool `json:"read"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	if body.Read == nil {
+		writeError(w, http.StatusBadRequest, "read is required")
+		return
+	}
+	updated, err := s.store.SetChapterRead(r.Context(), r.PathValue("id"), *body.Read)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newChapterJSON(updated))
+}
+
+// GET /api/manga/chapters/{id}/pages/{index} — proxied page image.
+func (s *Server) chapterPage(w http.ResponseWriter, r *http.Request) {
+	ch, err := s.store.GetChapter(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	m, err := s.store.GetSeries(r.Context(), ch.SeriesID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	idx, err := strconv.Atoi(r.PathValue("index"))
+	if err != nil || idx < 0 {
+		writeError(w, http.StatusBadRequest, "invalid page index")
+		return
+	}
+	pages, err := s.ats().Pages(r.Context(), m.SourceID, ch.SourceChapterID)
+	if err != nil {
+		s.mangaFail(w, err)
+		return
+	}
+	if idx >= len(pages) {
+		writeError(w, http.StatusNotFound, "page not found")
+		return
+	}
+	if !s.ats().Allowed(pages[idx]) {
+		writeError(w, http.StatusBadGateway, "the page points somewhere unexpected")
+		return
+	}
+	resp, err := s.ats().OpenImage(r.Context(), pages[idx])
+	if err != nil {
+		s.mangaFail(w, err)
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		writeError(w, http.StatusBadGateway, fmt.Sprintf("the page answered %d", resp.StatusCode))
+		return
+	}
+	ct := resp.Header.Get("Content-Type")
+	if ct == "" {
+		ct = "image/jpeg"
+	}
+	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, resp.Body)
+}
