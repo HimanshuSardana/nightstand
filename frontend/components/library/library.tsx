@@ -10,6 +10,7 @@ import { CommandPalette } from "@/components/library/command-palette";
 import { ContinueReading } from "@/components/library/continue-reading";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { DeleteBookAlert } from "@/components/library/delete-book-alert";
+import { Logo } from "@/components/logo";
 import { EditBookDialog } from "@/components/library/edit-book-dialog";
 import { SeriesCard } from "@/components/manga/series-card";
 import { Button } from "@/components/ui/button";
@@ -149,7 +150,9 @@ export function Library() {
     <div className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-20 border-b border-border/70 bg-background/85 backdrop-blur">
         <div className="mx-auto flex w-full max-w-6xl items-center gap-4 px-6 py-3">
-          <span className="text-[1.05rem] font-semibold tracking-[-0.01em]">nightstand</span>
+          <Link href="/" aria-label="nightstand — the shelf">
+            <Logo className="size-8" />
+          </Link>
 
           <div className="relative ml-auto hidden w-64 sm:block">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
