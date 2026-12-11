@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func newFakeServer(t *testing.T) (*httptest.Server, *int32) {
@@ -212,5 +213,36 @@ func TestAllowed(t *testing.T) {
 	}
 	if c.Allowed("file:///etc/passwd") {
 		t.Error("non-http schemes must be refused")
+	}
+}
+
+func TestStalledRequestIsRetried(t *testing.T) {
+	var calls int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/search/data", func(w http.ResponseWriter, r *http.Request) {
+		if atomic.AddInt32(&calls, 1) == 1 {
+			time.Sleep(300 * time.Millisecond)
+		}
+		fmt.Fprint(w, `<article><section><a href="/series/x/X">
+			<span class="tooltip" data-tip="X"><a href="/series/x/X" class="line-clamp-1">X</a></span>
+		</a></section></article>`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	c := New()
+	c.Base = srv.URL
+	c.MinInterval = 0
+	c.HTTP = &http.Client{Timeout: 100 * time.Millisecond}
+
+	list, _, err := c.Search(context.Background(), "x", 1)
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(list) != 1 || list[0].Title != "X" {
+		t.Fatalf("list = %+v", list)
+	}
+	if got := atomic.LoadInt32(&calls); got < 2 {
+		t.Errorf("upstream calls = %d, want a retry", got)
 	}
 }

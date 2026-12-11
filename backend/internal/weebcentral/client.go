@@ -8,6 +8,7 @@ package weebcentral
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -135,6 +136,21 @@ func (c *Client) throttle(ctx context.Context, raw string) error {
 }
 
 func (c *Client) get(ctx context.Context, raw string, referer bool) ([]byte, error) {
+	body, err := c.getOnce(ctx, raw, referer)
+	// Egress here has shown brief stalls; one retry turns a hung connection
+	// into a slightly slower page instead of a failed request.
+	if err != nil && retryable(err) && ctx.Err() == nil {
+		body, err = c.getOnce(ctx, raw, referer)
+	}
+	return body, err
+}
+
+func retryable(err error) bool {
+	var timeout interface{ Timeout() bool }
+	return errors.As(err, &timeout) && timeout.Timeout()
+}
+
+func (c *Client) getOnce(ctx context.Context, raw string, referer bool) ([]byte, error) {
 	if err := c.throttle(ctx, raw); err != nil {
 		return nil, err
 	}
