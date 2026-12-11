@@ -629,3 +629,35 @@ func TestSearchAndImport(t *testing.T) {
 	}
 	closeBody(t, res)
 }
+
+func TestCORS(t *testing.T) {
+	srv, _ := newTestServer(t)
+
+	req, err := http.NewRequest(http.MethodOptions, srv.URL+"/api/books", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", "http://localhost:4000")
+	req.Header.Set("Access-Control-Request-Method", "PUT")
+	req.Header.Set("Access-Control-Request-Headers", "content-type")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeBody(t, res)
+	if res.StatusCode != http.StatusNoContent {
+		t.Errorf("preflight status = %d, want 204", res.StatusCode)
+	}
+	if got := res.Header.Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Errorf("allow origin = %q", got)
+	}
+	if got := res.Header.Get("Access-Control-Allow-Methods"); !strings.Contains(got, "PUT") {
+		t.Errorf("allow methods = %q", got)
+	}
+
+	res = do(t, http.MethodGet, srv.URL+"/api/books", nil)
+	defer closeBody(t, res)
+	if got := res.Header.Get("Access-Control-Allow-Origin"); got != "*" {
+		t.Errorf("a plain read lacks allow origin: %q", got)
+	}
+}

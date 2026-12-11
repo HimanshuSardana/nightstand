@@ -19,7 +19,7 @@ var (
 	ErrDuplicate = errors.New("book already exists")
 )
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 // sqliteConstraintUnique is SQLITE_CONSTRAINT_UNIQUE.
 const sqliteConstraintUnique = 2067
@@ -127,6 +127,41 @@ create table if not exists highlights (
 	updated_at  integer not null
 );
 create index if not exists highlights_book on highlights (book_id, created_at);
+`},
+	{3, `
+create table if not exists manga_series (
+	id             text primary key,
+	source         text not null default 'atsumaru',
+	source_id      text not null,
+	title          text not null,
+	author         text not null default '',
+	description    text not null default '',
+	cover_url      text not null default '',
+	cover_mime     text not null default '',
+	status         text not null default '',
+	type           text not null default '',
+	genres         text not null default '',
+	other_names    text not null default '',
+	remote_updated integer not null default 0,
+	following      integer not null default 0,
+	created_at     integer not null,
+	updated_at     integer not null,
+	unique (source, source_id)
+);
+create table if not exists manga_chapters (
+	id               text primary key,
+	series_id        text not null references manga_series (id) on delete cascade,
+	source_chapter_id text not null default '',
+	number           real not null default 0,
+	title            text not null default '',
+	scanlator        text not null default '',
+	date_upload      integer not null default 0,
+	last_page_read   integer not null default -1,
+	last_read_at     integer,
+	read             integer not null default 0,
+	unique (series_id, source_chapter_id)
+);
+create index if not exists manga_chapters_series on manga_chapters (series_id, number desc);
 `},
 }
 

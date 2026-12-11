@@ -11,14 +11,24 @@ import { ContinueReading } from "@/components/library/continue-reading";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { DeleteBookAlert } from "@/components/library/delete-book-alert";
 import { EditBookDialog } from "@/components/library/edit-book-dialog";
+import { SeriesCard } from "@/components/manga/series-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ApiError, listBooks, readingPercent, uploadBook, type Book } from "@/lib/api";
+import {
+  ApiError,
+  listBooks,
+  listMangaSeries,
+  readingPercent,
+  uploadBook,
+  type Book,
+  type MangaSeries,
+} from "@/lib/api";
 import { ensurePdfCover } from "@/lib/pdf-thumbnail";
 
 export function Library() {
   const [books, setBooks] = useState<Book[] | null>(null);
+  const [manga, setManga] = useState<MangaSeries[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
   const [editing, setEditing] = useState<Book | null>(null);
   const [deleting, setDeleting] = useState<Book | null>(null);
@@ -39,6 +49,10 @@ export function Library() {
     } catch (error) {
       setFailure(error instanceof Error ? error.message : "the library could not be read");
     }
+    // Manga is a second shelf; a failure there must not blank the books.
+    listMangaSeries()
+      .then(setManga)
+      .catch(() => setManga([]));
   }, []);
 
   useEffect(() => {
@@ -103,6 +117,16 @@ export function Library() {
     );
   }, [books, query]);
 
+  const shownManga = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return manga;
+    return manga.filter((series) =>
+      `${series.title} ${series.author ?? ""}`.toLowerCase().includes(needle),
+    );
+  }, [manga, query]);
+
+  const shelfEmpty = (books?.length ?? 0) === 0 && manga.length === 0;
+
   async function addFiles(files: FileList | File[] | null) {
     if (!files?.length) return;
     const chosen = [...files];
@@ -147,6 +171,9 @@ export function Library() {
 
           <Button size="sm" render={<Link href="/add" />}>
             Add a book
+          </Button>
+          <Button variant="outline" size="sm" render={<Link href="/manga" />}>
+            Manga
           </Button>
         </div>
       </header>
@@ -199,12 +226,12 @@ export function Library() {
               </div>
             ))}
           </div>
-        ) : books.length === 0 ? (
+        ) : shelfEmpty ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 py-24 text-center">
             <p className="max-w-sm text-balance text-lg font-medium">Nothing on the shelf yet</p>
             <p className="max-w-sm text-sm text-muted-foreground">
               Add a PDF or an EPUB, or drop one anywhere on this page. The page or chapter you stop
-              at is kept.
+              at is kept. Manga follows from Weeb Central in the Manga tab.
             </p>
             <Button className="mt-1" render={<Link href="/add" />}>
               Add a book
@@ -227,11 +254,11 @@ export function Library() {
                 </p>
               </div>
 
-              {shown.length === 0 ? (
+              {shown.length === 0 && shownManga.length === 0 ? (
                 <p className="py-16 text-center text-sm text-muted-foreground">
                   Nothing matches “{query.trim()}”.
                 </p>
-              ) : (
+              ) : shown.length > 0 ? (
                 <div className="grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
                   {shown.map((book) => (
                     <BookCard
@@ -242,8 +269,29 @@ export function Library() {
                     />
                   ))}
                 </div>
-              )}
+              ) : null}
             </section>
+
+            {shownManga.length > 0 ? (
+              <section aria-labelledby="manga-heading" className="flex flex-col gap-4">
+                <div className="flex items-baseline justify-between gap-4">
+                  <h2
+                    id="manga-heading"
+                    className="text-xs font-medium uppercase tracking-[0.14em] text-muted-foreground"
+                  >
+                    Manga
+                  </h2>
+                  <p className="text-xs tabular-nums text-muted-foreground">
+                    {shownManga.length} {shownManga.length === 1 ? "series" : "series"}
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                  {shownManga.map((series) => (
+                    <SeriesCard key={series.id} series={series} />
+                  ))}
+                </div>
+              </section>
+            ) : null}
           </>
         )}
       </main>

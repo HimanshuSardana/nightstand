@@ -173,6 +173,158 @@ export function importResult(result: SearchResult): Promise<Book> {
   }).then(json<Book>);
 }
 
+// --- Manga (Weeb Central) ------------------------------------------------------
+
+export type MangaSeries = {
+  id: string;
+  source: string;
+  sourceId: string;
+  title: string;
+  author?: string;
+  description?: string;
+  status?: string;
+  type?: string;
+  genres?: string[];
+  otherNames?: string[];
+  coverUrl?: string;
+  following: boolean;
+  chapterCount: number;
+  remoteUpdated?: number;
+  createdAt: string;
+  updatedAt: string;
+  artist?: string;
+  views?: string;
+  relations?: MangaRelation[];
+};
+
+export type MangaRelation = {
+  type: string;
+  seriesId: string;
+  title: string;
+  thumbnail?: string;
+};
+
+export type MangaChapter = {
+  id: string;
+  seriesId: string;
+  sourceChapterId: string;
+  number: number;
+  title: string;
+  scanlator?: string;
+  dateUpload?: number;
+  lastPageRead: number;
+  read: boolean;
+};
+
+export type MangaBrowseItem = {
+  id: string;
+  title: string;
+  thumbnailUrl?: string;
+  type?: string;
+};
+
+export type ChapterPage = {
+  chapter: MangaChapter;
+  series: MangaSeries;
+  pages: string[];
+  pageCount: number;
+};
+
+export function mangaPopular(page = 1): Promise<{ items: MangaBrowseItem[]; hasNext: boolean }> {
+  const params = new URLSearchParams({ page: String(page) });
+  return fetch(`/api/manga/popular?${params}`, { cache: "no-store" }).then(
+    json<{ items: MangaBrowseItem[]; hasNext: boolean }>,
+  );
+}
+
+export function mangaLatest(page = 1): Promise<{ items: MangaBrowseItem[]; hasNext: boolean }> {
+  const params = new URLSearchParams({ page: String(page) });
+  return fetch(`/api/manga/latest?${params}`, { cache: "no-store" }).then(
+    json<{ items: MangaBrowseItem[]; hasNext: boolean }>,
+  );
+}
+
+export function mangaSearch(
+  query: string,
+  page = 1,
+): Promise<{ items: MangaBrowseItem[]; hasNext: boolean }> {
+  const params = new URLSearchParams({ q: query, page: String(page) });
+  return fetch(`/api/manga/search?${params}`, { cache: "no-store" }).then(
+    json<{ items: MangaBrowseItem[]; hasNext: boolean }>,
+  );
+}
+
+export function listMangaSeries(): Promise<MangaSeries[]> {
+  return fetch("/api/manga/series", { cache: "no-store" }).then(json<MangaSeries[]>);
+}
+
+export function getMangaSeries(id: string, refresh = false): Promise<MangaSeries> {
+  const suffix = refresh ? "?refresh=1" : "";
+  return fetch(`/api/manga/series/${encodeURIComponent(id)}${suffix}`, { cache: "no-store" }).then(
+    json<MangaSeries>,
+  );
+}
+
+export function followSeries(sourceId: string): Promise<MangaSeries> {
+  return fetch("/api/manga/series", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sourceId, follow: true }),
+  }).then(json<MangaSeries>);
+}
+
+export function setFollowing(id: string, following: boolean): Promise<MangaSeries> {
+  return fetch(`/api/manga/series/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ following }),
+  }).then(json<MangaSeries>);
+}
+
+export function deleteMangaSeries(id: string): Promise<void> {
+  return fetch(`/api/manga/series/${encodeURIComponent(id)}`, { method: "DELETE" }).then(json<void>);
+}
+
+export function listChapters(seriesId: string, refresh = false): Promise<MangaChapter[]> {
+  const suffix = refresh ? "?refresh=1" : "";
+  return fetch(`/api/manga/series/${encodeURIComponent(seriesId)}/chapters${suffix}`, {
+    cache: "no-store",
+  }).then(json<MangaChapter[]>);
+}
+
+export function continueChapter(seriesId: string): Promise<MangaChapter> {
+  return fetch(`/api/manga/series/${encodeURIComponent(seriesId)}/continue`, {
+    cache: "no-store",
+  }).then(json<MangaChapter>);
+}
+
+export function getChapter(id: string): Promise<ChapterPage> {
+  return fetch(`/api/manga/chapters/${encodeURIComponent(id)}`, { cache: "no-store" }).then(
+    json<ChapterPage>,
+  );
+}
+
+export function saveChapterProgress(
+  id: string,
+  page: number,
+  pageCount: number,
+): Promise<MangaChapter> {
+  return fetch(`/api/manga/chapters/${encodeURIComponent(id)}/progress`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ page, pageCount }),
+    keepalive: true,
+  }).then(json<MangaChapter>);
+}
+
+export function setChapterRead(id: string, read: boolean): Promise<MangaChapter> {
+  return fetch(`/api/manga/chapters/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ read }),
+  }).then(json<MangaChapter>);
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
