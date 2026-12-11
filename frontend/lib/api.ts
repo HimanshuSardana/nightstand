@@ -173,7 +173,7 @@ export function importResult(result: SearchResult): Promise<Book> {
   }).then(json<Book>);
 }
 
-// --- Manga (Atsumaru) ------------------------------------------------------
+// --- Manga (Weeb Central) ------------------------------------------------------
 
 export type MangaSeries = {
   id: string;

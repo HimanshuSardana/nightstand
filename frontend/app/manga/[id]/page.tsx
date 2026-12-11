@@ -178,7 +178,7 @@ export default function SeriesPage() {
               variant="outline"
               onClick={() => void load(true)}
               disabled={busy}
-              aria-label="Refresh from Atsumaru"
+              aria-label="Refresh from Weeb Central"
             >
               <RefreshCw /> Refresh
             </Button>
@@ -193,7 +193,7 @@ export default function SeriesPage() {
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            {series.chapterCount} chapters · via Atsumaru
+            {series.chapterCount} chapters · via Weeb Central
           </p>
         </div>
       </div>
@@ -207,7 +207,7 @@ export default function SeriesPage() {
         </h2>
         {chapters.length === 0 ? (
           <p className="rounded-md border border-dashed px-3 py-10 text-center text-sm text-muted-foreground">
-            No chapters yet. Refresh to fetch them from Atsumaru.
+            No chapters yet. Refresh to fetch them from Weeb Central.
           </p>
         ) : (
           <ul className="divide-y rounded-md border">
