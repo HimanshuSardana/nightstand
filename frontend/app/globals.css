@@ -51,9 +51,9 @@
 /* A reading room, not a dashboard: warm paper, ink, and one quiet accent for
    the thing you are meant to press. */
 :root {
-  --background: oklch(0.988 0.004 95);
+  --background: oklch(0.965 0.006 92);
   --foreground: oklch(0.216 0.009 60);
-  --card: oklch(0.998 0.002 95);
+  --card: oklch(0.986 0.005 95);
   --card-foreground: oklch(0.216 0.009 60);
   --popover: oklch(0.998 0.002 95);
   --popover-foreground: oklch(0.216 0.009 60);
@@ -61,8 +61,8 @@
   --primary-foreground: oklch(0.985 0.004 95);
   --secondary: oklch(0.955 0.006 92);
   --secondary-foreground: oklch(0.276 0.012 60);
-  --muted: oklch(0.955 0.006 92);
-  --muted-foreground: oklch(0.53 0.012 70);
+  --muted: oklch(0.938 0.007 90);
+  --muted-foreground: oklch(0.5 0.012 70);
   --accent: oklch(0.955 0.01 85);
   --accent-foreground: oklch(0.276 0.012 60);
   --destructive: oklch(0.53 0.19 27);
@@ -74,7 +74,8 @@
   --chart-3: oklch(0.45 0.05 300);
   --chart-4: oklch(0.62 0.08 130);
   --chart-5: oklch(0.55 0.1 20);
-  --radius: 0.5rem;
+  --radius: 0.75rem;
+  --chrome: #eae6de;
   --sidebar: oklch(0.975 0.005 92);
   --sidebar-foreground: oklch(0.216 0.009 60);
   --sidebar-primary: oklch(0.276 0.012 60);
@@ -109,6 +110,7 @@
   --chart-3: oklch(0.6 0.06 300);
   --chart-4: oklch(0.72 0.08 130);
   --chart-5: oklch(0.66 0.1 20);
+  --chrome: #171411;
   --sidebar: oklch(0.2 0.007 70);
   --sidebar-foreground: oklch(0.94 0.006 85);
   --sidebar-primary: oklch(0.9 0.008 85);
@@ -132,7 +134,8 @@
 }
 /* readers */
 
-.epub-view {
+/* epub.js also uses .epub-view for its internal view elements — do not reuse that name here */
+.epub-host {
   flex: 1;
   min-height: 0;
   width: 100%;
@@ -142,7 +145,8 @@
 }
 
 @media (max-width: 640px) {
-  .epub-view {
+  /* epub.js also uses .epub-view for its internal view elements — do not reuse that name here */
+.epub-host {
     padding: 1rem 1.1rem;
   }
 }
@@ -214,3 +218,38 @@
   pointer-events: auto;
   cursor: pointer;
 }
+
+/* thin scrollbars inside the dashboard panels */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgb(128 120 110 / 0.35); border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: rgb(128 120 110 / 0.55); }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* theme switch: every element crossfades its colors together */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition:
+    background-color 0.35s ease,
+    border-color 0.35s ease,
+    color 0.35s ease,
+    fill 0.35s ease,
+    stroke 0.35s ease,
+    box-shadow 0.35s ease !important;
+}
+
+/* Overlay roots keep their own exit animations: Base UI waits for every
+   finite animation on them before unmounting, so color transitions here
+   would hold a closing palette/menu open until the crossfade ends. */
+.theme-switching [data-slot="dialog-content"],
+.theme-switching [data-slot="dialog-overlay"],
+.theme-switching [data-slot="dropdown-menu-content"],
+.theme-switching [data-slot="dropdown-menu-sub-content"],
+.theme-switching [data-slot="alert-dialog-content"],
+.theme-switching [data-slot="alert-dialog-overlay"],
+.theme-switching [data-slot="sheet-content"],
+.theme-switching [data-slot="sheet-overlay"] {
+  transition: none !important;
+}
+

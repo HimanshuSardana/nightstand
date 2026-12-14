@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useTheme } from "@/components/theme-provider";
 
 import { loadScript } from "@/lib/load-script";
 import { markFill } from "@/lib/highlight-tint";
@@ -8,6 +9,31 @@ import type { Highlight } from "@/lib/api";
 import type { TocEntry, ViewerProps } from "./types";
 
 type NavigationEntry = { label: string; href: string; subitems?: NavigationEntry[] };
+
+function isDarkApp() {
+  return document.documentElement.classList.contains("dark");
+}
+
+function themeRules(dark: boolean): Record<string, unknown> {
+  const page = dark ? "#1d1a16" : "#fdfcf9";
+  return {
+    html: { background: page },
+    body: {
+      color: dark ? "#e9e4d8" : "#211f1b",
+      background: page,
+      "font-family": "Georgia, 'Iowan Old Style', 'Times New Roman', serif",
+      "font-size": "1.075rem",
+      "line-height": "1.7",
+    },
+    p: { margin: "0 0 1.05em" },
+    a: { color: dark ? "#d99a78" : "#9a3f2b" },
+    "h1, h2, h3, h4, h5, h6": {
+      color: dark ? "#f4efe3" : "#17150f",
+      "font-family": "'General Sans', ui-sans-serif, system-ui, sans-serif",
+      "letter-spacing": "-0.01em",
+    },
+  };
+}
 
 type EpubContents = { range: (cfi: string) => Range | null };
 
@@ -36,6 +62,7 @@ type Rendition = {
   };
   getContents: () => EpubContents | EpubContents[];
   getRange: (cfi: string) => Range | null;
+  resize: (width?: number, height?: number) => void;
   destroy: () => void;
 };
 
@@ -50,6 +77,7 @@ type EpubBook = {
   loaded: { navigation: Promise<{ toc: NavigationEntry[] }> };
   destroy: () => void;
 };
+
 
 export function EpubView({
   book,
@@ -69,11 +97,12 @@ export function EpubView({
   latest.current = { highlights, onProgress, onSelected, onPick, onKey };
 
   const startCfi = (book.progress.location as { cfi?: string } | undefined)?.cfi;
+  const { resolvedTheme } = useTheme();
 
   useEffect(() => {
     let cancelled = false;
     let epub: EpubBook | null = null;
-    const dark = window.matchMedia("(prefers-color-scheme: dark)");
+    let cleanupResize: (() => void) | undefined;
 
     async function boot() {
       await loadScript("/vendor/epubjs/jszip.min.js");
@@ -94,22 +123,7 @@ export function EpubView({
       });
       rendition.current = view;
 
-      view.themes.register("nightstand", {
-        body: {
-          color: dark.matches ? "#e9e4d8" : "#211f1b",
-          background: "transparent",
-          "font-family": "Georgia, 'Iowan Old Style', 'Times New Roman', serif",
-          "font-size": "1.075rem",
-          "line-height": "1.7",
-        },
-        p: { margin: "0 0 1.05em" },
-        a: { color: dark.matches ? "#d99a78" : "#9a3f2b" },
-        "h1, h2, h3, h4, h5, h6": {
-          color: dark.matches ? "#f4efe3" : "#17150f",
-          "font-family": "'General Sans', ui-sans-serif, system-ui, sans-serif",
-          "letter-spacing": "-0.01em",
-        },
-      });
+      view.themes.register("nightstand", themeRules(isDarkApp()));
       view.themes.select("nightstand");
 
       let locationsReady = false;
@@ -163,7 +177,7 @@ export function EpubView({
                 {
                   fill: markFill(mark.color),
                   "fill-opacity": "0.35",
-                  "mix-blend-mode": dark.matches ? "screen" : "multiply",
+                  "mix-blend-mode": isDarkApp() ? "screen" : "multiply",
                 },
               );
             } catch {
@@ -184,7 +198,6 @@ export function EpubView({
           latest.current.onKey(event.key);
         });
       });
-      dark.addEventListener("change", () => repaint.current(latest.current.highlights));
 
       view.on("selected", (cfiRange: unknown) => {
         const cfi = String(cfiRange ?? "");
@@ -207,6 +220,23 @@ export function EpubView({
 
       await view.display(startCfi || undefined);
       repaint.current(latest.current.highlights);
+
+      // The column offset goes stale when the layout around the reader
+      // changes (sidebar toggle, window resize): resize once it settles.
+      let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+      const observer = new ResizeObserver(() => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(() => {
+          const el = container.current;
+          if (!el) return;
+          const cs = getComputedStyle(el);
+          const w = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+          const h = el.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+          if (w > 0 && h > 0) view.resize(w, h);
+        }, 160);
+      });
+      if (container.current) observer.observe(container.current);
+      cleanupResize = () => { observer.disconnect(); clearTimeout(resizeTimer); };
 
       opened.loaded.navigation
         .then((navigation) => {
@@ -232,6 +262,7 @@ export function EpubView({
 
     return () => {
       cancelled = true;
+      cleanupResize?.();
       rendition.current?.destroy();
       epub?.destroy();
       rendition.current = null;
@@ -239,11 +270,20 @@ export function EpubView({
     };
   }, [book.fileUrl, controls, startCfi, onContents]);
 
+  // Re-skin the rendition when the app theme flips (not the OS preference).
+  useEffect(() => {
+    const view = rendition.current;
+    if (!view) return;
+    view.themes.register("nightstand", themeRules(resolvedTheme === "dark"));
+    view.themes.select("nightstand");
+    repaint.current(latest.current.highlights);
+  }, [resolvedTheme]);
+
   // Any change to a mark redraws them all; the reader keeps a highlight's
   // identity, so this is cheap and idempotent.
   useEffect(() => {
     repaint.current(highlights);
   }, [version, highlights]);
 
-  return <div ref={container} className="epub-view" />;
+  return <div ref={container} className="epub-host" />;
 }

@@ -13,7 +13,6 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from "@/components/ui/command";
-import { useSidebar } from "@/components/ui/sidebar";
 import { highlightTint } from "@/lib/highlight-tint";
 import type { Highlight } from "@/lib/api";
 import type { TocEntry } from "@/components/reader/types";
@@ -27,6 +26,7 @@ export function ReaderPalette({
   onJumpHighlight,
   onShowHighlights,
   onToggleFocus,
+  onToggleContents,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -36,9 +36,9 @@ export function ReaderPalette({
   onJumpHighlight: (highlight: Highlight) => void;
   onShowHighlights: () => void;
   onToggleFocus: () => void;
+  onToggleContents: () => void;
 }) {
   const router = useRouter();
-  const { toggleSidebar } = useSidebar();
 
   function run(action: () => void) {
     onOpenChange(false);
@@ -98,7 +98,7 @@ export function ReaderPalette({
 
         <CommandSeparator />
         <CommandGroup heading="This book">
-          <CommandItem value="contents sidebar toggle" onSelect={() => run(toggleSidebar)}>
+          <CommandItem value="contents sidebar toggle" onSelect={() => run(onToggleContents)}>
             <PanelLeft /> Toggle contents
           </CommandItem>
           <CommandItem value="highlights panel list" onSelect={() => run(onShowHighlights)}>

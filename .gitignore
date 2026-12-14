@@ -1,3 +1,10 @@
 /data/
 /nightstand
 *.db
+
+# local agent tooling and runtime state
+/.agents/
+/.taste-skill/
+/backend/data/
+/mobile/.vscode/
+/skills-lock.json

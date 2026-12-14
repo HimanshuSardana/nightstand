@@ -20,6 +20,8 @@ import {
   type MangaSeries,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { AppShell } from "@/components/shell/app-shell";
+import { AppNav } from "@/components/shell/app-nav";
 
 export default function SeriesPage() {
   const { id } = useParams<{ id: string }>();
@@ -101,39 +103,44 @@ export default function SeriesPage() {
 
   if (failure) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
-        <p className="text-lg font-medium">This series could not be opened</p>
-        <p className="text-sm text-muted-foreground">{failure}</p>
-        <Button variant="outline" render={<Link href="/manga" />}>
-          Back to manga
-        </Button>
-      </div>
+      <AppShell sidebar={<AppNav />} mainLabel="Manga">
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+          <p className="text-lg font-medium">This series could not be opened</p>
+          <p className="text-sm text-muted-foreground">{failure}</p>
+          <Button nativeButton={false} variant="outline" render={<Link href="/manga" />}>
+            Back to manga
+          </Button>
+        </div>
+      </AppShell>
     );
   }
 
   if (!series) {
     return (
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-6 py-8">
+      <AppShell sidebar={<AppNav />} mainLabel="Manga">
+      <div className="flex w-full flex-col gap-6">
         <Skeleton className="h-64 w-full rounded-md" />
         <Skeleton className="h-8 w-64" />
         <Skeleton className="h-40 w-full" />
       </div>
+      </AppShell>
     );
   }
 
   const tags = [...(series.genres ?? []), ...(series.otherNames ?? [])];
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-6 py-8">
+    <AppShell sidebar={<AppNav />} mainLabel={series.title}>
+    <div className="flex w-full flex-col gap-8">
       <header className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" aria-label="Back to manga" render={<Link href="/manga" />}>
+        <Button nativeButton={false} variant="ghost" size="icon" aria-label="Back to manga" render={<Link href="/manga" />}>
           <ArrowLeft />
         </Button>
         <p className="text-sm text-muted-foreground">Manga</p>
       </header>
 
       <div className="flex flex-col gap-6 sm:flex-row">
-        <div className="relative aspect-[2/3] w-44 shrink-0 overflow-hidden rounded-md border bg-secondary">
+        <div className="relative aspect-[2/3] w-44 shrink-0 overflow-hidden rounded-xl border bg-secondary">
           {series.coverUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={series.coverUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
@@ -210,7 +217,7 @@ export default function SeriesPage() {
             No chapters yet. Refresh to fetch them from Weeb Central.
           </p>
         ) : (
-          <ul className="divide-y rounded-md border">
+          <ul className="divide-y rounded-xl border">
             {chapters.map((chapter) => (
               <li key={chapter.id} className="flex items-center gap-3 px-3 py-2.5">
                 <button
@@ -275,5 +282,6 @@ export default function SeriesPage() {
         </section>
       ) : null}
     </div>
+    </AppShell>
   );
 }

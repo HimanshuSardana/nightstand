@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/theme-provider";
 import { Monitor, Moon, Sun } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { animateThemeSwitch } from "@/lib/theme-transition";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,7 +19,7 @@ const OPTIONS = [
   { value: "system", label: "System", icon: Monitor },
 ] as const;
 
-export function ThemeToggle() {
+export function ThemeToggle({ className }: { className?: string }) {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
@@ -31,14 +32,22 @@ export function ThemeToggle() {
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button variant="ghost" size="icon" aria-label={`Appearance: ${current.label}`}>
+          <Button variant="ghost" size="icon" className={className} aria-label={`Appearance: ${mounted ? current.label : OPTIONS[2].label}`}>
             <Icon />
           </Button>
         }
       />
       <DropdownMenuContent align="end">
         {OPTIONS.map((option) => (
-          <DropdownMenuItem key={option.value} onClick={() => setTheme(option.value)}>
+          <DropdownMenuItem
+            key={option.value}
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              animateThemeSwitch(rect.left + rect.width / 2, rect.top + rect.height / 2, () =>
+                setTheme(option.value),
+              );
+            }}
+          >
             <option.icon />
             {option.label}
           </DropdownMenuItem>
