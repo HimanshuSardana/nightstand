@@ -3,7 +3,6 @@
 import { useRouter } from "next/navigation";
 import { ArrowRight, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -12,6 +11,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { formatBytes, readingPercent, type Book } from "@/lib/api";
+import { formatChip } from "@/components/library/continue-reading";
+import { coverButtonClass } from "@/lib/cover";
 
 export function BookCard({
   book,
@@ -30,7 +31,7 @@ export function BookCard({
       <button
         type="button"
         onClick={() => router.push(`/book/${book.id}`)}
-        className="relative aspect-[2/3] w-full overflow-hidden rounded-md border bg-secondary text-left shadow-[0_1px_2px_rgb(0_0_0/0.05)] transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_10px_30px_-12px_rgb(0_0_0/0.35)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transform-none motion-reduce:transition-none"
+        className={coverButtonClass}
         aria-label={`Open ${book.title}`}
       >
         {book.coverUrl ? (
@@ -46,13 +47,12 @@ export function BookCard({
             {book.title}
           </span>
         )}
-        <span className="pointer-events-none absolute inset-0 rounded-md ring-1 ring-inset ring-black/5 dark:ring-white/10" />
-        <Badge
-          className="absolute right-2 bottom-2 uppercase tracking-wide"
-          variant="secondary"
+        <span className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ring-black/5 dark:ring-white/10" />
+        <span
+          className={`absolute bottom-2 left-2 rounded-full px-1.5 py-px text-[11px] font-medium ${formatChip(book.format)}`}
         >
-          {book.format}
-        </Badge>
+          {book.format.toUpperCase()}
+        </span>
       </button>
 
       <div className="flex items-start justify-between gap-2">
@@ -107,8 +107,8 @@ export function BookCard({
           aria-label={`${book.title} progress`}
         >
           <div
-            className="h-full rounded-full bg-foreground/70 transition-[width] duration-500 motion-reduce:transition-none"
-            style={{ width: `${percent}%` }}
+            className="h-full w-full origin-left rounded-full bg-foreground/70 transition-transform duration-200 ease-out motion-reduce:transition-none"
+            style={{ transform: `scaleX(${percent / 100})` }}
           />
         </div>
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">

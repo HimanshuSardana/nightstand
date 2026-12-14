@@ -11,6 +11,7 @@ import {
   Maximize2,
   Minimize2,
   PanelLeft,
+  PanelLeftOpen,
 } from "lucide-react";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -25,24 +26,6 @@ import type { ReaderControls, TocEntry } from "@/components/reader/types";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
-  SidebarProvider,
-  SidebarRail,
-} from "@/components/ui/sidebar";
-import {
   createHighlight,
   listHighlights,
   saveProgress,
@@ -50,6 +33,7 @@ import {
   type Highlight,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { PanelFrame } from "@/components/shell/app-shell";
 
 export function Reader({ book }: { book: Book }) {
   const [highlights, setHighlights] = useState<Highlight[]>([]);
@@ -59,6 +43,7 @@ export function Reader({ book }: { book: Book }) {
   const [panelOpen, setPanelOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const [toc, setToc] = useState<TocEntry[]>([]);
+  const [railOpen, setRailOpen] = useState(true);
   // Every group starts closed: the outline of a technical book is deeper than
   // the rail is tall, so opening one is the reader's choice.
   const [openGroups, setOpenGroups] = useState<string[]>([]);
@@ -185,81 +170,68 @@ export function Reader({ book }: { book: Book }) {
   const viewer = (props: Parameters<typeof EpubView>[0]) => <View {...props} />;
 
   return (
-    <SidebarProvider
-      className="h-dvh min-h-0 overflow-hidden"
-      style={{ "--sidebar-width": "18rem" } as React.CSSProperties}
-    >
-      {focused ? null : (
-        <Sidebar collapsible="icon">
-          <SidebarHeader>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton size="lg" tooltip={book.title} render={<a href="/" />}>
-                  <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary">
-                    <BookOpen className="size-4" />
-                  </span>
-                  <span className="min-w-0 flex-col">
-                    <span className="truncate text-sm font-medium">{book.title}</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {book.format.toUpperCase()}
-                    </span>
-                  </span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarHeader>
+    <PanelFrame bare={focused}>
+      <div className="flex h-full min-h-0">
+        {focused || !railOpen ? null : (
+          <aside className="flex w-64 shrink-0 flex-col border-r border-border/70">
+            <Link
+              href="/"
+              className="flex items-center gap-2 px-3 py-2.5 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
+            >
+              <span className="grid size-7 shrink-0 place-items-center rounded-md bg-secondary">
+                <BookOpen className="size-4" />
+              </span>
+              <span className="min-w-0 truncate text-sm font-medium" title={book.title}>
+                {book.title}
+              </span>
+            </Link>
 
-          <SidebarContent>
-            <SidebarGroup>
-              <SidebarGroupLabel>Contents</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {toc.length === 0 ? (
-                    <SidebarMenuItem>
-                      <SidebarMenuButton disabled>
-                        <FileText />
-                        <span>Reading…</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ) : (
-                    <TocRows
-                      nodes={tree}
-                      activeKey={activeKey}
-                      openGroups={openGroups}
-                      onToggle={toggleGroup}
-                      onJump={(entry) => controls.current.jumpTo?.(entry)}
-                    />
-                  )}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          </SidebarContent>
+            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+              <p className="px-2 pt-2 pb-1.5 text-xs font-medium text-muted-foreground">
+                Contents
+              </p>
+              {toc.length === 0 ? (
+                <p className="flex items-center gap-2 px-2 py-1.5 text-sm text-muted-foreground">
+                  <FileText className="size-4 shrink-0" />
+                  Reading…
+                </p>
+              ) : (
+                <nav aria-label="Contents" className="flex flex-col gap-0.5">
+                  <TocRows
+                    nodes={tree}
+                    activeKey={activeKey}
+                    openGroups={openGroups}
+                    onToggle={toggleGroup}
+                    onJump={(entry) => controls.current.jumpTo?.(entry)}
+                  />
+                </nav>
+              )}
+            </div>
 
-          <SidebarFooter>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton tooltip="Highlights" onClick={() => setPanelOpen(true)}>
-                  <Bookmark />
-                  <span>Highlights</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton tooltip="Back to the shelf" render={<a href="/" />}>
-                  <PanelLeft className="rotate-180" />
-                  <span>The shelf</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarFooter>
-          <SidebarRail />
-        </Sidebar>
-      )}
+            <div className="flex flex-col gap-0.5 border-t border-border/70 p-2">
+              <button
+                type="button"
+                onClick={() => setPanelOpen(true)}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-left text-sm text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none motion-reduce:transition-none"
+              >
+                <Bookmark className="size-4 shrink-0" />
+                <span className="truncate">Highlights</span>
+              </button>
+              <Link
+                href="/"
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-left text-sm text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none motion-reduce:transition-none"
+              >
+                <PanelLeft className="size-4 shrink-0 rotate-180" />
+                <span className="truncate">The shelf</span>
+              </Link>
+            </div>
+          </aside>
+        )}
 
-      <SidebarInset className="min-h-0 overflow-hidden">
-        <div className="flex h-dvh flex-col">
+        <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <header
         className={cn(
-          "flex items-center gap-2 border-b border-border/70 px-3 py-2 transition-[opacity,height] duration-200 sm:px-4",
+          "flex items-center gap-2 border-b border-border/70 px-3 py-2 transition-opacity duration-150 sm:px-4",
           focused && "sr-only",
         )}
       >
@@ -273,8 +245,8 @@ export function Reader({ book }: { book: Book }) {
         <div className="hidden items-center gap-2 sm:flex">
           <div className="h-[3px] w-32 overflow-hidden rounded-full bg-border">
             <div
-              className="h-full rounded-full bg-foreground/60 transition-[width] duration-500 motion-reduce:transition-none"
-              style={{ width: `${Math.round(percent * 100)}%` }}
+              className="h-full w-full origin-left rounded-full bg-foreground/60 transition-transform duration-200 ease-out motion-reduce:transition-none"
+              style={{ transform: `scaleX(${percent})` }}
             />
           </div>
           <span className="w-9 text-right text-xs tabular-nums text-muted-foreground">
@@ -283,6 +255,16 @@ export function Reader({ book }: { book: Book }) {
         </div>
 
         <div className="flex items-center gap-0.5">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="mr-1"
+            aria-label={railOpen ? "Hide contents" : "Show contents"}
+            aria-expanded={railOpen}
+            onClick={() => setRailOpen((open) => !open)}
+          >
+            <PanelLeftOpen className={cn(!railOpen && "rotate-180")} />
+          </Button>
           <Button
             variant="ghost"
             size="icon"
@@ -321,7 +303,7 @@ export function Reader({ book }: { book: Book }) {
 
       <main
         className={cn(
-          "mx-auto flex min-h-0 w-full flex-1 flex-col transition-[padding] duration-200",
+          "mx-auto flex min-h-0 w-full flex-1 flex-col",
           focused ? "max-w-3xl p-0" : "max-w-5xl p-2 sm:p-4",
         )}
       >
@@ -359,6 +341,7 @@ export function Reader({ book }: { book: Book }) {
         onJumpHighlight={(highlight) => controls.current.jump?.(highlight)}
         onShowHighlights={() => setPanelOpen(true)}
         onToggleFocus={() => setFocused((value) => !value)}
+        onToggleContents={() => setRailOpen((open) => !open)}
       />
 
       <HighlightsPanel
@@ -369,11 +352,10 @@ export function Reader({ book }: { book: Book }) {
         onDeleted={remove}
       />
         </div>
-      </SidebarInset>
-    </SidebarProvider>
+      </div>
+    </PanelFrame>
   );
 }
-
 type TocNode = TocEntry & { children: TocNode[] };
 
 // buildTocTree turns the flat depth-tagged entries into groups: a PDF's parts
@@ -397,14 +379,14 @@ function TocRows({
   openGroups,
   onToggle,
   onJump,
-  nested = false,
+  depth = 0,
 }: {
   nodes: TocNode[];
   activeKey?: string;
   openGroups: string[];
   onToggle: (key: string) => void;
   onJump: (entry: TocEntry) => void;
-  nested?: boolean;
+  depth?: number;
 }) {
   return (
     <>
@@ -413,62 +395,62 @@ function TocRows({
         const open = openGroups.includes(node.key);
         const active = node.key === activeKey;
 
+        const rowClass = cn(
+          "flex w-full items-center gap-2 rounded-lg py-[7px] pr-2 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none motion-reduce:transition-none",
+          active
+            ? "bg-muted font-medium text-foreground"
+            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+        );
+        const indent = { paddingLeft: `${10 + depth * 14}px` };
+
         const label = (
           <>
             {hasChildren ? (
               <ChevronRight
                 className={cn(
-                  "transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+                  "size-3.5 shrink-0 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
                   open && "rotate-90",
                 )}
               />
             ) : (
-              <FileText />
+              <FileText className="size-3.5 shrink-0" />
             )}
             <span className="truncate">{node.title}</span>
           </>
         );
 
-        const row = hasChildren ? (
-          <Collapsible open={open} onOpenChange={() => onToggle(node.key)}>
-            <CollapsibleTrigger
-              render={
-                nested ? (
-                  <SidebarMenuSubButton isActive={active} />
-                ) : (
-                  <SidebarMenuButton isActive={active} tooltip={node.title} />
-                )
-              }
+        if (!hasChildren) {
+          return (
+            <button
+              key={node.key}
+              type="button"
+              onClick={() => onJump(node)}
+              aria-current={active ? "location" : undefined}
+              title={node.title}
+              className={rowClass}
+              style={indent}
             >
               {label}
+            </button>
+          );
+        }
+
+        return (
+          <Collapsible key={node.key} open={open} onOpenChange={() => onToggle(node.key)}>
+            <CollapsibleTrigger className={rowClass} style={indent} title={node.title}>
+              {label}
             </CollapsibleTrigger>
-            <CollapsibleContent>
-              <SidebarMenuSub>
-                <TocRows
-                  nodes={node.children}
-                  activeKey={activeKey}
-                  openGroups={openGroups}
-                  onToggle={onToggle}
-                  onJump={onJump}
-                  nested
-                />
-              </SidebarMenuSub>
+            <CollapsibleContent className="flex flex-col gap-0.5">
+              <TocRows
+                nodes={node.children}
+                activeKey={activeKey}
+                openGroups={openGroups}
+                onToggle={onToggle}
+                onJump={onJump}
+                depth={depth + 1}
+              />
             </CollapsibleContent>
           </Collapsible>
-        ) : nested ? (
-          <SidebarMenuSubButton isActive={active} onClick={() => onJump(node)}>
-            {label}
-          </SidebarMenuSubButton>
-        ) : (
-          <SidebarMenuButton isActive={active} tooltip={node.title} onClick={() => onJump(node)}>
-            {label}
-          </SidebarMenuButton>
-        );
-
-        return nested ? (
-          <SidebarMenuSubItem key={node.key}>{row}</SidebarMenuSubItem>
-        ) : (
-          <SidebarMenuItem key={node.key}>{row}</SidebarMenuItem>
         );
       })}
     </>

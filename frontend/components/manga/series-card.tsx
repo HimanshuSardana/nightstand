@@ -2,8 +2,9 @@
 
 import { useRouter } from "next/navigation";
 
-import { Badge } from "@/components/ui/badge";
 import type { MangaSeries } from "@/lib/api";
+import { mangaChip } from "@/components/library/continue-reading";
+import { coverButtonClass } from "@/lib/cover";
 
 export function SeriesCard({ series }: { series: MangaSeries }) {
   const router = useRouter();
@@ -12,7 +13,7 @@ export function SeriesCard({ series }: { series: MangaSeries }) {
       <button
         type="button"
         onClick={() => router.push(`/manga/${series.id}`)}
-        className="relative aspect-[2/3] w-full overflow-hidden rounded-md border bg-secondary text-left shadow-[0_1px_2px_rgb(0_0_0/0.05)] transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_10px_30px_-12px_rgb(0_0_0/0.35)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transform-none motion-reduce:transition-none"
+        className={coverButtonClass}
         aria-label={`Open ${series.title}`}
       >
         {series.coverUrl ? (
@@ -28,10 +29,10 @@ export function SeriesCard({ series }: { series: MangaSeries }) {
             {series.title}
           </span>
         )}
-        <span className="pointer-events-none absolute inset-0 rounded-md ring-1 ring-inset ring-black/5 dark:ring-white/10" />
-        <Badge className="absolute right-2 bottom-2" variant="secondary">
+        <span className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ring-black/5 dark:ring-white/10" />
+        <span className={`absolute bottom-2 left-2 rounded-full px-1.5 py-px text-[11px] font-medium ${mangaChip}`}>
           Manga
-        </Badge>
+        </span>
       </button>
       <div className="min-w-0">
         <h3 className="truncate text-[0.95rem] font-medium leading-snug tracking-tight">

@@ -8,6 +8,8 @@ import { Reader } from "@/components/reader/reader";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getBook, type Book } from "@/lib/api";
+import { AppShell } from "@/components/shell/app-shell";
+import { AppNav } from "@/components/shell/app-nav";
 
 export default function BookPage() {
   const { id } = useParams<{ id: string }>();
@@ -25,22 +27,26 @@ export default function BookPage() {
 
   if (failure) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
-        <p className="text-lg font-medium">This book could not be opened</p>
-        <p className="text-sm text-muted-foreground">{failure}</p>
-        <Button variant="outline" render={<Link href="/" />}>
-          Back to the shelf
-        </Button>
-      </div>
+      <AppShell sidebar={<AppNav />} mainLabel="Book">
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+          <p className="text-lg font-medium">This book could not be opened</p>
+          <p className="text-sm text-muted-foreground">{failure}</p>
+          <Button nativeButton={false} variant="outline" render={<Link href="/" />}>
+            Back to the shelf
+          </Button>
+        </div>
+      </AppShell>
     );
   }
 
   if (!book) {
     return (
-      <div className="flex flex-1 flex-col gap-4 p-6">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-[70vh] w-full" />
-      </div>
+      <AppShell sidebar={<AppNav />} mainLabel="Book">
+        <div className="flex flex-1 flex-col gap-4">
+          <Skeleton className="h-8 w-64" />
+          <Skeleton className="h-[70vh] w-full" />
+        </div>
+      </AppShell>
     );
   }
 

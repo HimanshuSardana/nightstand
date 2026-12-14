@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-// The shelf owl. Two marks, one per theme, swapped by the class next-themes
+// The shelf owl. Two marks, one per theme, swapped by the `dark` class on <html>
 // keeps on <html>.
 export function Logo({ className }: { className?: string }) {
   return (

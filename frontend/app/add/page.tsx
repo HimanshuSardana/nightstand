@@ -1,9 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, FileUp, Loader2, Plus, Search as SearchIcon } from "lucide-react";
+import { Check, FileUp, Loader2, Plus, Search as SearchIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -19,27 +18,20 @@ import {
   type SearchResult,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { AppShell } from "@/components/shell/app-shell";
+import { AppNav } from "@/components/shell/app-nav";
 
 type Upload = { name: string; state: "working" | "done" | "failed"; message?: string };
 
 export default function AddBookPage() {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-6 py-8">
-      <header className="flex items-center gap-2">
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Back to the shelf"
-          render={<Link href="/" aria-label="Back to the shelf" />}
-        >
-          <ArrowLeft />
-        </Button>
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Add a book</h1>
-          <p className="text-sm text-muted-foreground">
-            Upload a file you have, or search the library.
-          </p>
-        </div>
+    <AppShell sidebar={<AppNav />} mainLabel="Add a book">
+    <div className="flex w-full flex-col gap-8">
+      <header>
+        <h1 className="text-[26px] leading-tight font-semibold tracking-tight sm:text-[30px]">Add a book</h1>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          Upload a file you have, or search the library.
+        </p>
       </header>
 
       <Tabs defaultValue="upload" className="gap-6">
@@ -60,6 +52,7 @@ export default function AddBookPage() {
         </TabsContent>
       </Tabs>
     </div>
+    </AppShell>
   );
 }
 
@@ -118,7 +111,7 @@ function UploadPanel() {
           void add(event.dataTransfer.files);
         }}
         className={cn(
-          "flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border px-6 py-14 text-center transition",
+          "flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-foreground/25 px-6 py-20 text-center transition-[border-color,background-color] duration-150 sm:py-24",
           dragging && "border-foreground/40 bg-accent/40",
         )}
       >

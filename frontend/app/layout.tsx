@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
+import Script from "next/script";
 import { Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -33,6 +34,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${generalSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="font-sans flex min-h-full flex-col bg-background text-foreground">
+        <Script
+          id="theme-init"
+          strategy="beforeInteractive"
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem("theme")||"system";var d=t==="system"?window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light":t;if(d==="dark")document.documentElement.classList.add("dark");document.documentElement.style.colorScheme=d;}catch(e){}}())`,
+          }}
+        />
         <ThemeProvider>
           {children}
           <Toaster richColors position="bottom-center" />

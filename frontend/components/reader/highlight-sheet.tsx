@@ -105,7 +105,7 @@ export function HighlightSheet({
               aria-label={option}
               onClick={() => void pick(option)}
               className={cn(
-                "size-7 rounded-full border transition",
+                "size-7 rounded-full border transition-[background-color,border-color,transform] duration-150 active:scale-90 motion-reduce:transition-none",
                 option === color && "ring-2 ring-ring ring-offset-2 ring-offset-background",
               )}
               style={{ background: highlightTint(option) }}

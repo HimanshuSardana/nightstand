@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { getChapter, saveChapterProgress, type ChapterPage } from "@/lib/api";
+import { PanelFrame } from "@/components/shell/app-shell";
 import { cn } from "@/lib/utils";
 
 type Mode = "paged" | "webtoon";
@@ -107,22 +108,26 @@ export default function ChapterReaderPage() {
 
   if (failure) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
-        <p className="text-lg font-medium">This chapter could not be opened</p>
-        <p className="text-sm text-muted-foreground">{failure}</p>
-        <Button variant="outline" render={<Link href="/manga" />}>
-          Back to manga
-        </Button>
-      </div>
+      <PanelFrame>
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+          <p className="text-lg font-medium">This chapter could not be opened</p>
+          <p className="text-sm text-muted-foreground">{failure}</p>
+          <Button nativeButton={false} variant="outline" render={<Link href="/manga" />}>
+            Back to manga
+          </Button>
+        </div>
+      </PanelFrame>
     );
   }
 
   if (!data) {
     return (
-      <div className="flex flex-col gap-4 p-6">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-[70vh] w-full" />
-      </div>
+      <PanelFrame>
+        <div className="flex flex-col gap-4 p-6">
+          <Skeleton className="h-8 w-64" />
+          <Skeleton className="h-[70vh] w-full" />
+        </div>
+      </PanelFrame>
     );
   }
 
@@ -130,7 +135,8 @@ export default function ChapterReaderPage() {
   const percent = pageCount > 0 ? ((page + 1) / pageCount) * 100 : 0;
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden">
+    <PanelFrame bare={focused}>
+    <div className={focused ? "flex h-dvh flex-col overflow-hidden" : "flex h-full min-h-0 flex-1 flex-col overflow-hidden"}>
       <header
         className={cn(
           "flex items-center gap-2 border-b border-border/70 px-3 py-2 sm:px-4",
@@ -156,8 +162,8 @@ export default function ChapterReaderPage() {
         <div className="hidden items-center gap-2 sm:flex">
           <div className="h-[3px] w-32 overflow-hidden rounded-full bg-border">
             <div
-              className="h-full rounded-full bg-foreground/60 transition-[width] duration-500 motion-reduce:transition-none"
-              style={{ width: `${Math.round(percent)}%` }}
+              className="h-full w-full origin-left rounded-full bg-foreground/60 transition-transform duration-200 ease-out motion-reduce:transition-none"
+              style={{ transform: `scaleX(${percent / 100})` }}
             />
           </div>
           <span className="w-16 text-right text-xs tabular-nums text-muted-foreground">
@@ -246,5 +252,6 @@ export default function ChapterReaderPage() {
         </p>
       ) : null}
     </div>
+    </PanelFrame>
   );
 }

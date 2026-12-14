@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, BookOpen, Check, Loader2 } from "lucide-react";
+import { BookOpen, Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { SeriesCard } from "@/components/manga/series-card";
-import { Badge } from "@/components/ui/badge";
+import { mangaChip } from "@/components/library/continue-reading";
+import { coverButtonClass } from "@/lib/cover";
+import { AppShell } from "@/components/shell/app-shell";
+import { AppNav } from "@/components/shell/app-nav";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,17 +26,13 @@ import {
 
 export default function MangaPage() {
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-6 py-8">
-      <header className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" aria-label="Back to the shelf" render={<Link href="/" />}>
-          <ArrowLeft />
-        </Button>
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Manga</h1>
-          <p className="text-sm text-muted-foreground">
-            Follow a series from Weeb Central; chapters stream through this server.
-          </p>
-        </div>
+    <AppShell sidebar={<AppNav />} mainLabel="Manga">
+    <div className="flex flex-col gap-8">
+      <header>
+        <h1 className="text-[26px] leading-tight font-semibold tracking-tight sm:text-[30px]">Manga</h1>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          Follow a series from Weeb Central; chapters stream through this server.
+        </p>
       </header>
 
       <Tabs defaultValue="following" className="gap-6">
@@ -61,6 +59,7 @@ export default function MangaPage() {
         </TabsContent>
       </Tabs>
     </div>
+    </AppShell>
   );
 }
 
@@ -346,7 +345,7 @@ function BrowseGrid({
             <button
               type="button"
               onClick={() => onOpen(series?.id ?? item.id)}
-              className="relative aspect-[2/3] w-full overflow-hidden rounded-md border bg-secondary text-left shadow-[0_1px_2px_rgb(0_0_0/0.05)] transition duration-200 ease-out hover:-translate-y-0.5 hover:shadow-[0_10px_30px_-12px_rgb(0_0_0/0.35)] focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none motion-reduce:transform-none motion-reduce:transition-none"
+              className={coverButtonClass}
               aria-label={`Open ${item.title}`}
             >
               {item.thumbnailUrl ? (
@@ -362,10 +361,10 @@ function BrowseGrid({
                   {item.title}
                 </span>
               )}
-              <span className="pointer-events-none absolute inset-0 rounded-md ring-1 ring-inset ring-black/5 dark:ring-white/10" />
-              <Badge className="absolute right-2 bottom-2" variant="secondary">
+              <span className="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ring-black/5 dark:ring-white/10" />
+              <span className={`absolute bottom-2 left-2 rounded-full px-1.5 py-px text-[11px] font-medium ${mangaChip}`}>
                 Manga
-              </Badge>
+              </span>
             </button>
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
