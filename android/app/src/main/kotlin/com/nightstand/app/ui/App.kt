@@ -38,7 +38,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -166,24 +165,25 @@ private fun ShelfSearchField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val container = Color(0xFFE8E6E1)
-    val ink = Color(0xFF1F1F1C)
-    val muted = Color(0xFF6F6A60)
+    val container = MaterialTheme.colorScheme.surfaceContainerHighest
+    val ink = MaterialTheme.colorScheme.onSurface
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = RoundedCornerShape(50)
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = ink),
         cursorBrush = SolidColor(ink),
-        modifier = modifier.height(44.dp),
+        modifier = modifier.height(46.dp),
         decorationBox = { inner ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(container, RoundedCornerShape(12.dp))
-                    .border(1.dp, container, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp),
+                    .background(container, shape)
+                    .border(1.dp, container, shape)
+                    .padding(horizontal = 16.dp),
             ) {
                 Icon(
                     Icons.Filled.Search,
