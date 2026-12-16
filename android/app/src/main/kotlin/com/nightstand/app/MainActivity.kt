@@ -1,6 +1,7 @@
 package com.nightstand.app
 
 import android.os.Bundle
+import androidx.pdf.SandboxedPdfLoader
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,6 +14,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PDFBoxResourceLoader.init(applicationContext)
+        runCatching { SandboxedPdfLoader.startInitialization(applicationContext) }
         ServerConfig.init(applicationContext)
         enableEdgeToEdge()
         setContent {

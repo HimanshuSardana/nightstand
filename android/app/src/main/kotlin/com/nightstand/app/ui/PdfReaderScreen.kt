@@ -84,7 +84,22 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.PopupProperties
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PointF
+import android.graphics.RectF
+import android.net.Uri
+import android.view.View
+import androidx.compose.ui.graphics.toArgb
+import androidx.pdf.ExperimentalPdfApi
+import androidx.pdf.PdfDocument
+import androidx.pdf.SandboxedPdfLoader
+import androidx.pdf.PdfPoint
+import androidx.pdf.selection.SelectionMenuComponent
+import androidx.pdf.view.PdfView
+import androidx.pdf.selection.model.TextSelection
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
 import com.nightstand.app.data.Highlight
@@ -148,13 +163,18 @@ internal class NativePdf private constructor(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalPdfApi::class)
 @Composable
 fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
     var retryKey by remember { mutableIntStateOf(0) }
     val download = rememberDownloadedBook(book, retryKey)
     val holder = remember(book.id) { mutableStateOf<NativePdf?>(null) }
     var openError by remember(book.id) { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val loader = remember { SandboxedPdfLoader(context.applicationContext) }
+    val documentHolder = remember(book.id) { mutableStateOf<PdfDocument?>(null) }
+    var docError by remember(book.id) { mutableStateOf<String?>(null) }
+    var pdfViewRef by remember { mutableStateOf<PdfView?>(null) }
 
     LaunchedEffect(download) {
         val ready = download as? DownloadState.Ready ?: return@LaunchedEffect
@@ -163,13 +183,27 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
             openError = null
         } catch (e: Exception) {
             openError = e.message ?: "this PDF could not be read"
+            return@LaunchedEffect
+        }
+        try {
+            val pfd = withContext(Dispatchers.IO) {
+                ParcelFileDescriptor.open(ready.file, ParcelFileDescriptor.MODE_READ_ONLY)
+            }
+            documentHolder.value = loader.openDocument(Uri.fromFile(ready.file), pfd)
+            docError = null
+        } catch (e: Exception) {
+            docError = e.message ?: "this PDF could not be opened"
         }
     }
     DisposableEffect(book.id) {
-        onDispose { holder.value?.close() }
+        onDispose {
+            holder.value?.close()
+            documentHolder.value?.close()
+        }
     }
 
     val pdf = holder.value
+    val pdfDocument = documentHolder.value
     if (openError != null) {
         ReaderLoading(book.title, DownloadState.Failed(openError!!), onBack, {
             openError = null
@@ -183,122 +217,229 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
         ReaderLoading(book.title, download, onBack, { retryKey++ })
         return
     }
+    if (docError != null && pdfDocument == null) {
+        ReaderLoading(book.title, DownloadState.Failed(docError!!), onBack, {
+            docError = null
+            retryKey++
+        })
+        return
+    }
 
     var showChrome by remember { mutableStateOf(true) }
     val theme = currentReaderTheme()
     var showContents by remember { mutableStateOf(false) }
     var dragPage by remember { mutableStateOf<Float?>(null) }
-    var zoomedPage by remember { mutableStateOf<Int?>(null) }
     var highlights by remember(book.id) { mutableStateOf<List<Highlight>>(emptyList()) }
     var editHighlight by remember { mutableStateOf<Highlight?>(null) }
+    var currentPageState by remember(book.id) {
+        mutableIntStateOf(((book.progress.page ?: 1) - 1).coerceAtLeast(0))
+    }
+    var selectionBounds by remember(book.id) { mutableStateOf<List<OverlayHighlightRect>>(emptyList()) }
+    val handleColor = MaterialTheme.colorScheme.primary.toArgb()
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val direction = ServerConfig.pdfDirection
 
     LaunchedEffect(book.id) {
         runCatching { Api.listHighlights(book.id) }.onSuccess { highlights = it }
     }
 
-    fun createPdfHighlight(pageIndex: Int, rects: List<List<Float>>, text: String) {
-        val rectsJson = JSONArray()
-        rects.forEach { r -> rectsJson.put(JSONArray(r.map { it.toDouble() })) }
-        val anchor = JSONObject().put("page", pageIndex + 1).put("rects", rectsJson)
-        scope.launch {
-            runCatching { Api.createHighlight(book.id, anchor, text.take(2000), ServerConfig.highlightColorName) }
-                .onSuccess { created -> highlights = highlights + created }
+    suspend fun saveSelection(captured: androidx.pdf.selection.Selection?) {
+        val doc = pdfDocument ?: run {
+            android.util.Log.w("NightstandPdf", "saveSelection: no document")
+            return
+        }
+        val selection = captured ?: run {
+            android.util.Log.w("NightstandPdf", "saveSelection: no captured selection (type=null)")
+            return
+        }
+        android.util.Log.i(
+            "NightstandPdf",
+            "saveSelection: type=${selection.javaClass.name} bounds=${selection.bounds.size}",
+        )
+        val byPage = selection.bounds.groupBy { it.pageNum }
+        for ((pageNum, rects) in byPage) {
+            val info = runCatching { doc.getPageInfo(pageNum) }.getOrNull() ?: continue
+            val w = info.width.toFloat().coerceAtLeast(1f)
+            val h = info.height.toFloat().coerceAtLeast(1f)
+            val rectsJson = JSONArray()
+            rects.forEach { r ->
+                rectsJson.put(
+                    JSONArray(
+                        listOf(
+                            (r.left / w).toDouble(),
+                            (r.top / h).toDouble(),
+                            ((r.right - r.left) / w).toDouble(),
+                            ((r.bottom - r.top) / h).toDouble(),
+                        ),
+                    ),
+                )
+            }
+            val anchor = JSONObject().put("page", pageNum + 1).put("rects", rectsJson)
+            runCatching {
+                Api.createHighlight(
+                    book.id,
+                    anchor,
+                    (selection as? TextSelection)?.text?.toString().orEmpty().take(2000),
+                    ServerConfig.highlightColorName,
+                )
+            }.onSuccess { created ->
+                    android.util.Log.i("NightstandPdf", "highlight saved id=${created.id} page=${created.page}")
+                    highlights = highlights + created
+                }
                 .onFailure { error ->
-                    Toast.makeText(context, error.message ?: "could not save the highlight", Toast.LENGTH_SHORT).show()
+                    android.util.Log.e("NightstandPdf", "highlight save failed", error)
+                    Toast.makeText(
+                        context,
+                        error.message ?: "could not save the highlight",
+                        Toast.LENGTH_SHORT,
+                    ).show()
                 }
         }
-    }
-
-    fun createWordsHighlight(pageIndex: Int, words: List<PdfWord>) {
-        if (words.isEmpty()) return
-        val merged = mutableListOf<List<Float>>()
-        var curL = words[0].left; var curT = words[0].top; var curR = words[0].right; var curB = words[0].bottom
-        for (w in words.drop(1)) {
-            if (kotlin.math.abs(w.top - curT) < 0.004f) {
-                curR = maxOf(curR, w.right); curB = maxOf(curB, w.bottom); curT = minOf(curT, w.top)
-            } else {
-                merged.add(listOf(curL, curT, curR - curL, curB - curT))
-                curL = w.left; curT = w.top; curR = w.right; curB = w.bottom
-            }
-        }
-        merged.add(listOf(curL, curT, curR - curL, curB - curT))
-        createPdfHighlight(pageIndex, merged, words.joinToString(" ") { it.text })
+        pdfViewRef?.clearCurrentSelection()
     }
 
     val initialPage = ((book.progress.page ?: 1) - 1).coerceIn(0, pdf.pageCount - 1)
-    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { pdf.pageCount })
+    LaunchedEffect(pdfDocument, pdfViewRef) {
+        if (pdfDocument != null && pdfViewRef != null) {
+            runCatching { pdfViewRef?.scrollToPage(initialPage) }
+        }
+    }
 
-    LaunchedEffect(pagerState.settledPage) {
-        zoomedPage = null
+    LaunchedEffect(currentPageState, pdfDocument) {
+        if (pdfDocument == null) return@LaunchedEffect
         delay(350)
-        val page = pagerState.settledPage + 1
+        val page = currentPageState + 1
         val location = JSONObject().put("page", page)
         runCatching { Api.saveBookProgress(book.id, location, page.toDouble() / pdf.pageCount) }
     }
 
-    val currentPage = dragPage?.roundToInt()?.coerceIn(0, pdf.pageCount - 1) ?: pagerState.currentPage
+    var overlayRects by remember(book.id) { mutableStateOf<List<OverlayHighlightRect>>(emptyList()) }
+    LaunchedEffect(pdfDocument, highlights) {
+        val doc = pdfDocument ?: return@LaunchedEffect
+        val sizes = mutableMapOf<Int, Pair<Float, Float>>()
+        val converted = mutableListOf<OverlayHighlightRect>()
+        for (highlight in highlights) {
+            val pageNum = (highlight.page ?: continue) - 1
+            if (pageNum !in 0 until pdf.pageCount) continue
+            val size = sizes.getOrPut(pageNum) {
+                val info = doc.getPageInfo(pageNum)
+                info.width.toFloat() to info.height.toFloat()
+            }
+            val colorArgb = highlightColor(highlight.color).copy(alpha = 0.45f).toArgb()
+            highlight.rects.forEach { rect ->
+                if (rect.size == 4) {
+                    converted.add(
+                        OverlayHighlightRect(
+                            pageNum = pageNum,
+                            left = rect[0] * size.first,
+                            top = rect[1] * size.second,
+                            right = (rect[0] + rect[2]) * size.first,
+                            bottom = (rect[1] + rect[3]) * size.second,
+                            colorArgb = colorArgb,
+                        ),
+                    )
+                }
+            }
+        }
+        overlayRects = converted
+    }
+
+    val currentPage = dragPage?.roundToInt()?.coerceIn(0, pdf.pageCount - 1)
+        ?: currentPageState.coerceIn(0, pdf.pageCount - 1)
     val overall = (currentPage + 1).toFloat() / pdf.pageCount
     val sliderPosition = if (pdf.pageCount > 1) currentPage.toFloat() / (pdf.pageCount - 1) else 0f
 
     fun jumpTo(page: Int) {
         val target = page.coerceIn(0, pdf.pageCount - 1)
-        zoomedPage = null
-        scope.launch { pagerState.scrollToPage(target) }
+        pdfViewRef?.scrollToPage(target)
     }
 
     Box(Modifier.fillMaxSize().background(theme.background)) {
         ToggleChromeOnTap({ showChrome = !showChrome }, Modifier.fillMaxSize()) {
-            if (direction == PdfDirection.Vertical) {
-                VerticalPager(
-                    state = pagerState,
-                    userScrollEnabled = zoomedPage == null,
-                    beyondViewportPageCount = 1,
-                    modifier = Modifier.fillMaxSize(),
-                ) { pageIndex ->
-                    PdfPageView(
-                        pdf = pdf,
-                        pageIndex = pageIndex,
-                        highlights = highlights.filter { it.page == pageIndex + 1 && it.rects.isNotEmpty() },
-                        onHighlightWords = { selected -> createWordsHighlight(pageIndex, selected) },
-                        onHighlightRect = { rect ->
-                            createPdfHighlight(
-                                pageIndex,
-                                listOf(listOf(rect.left, rect.top, rect.width, rect.height)),
-                                "",
-                            )
-                        },
-                        onTapHighlight = { editHighlight = it },
-                        onZoomed = { zoomed -> zoomedPage = if (zoomed) pageIndex else null },
-                    )
-                }
-            } else {
-                HorizontalPager(
-                    state = pagerState,
-                    userScrollEnabled = zoomedPage == null,
-                    beyondViewportPageCount = 1,
-                    modifier = Modifier.fillMaxSize(),
-                ) { pageIndex ->
-                    PdfPageView(
-                        pdf = pdf,
-                        pageIndex = pageIndex,
-                        highlights = highlights.filter { it.page == pageIndex + 1 && it.rects.isNotEmpty() },
-                        onHighlightWords = { selected -> createWordsHighlight(pageIndex, selected) },
-                        onHighlightRect = { rect ->
-                            createPdfHighlight(
-                                pageIndex,
-                                listOf(listOf(rect.left, rect.top, rect.width, rect.height)),
-                                "",
-                            )
-                        },
-                        onTapHighlight = { editHighlight = it },
-                        onZoomed = { zoomed -> zoomedPage = if (zoomed) pageIndex else null },
-                    )
-                }
-            }
+            AndroidView(
+                factory = { ctx ->
+                    PdfView(ctx).apply {
+                        pdfViewRef = this
+                        addOnViewportChangedListener(
+                            object : PdfView.OnViewportChangedListener {
+                                override fun onViewportChanged(
+                                    firstVisiblePage: Int,
+                                    visiblePagesCount: Int,
+                                    visiblePageRects: android.util.SparseArray<android.graphics.RectF>,
+                                    zoom: Float,
+                                ) {
+                                    currentPageState = firstVisiblePage
+                                }
+                            },
+                        )
+                        addOnSelectionChangedListener(
+                            object : PdfView.OnSelectionChangedListener {
+                                override fun onSelectionChanged(newSelection: androidx.pdf.selection.Selection?) {
+                                    val textSelection = newSelection as? TextSelection
+                                    selectionBounds = textSelection?.bounds?.map { rect ->
+                                        OverlayHighlightRect(
+                                            pageNum = rect.pageNum,
+                                            left = rect.left,
+                                            top = rect.top,
+                                            right = rect.right,
+                                            bottom = rect.bottom,
+                                            colorArgb = 0,
+                                        )
+                                    }.orEmpty()
+                                }
+                            },
+                        )
+                        addSelectionMenuItemPreparer(
+                            object : PdfView.SelectionMenuItemPreparer {
+                                override fun onPrepareSelectionMenuItems(
+                                    items: MutableList<androidx.pdf.selection.ContextMenuComponent>,
+                                ) {
+                                    items.add(
+                                        SelectionMenuComponent("highlight", "Highlight", null) {
+                                            val captured = pdfViewRef?.currentSelection
+                                            close()
+                                            scope.launch { saveSelection(captured) }
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                    }
+                },
+                update = { view ->
+                    if (view.pdfDocument !== pdfDocument) {
+                        view.pdfDocument = pdfDocument
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
+
+        AndroidView(
+            factory = { ctx ->
+                HighlightOverlayView(ctx).also { overlay ->
+                    pdfViewRef?.addOnViewportChangedListener(
+                            object : PdfView.OnViewportChangedListener {
+                                override fun onViewportChanged(
+                                    firstVisiblePage: Int,
+                                    visiblePagesCount: Int,
+                                    visiblePageRects: android.util.SparseArray<android.graphics.RectF>,
+                                    zoom: Float,
+                                ) {
+                                    overlay.invalidate()
+                                }
+                            },
+                        )
+                }
+            },
+            update = { view ->
+                view.pdfView = pdfViewRef
+                view.rects = overlayRects
+                view.selectionRects = selectionBounds
+                view.handleColorArgb = handleColor
+                view.invalidate()
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
 
         if (showChrome) {
             Box(Modifier.align(Alignment.TopCenter)) {
@@ -318,7 +459,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
                     theme = theme,
                     onPositionChange = { dragPage = it * (pdf.pageCount - 1) },
                     onPositionChangeFinished = {
-                        val target = dragPage?.roundToInt() ?: pagerState.currentPage
+                        val target = dragPage?.roundToInt() ?: currentPageState
                         dragPage = null
                         jumpTo(target)
                     },
@@ -448,340 +589,6 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
 }
 
 @Composable
-private fun PdfPageView(
-    pdf: NativePdf,
-    pageIndex: Int,
-    highlights: List<Highlight>,
-    onHighlightWords: (List<PdfWord>) -> Unit,
-    onHighlightRect: (Rect) -> Unit,
-    onTapHighlight: (Highlight) -> Unit,
-    onZoomed: (Boolean) -> Unit,
-) {
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val density = LocalDensity.current
-        val widthPx = with(density) { maxWidth.roundToPx() }.coerceAtLeast(64)
-        val bitmap by produceState<Bitmap?>(null, pageIndex, widthPx, pdf) {
-            value = runCatching { pdf.render(pageIndex, widthPx) }.getOrNull()
-        }
-        val words by produceState<List<PdfWord>>(emptyList(), pageIndex, pdf) {
-            value = withContext(Dispatchers.IO) {
-                runCatching { pdf.documentData?.wordsForPage(pageIndex) }.getOrNull().orEmpty()
-            }
-        }
-        val page = bitmap
-        var scale by remember(pageIndex) { mutableFloatStateOf(1f) }
-        var offset by remember(pageIndex) { mutableStateOf(Offset.Zero) }
-        var selection by remember(pageIndex) { mutableStateOf<Rect?>(null) }
-        var wordAnchor by remember(pageIndex) { mutableStateOf<Int?>(null) }
-        var wordHead by remember(pageIndex) { mutableStateOf<Int?>(null) }
-        var pendingRect by remember(pageIndex) { mutableStateOf<Rect?>(null) }
-        var showToolbar by remember(pageIndex) { mutableStateOf(false) }
-        val accent = MaterialTheme.colorScheme.primary
-        val defaultFill = highlightColor(ServerConfig.highlightColorName).copy(alpha = 0.45f)
-
-        if (page == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            return@BoxWithConstraints
-        }
-
-        val ratio = page.width.toFloat() / page.height
-        val containerW = maxWidth.value
-        val containerH = maxHeight.value
-        val fitsByHeight = containerW / containerH > ratio
-        val pageW = (if (fitsByHeight) containerH * ratio else containerW).dp
-        val pageH = (if (fitsByHeight) containerH else containerW / ratio).dp
-
-        fun wordAt(pos: Offset, nodeW: Float, nodeH: Float): Int? {
-            if (words.isEmpty() || nodeW <= 0f || nodeH <= 0f) return null
-            val fx = pos.x / nodeW
-            val fy = pos.y / nodeH
-            val direct = words.indexOfFirst { w ->
-                fx >= w.left - 0.004f && fx <= w.right + 0.004f &&
-                    fy >= w.top - 0.006f && fy <= w.bottom + 0.006f
-            }
-            if (direct >= 0) return direct
-            var best = -1
-            var bestDist = Float.MAX_VALUE
-            words.forEachIndexed { index, w ->
-                val dx = fx - (w.left + w.right) / 2f
-                val dy = fy - (w.top + w.bottom) / 2f
-                val dist = dx * dx + dy * dy * 4f
-                if (dist < bestDist) {
-                    bestDist = dist
-                    best = index
-                }
-            }
-            return best.takeIf { it >= 0 }
-        }
-
-        val selectedWords: List<PdfWord> = if (wordAnchor != null && wordHead != null && words.isNotEmpty()) {
-            val lo = minOf(wordAnchor!!, wordHead!!).coerceIn(0, words.lastIndex)
-            val hi = maxOf(wordAnchor!!, wordHead!!).coerceIn(0, words.lastIndex)
-            words.subList(lo, hi + 1)
-        } else {
-            emptyList()
-        }
-
-        Box(
-            modifier = Modifier
-                .size(pageW, pageH)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = offset.x
-                    translationY = offset.y
-                }
-                .pointerInput(pageIndex, pageW, pageH) {
-                    val nodeSize = size
-                    awaitEachGesture {
-                        do {
-                            val event = awaitPointerEvent()
-                            val pressed = event.changes.count { it.pressed }
-                            if (pressed >= 2 || scale > 1.01f) {
-                                val zoom = event.calculateZoom()
-                                val pan = event.calculatePan()
-                                val nextScale = (scale * zoom).coerceIn(1f, 5f)
-                                scale = nextScale
-                                val candidate = if (nextScale <= 1.01f) Offset.Zero else offset + pan
-                                val maxX = (nodeSize.width * (nextScale - 1f) / 2f).coerceAtLeast(0f)
-                                val maxY = (nodeSize.height * (nextScale - 1f) / 2f).coerceAtLeast(0f)
-                                offset = Offset(
-                                    candidate.x.coerceIn(-maxX, maxX),
-                                    candidate.y.coerceIn(-maxY, maxY),
-                                )
-                                onZoomed(nextScale > 1.01f)
-                                event.changes.forEach { change ->
-                                    if (change.pressed) change.consume()
-                                }
-                            }
-                        } while (event.changes.any { it.pressed })
-                    }
-                }
-                .pointerInput(pageIndex, pageW, pageH, words) {
-                    val nodeSize = size
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { start ->
-                            showToolbar = false
-                            pendingRect = null
-                            if (words.isNotEmpty()) {
-                                val idx = wordAt(start, nodeSize.width.toFloat(), nodeSize.height.toFloat())
-                                wordAnchor = idx
-                                wordHead = idx
-                                selection = null
-                            } else {
-                                wordAnchor = null
-                                wordHead = null
-                                selection = Rect(start.x, start.y, start.x, start.y)
-                            }
-                        },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            if (words.isNotEmpty()) {
-                                wordHead = wordAt(change.position, nodeSize.width.toFloat(), nodeSize.height.toFloat())
-                                    ?: wordHead
-                            } else {
-                                selection?.let { current ->
-                                    val point = change.position
-                                    selection = Rect(
-                                        minOf(current.left, point.x),
-                                        minOf(current.top, point.y),
-                                        maxOf(current.right, point.x),
-                                        maxOf(current.bottom, point.y),
-                                    )
-                                }
-                            }
-                        },
-                        onDragEnd = {
-                            if (words.isNotEmpty()) {
-                                if (wordAnchor != null && wordHead != null) {
-                                    showToolbar = true
-                                } else {
-                                    wordAnchor = null
-                                    wordHead = null
-                                }
-                            } else {
-                                val current = selection
-                                selection = null
-                                if (current != null && nodeSize.width > 0 && nodeSize.height > 0 &&
-                                    current.width > 8f && current.height > 8f
-                                ) {
-                                    val x = (current.left / nodeSize.width).coerceIn(0f, 1f)
-                                    val y = (current.top / nodeSize.height).coerceIn(0f, 1f)
-                                    val width = (current.width / nodeSize.width).coerceIn(0f, 1f - x)
-                                    val height = (current.height / nodeSize.height).coerceIn(0f, 1f - y)
-                                    if (width > 0.005f && height > 0.005f) {
-                                        pendingRect = Rect(x, y, x + width, y + height)
-                                        showToolbar = true
-                                    }
-                                }
-                            }
-                        },
-                        onDragCancel = {
-                            selection = null
-                            wordAnchor = null
-                            wordHead = null
-                            pendingRect = null
-                            showToolbar = false
-                        },
-                    )
-                }
-                .pointerInput(pageIndex, pageW, pageH, highlights) {
-                    val nodeSize = size
-                    detectTapGestures(onTap = { pos ->
-                        if (nodeSize.width > 0 && nodeSize.height > 0) {
-                            val fx = pos.x / nodeSize.width
-                            val fy = pos.y / nodeSize.height
-                            val hit = highlights.firstOrNull { h ->
-                                h.rects.any { r ->
-                                    r.size == 4 &&
-                                        fx >= r[0] - 0.004f && fx <= r[0] + r[2] + 0.004f &&
-                                        fy >= r[1] - 0.006f && fy <= r[1] + r[3] + 0.006f
-                                }
-                            }
-                            if (hit != null) {
-                                onTapHighlight(hit)
-                            } else if (showToolbar) {
-                                showToolbar = false
-                                wordAnchor = null
-                                wordHead = null
-                                pendingRect = null
-                            }
-                        }
-                    })
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                bitmap = page.asImageBitmap(),
-                contentDescription = "Page ${pageIndex + 1}",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Canvas(Modifier.fillMaxSize()) {
-                highlights.forEach { highlight ->
-                    val fill = highlightColor(highlight.color).copy(alpha = 0.42f)
-                    highlight.rects.forEach { rect ->
-                        if (rect.size == 4) {
-                            drawRect(
-                                color = fill,
-                                topLeft = Offset(rect[0] * size.width, rect[1] * size.height),
-                                size = Size(rect[2] * size.width, rect[3] * size.height),
-                            )
-                        }
-                    }
-                }
-                selectedWords.forEach { word ->
-                    drawRect(
-                        color = defaultFill,
-                        topLeft = Offset(word.left * size.width, word.top * size.height),
-                        size = Size(
-                            (word.right - word.left) * size.width,
-                            (word.bottom - word.top) * size.height,
-                        ),
-                    )
-                }
-                selection?.let { rect ->
-                    drawRect(
-                        color = accent.copy(alpha = 0.25f),
-                        topLeft = rect.topLeft,
-                        size = rect.size,
-                    )
-                    drawRect(
-                        color = accent,
-                        topLeft = rect.topLeft,
-                        size = rect.size,
-                        style = Stroke(width = 2f),
-                    )
-                }
-            }
-        }
-
-        if (showToolbar && (selectedWords.isNotEmpty() || pendingRect != null)) {
-            val boundsLeft = if (selectedWords.isNotEmpty()) selectedWords.minOf { it.left } else pendingRect!!.left
-            val boundsTop = if (selectedWords.isNotEmpty()) selectedWords.minOf { it.top } else pendingRect!!.top
-            val boundsRight = if (selectedWords.isNotEmpty()) selectedWords.maxOf { it.right } else pendingRect!!.right
-            val boundsBottom = if (selectedWords.isNotEmpty()) selectedWords.maxOf { it.bottom } else pendingRect!!.bottom
-            val pageWPx = with(density) { pageW.roundToPx() }.toFloat()
-            val pageHPx = with(density) { pageH.roundToPx() }.toFloat()
-            val originX = (with(density) { maxWidth.roundToPx() } - pageWPx) / 2f
-            val originY = (with(density) { maxHeight.roundToPx() } - pageHPx) / 2f
-            fun screenX(fraction: Float): Float =
-                originX + pageWPx / 2f + (fraction * pageWPx - pageWPx / 2f) * scale + offset.x
-            fun screenY(fraction: Float): Float =
-                originY + pageHPx / 2f + (fraction * pageHPx - pageHPx / 2f) * scale + offset.y
-            val selCenterX = (screenX(boundsLeft) + screenX(boundsRight)) / 2f
-            val selTop = screenY(boundsTop)
-            val selBottom = screenY(boundsBottom)
-            val toolbarWPx = with(density) { 170.dp.roundToPx() }
-            val abovePx = with(density) { 56.dp.roundToPx() }
-            val gapPx = with(density) { 8.dp.roundToPx() }
-            val desiredX = (selCenterX - toolbarWPx / 2f).roundToInt()
-            val desiredY = if (selTop > abovePx) (selTop - abovePx).roundToInt() else (selBottom + gapPx).roundToInt()
-            val provider = object : PopupPositionProvider {
-                override fun calculatePosition(
-                    anchorBounds: IntRect,
-                    windowSize: IntSize,
-                    layoutDirection: LayoutDirection,
-                    popupContentSize: IntSize,
-                ): IntOffset {
-                    val maxX = (anchorBounds.width - popupContentSize.width).coerceAtLeast(0)
-                    val maxY = (anchorBounds.height - popupContentSize.height).coerceAtLeast(0)
-                    return IntOffset(
-                        (anchorBounds.left + desiredX).coerceIn(anchorBounds.left, anchorBounds.left + maxX),
-                        (anchorBounds.top + desiredY).coerceIn(anchorBounds.top, anchorBounds.top + maxY),
-                    )
-                }
-            }
-            Popup(
-                popupPositionProvider = provider,
-                properties = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.width(170.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(
-                            onClick = {
-                                if (selectedWords.isNotEmpty()) {
-                                    onHighlightWords(selectedWords)
-                                } else {
-                                    pendingRect?.let { onHighlightRect(it) }
-                                }
-                                wordAnchor = null
-                                wordHead = null
-                                pendingRect = null
-                                showToolbar = false
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Filled.FormatColorFill, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Highlight")
-                        }
-                        IconButton(
-                            onClick = {
-                                wordAnchor = null
-                                wordHead = null
-                                pendingRect = null
-                                showToolbar = false
-                            },
-                            modifier = Modifier.size(40.dp),
-                        ) {
-                            Icon(Icons.Filled.Close, contentDescription = "Dismiss")
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun PdfThumbnail(
     pdf: NativePdf,
     index: Int,
@@ -829,5 +636,67 @@ private fun PdfThumbnail(
             color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+
+private data class OverlayHighlightRect(
+    val pageNum: Int,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val colorArgb: Int,
+)
+
+// Draws saved highlights through PdfView's own pdf->view transform, so
+// position/zoom stay correct without duplicating its layout math.
+private class HighlightOverlayView(context: android.content.Context) : View(context) {
+    var pdfView: androidx.pdf.view.PdfView? = null
+    var rects: List<OverlayHighlightRect> = emptyList()
+    var selectionRects: List<OverlayHighlightRect> = emptyList()
+    var handleColorArgb: Int = 0xFF6750A4.toInt()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val view = pdfView ?: return
+        val tmpRect = RectF()
+        for (rect in rects) {
+            val topLeft = view.pdfToViewPoint(PdfPoint(rect.pageNum, rect.left, rect.top)) ?: continue
+            val bottomRight = view.pdfToViewPoint(PdfPoint(rect.pageNum, rect.right, rect.bottom)) ?: continue
+            tmpRect.set(
+                minOf(topLeft.x, bottomRight.x),
+                minOf(topLeft.y, bottomRight.y),
+                maxOf(topLeft.x, bottomRight.x),
+                maxOf(topLeft.y, bottomRight.y),
+            )
+            val visible = RectF(tmpRect)
+            if (!visible.intersect(0f, 0f, width.toFloat(), height.toFloat())) continue
+            paint.color = rect.colorArgb
+            canvas.drawRect(tmpRect, paint)
+        }
+    }
+
+    // PdfView alpha18 selection handles render invisibly; draw our own at
+    // the same boundary points using PdfView's transform.
+    private fun drawHandles(canvas: Canvas, pdfView: androidx.pdf.view.PdfView) {
+        if (selectionRects.isEmpty()) return
+        val density = resources.displayMetrics.density
+        val radius = 11f * density
+        handlePaint.color = handleColorArgb
+        val first = selectionRects.first()
+        val last = selectionRects.last()
+        val start = pdfView.pdfToViewPoint(PdfPoint(first.pageNum, first.left, first.top)) ?: return
+        val end = pdfView.pdfToViewPoint(PdfPoint(last.pageNum, last.right, last.bottom)) ?: return
+        canvas.drawCircle(start.x, start.y - radius * 0.55f, radius, handlePaint)
+        canvas.drawCircle(end.x, end.y - radius * 0.55f, radius, handlePaint)
+        handlePaint.color = android.graphics.Color.WHITE
+        handlePaint.style = Paint.Style.STROKE
+        handlePaint.strokeWidth = 2f * density
+        canvas.drawCircle(start.x, start.y - radius * 0.55f, radius, handlePaint)
+        canvas.drawCircle(end.x, end.y - radius * 0.55f, radius, handlePaint)
+        handlePaint.style = Paint.Style.FILL
     }
 }
