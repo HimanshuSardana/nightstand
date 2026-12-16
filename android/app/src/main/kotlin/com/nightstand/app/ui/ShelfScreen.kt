@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
+import com.nightstand.app.data.LibraryLayout
 import com.nightstand.app.data.ServerConfig
 import kotlinx.coroutines.launch
 import java.io.File
@@ -111,7 +114,39 @@ fun ShelfScreen(
             action = "Add a book",
             onAction = onAddBook,
         )
-        else -> LazyVerticalGrid(
+        else -> if (ServerConfig.booksLayout == LibraryLayout.List) {
+            LazyColumn(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (failure != null) {
+                    item {
+                        Text(
+                            failure ?: "",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                if (visible.isEmpty()) {
+                    item {
+                        Text(
+                            "No books match that.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 24.dp),
+                        )
+                    }
+                }
+                items(visible, key = { it.id }) { book ->
+                    BookRow(
+                        book = book,
+                        onClick = { onOpenBook(book) },
+                        onLongClick = { selectedBook = book },
+                    )
+                }
+            }
+        } else LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -396,6 +431,61 @@ private fun BookActionsSheet(
                 )
             }
             Spacer(Modifier.height(12.dp))
+        }
+    }
+}
+
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BookRow(book: Book, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val percent = book.progress.displayPercent
+    val haptics = LocalHapticFeedback.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            )
+            .padding(vertical = 8.dp),
+    ) {
+        Cover(book, Modifier.width(52.dp).aspectRatio(2f / 3f))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                book.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                book.author.ifBlank { "Unknown author" },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LinearProgressIndicator(
+                    progress = { (book.progress.percent).toFloat().coerceIn(0f, 1f) },
+                    modifier = Modifier.weight(1f).height(3.dp),
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (percent > 0) "$percent%" else "—",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

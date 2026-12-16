@@ -370,6 +370,11 @@ object Api {
     }
 }
 
+enum class LibraryLayout(val label: String, val key: String) {
+    Grid("Grid", "grid"),
+    List("List", "list"),
+}
+
 enum class PdfDirection(val label: String, val description: String, val key: String) {
     Horizontal("Left to right", "Swipe between PDF pages horizontally", "horizontal"),
     Vertical("Top to bottom", "Scroll PDF pages vertically", "vertical"),
@@ -390,6 +395,10 @@ object ServerConfig {
         private set
     var highlightColorName by mutableStateOf("yellow")
         private set
+    var booksLayout by mutableStateOf(LibraryLayout.Grid)
+        private set
+    var mangaLayout by mutableStateOf(LibraryLayout.Grid)
+        private set
 
     fun init(context: android.content.Context) {
         prefs = context.getSharedPreferences("nightstand", android.content.Context.MODE_PRIVATE)
@@ -400,6 +409,10 @@ object ServerConfig {
         readerThemeKey = prefs.getString("reader_theme", "night") ?: "night"
         readerFontScale = prefs.getFloat("reader_font_scale", 1f)
         highlightColorName = prefs.getString("highlight_color", "yellow") ?: "yellow"
+        val booksKey = prefs.getString("books_layout", LibraryLayout.Grid.key)
+        booksLayout = LibraryLayout.entries.firstOrNull { it.key == booksKey } ?: LibraryLayout.Grid
+        val mangaKey = prefs.getString("manga_layout", LibraryLayout.Grid.key)
+        mangaLayout = LibraryLayout.entries.firstOrNull { it.key == mangaKey } ?: LibraryLayout.Grid
         Api.updateBaseUrl(baseUrl)
     }
 
@@ -428,6 +441,16 @@ object ServerConfig {
     fun updateReaderFontScale(scale: Float) {
         prefs.edit().putFloat("reader_font_scale", scale).apply()
         readerFontScale = scale
+    }
+
+    fun updateBooksLayout(layout: LibraryLayout) {
+        prefs.edit().putString("books_layout", layout.key).apply()
+        booksLayout = layout
+    }
+
+    fun updateMangaLayout(layout: LibraryLayout) {
+        prefs.edit().putString("manga_layout", layout.key).apply()
+        mangaLayout = layout
     }
 
     fun updateDefaultHighlightColor(color: String) {
