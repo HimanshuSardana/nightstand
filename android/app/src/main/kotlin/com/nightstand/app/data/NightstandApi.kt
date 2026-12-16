@@ -385,6 +385,8 @@ object ServerConfig {
         private set
     var readerFontScale by mutableFloatStateOf(1f)
         private set
+    var highlightColorName by mutableStateOf("yellow")
+        private set
 
     fun init(context: android.content.Context) {
         prefs = context.getSharedPreferences("nightstand", android.content.Context.MODE_PRIVATE)
@@ -394,6 +396,7 @@ object ServerConfig {
         pdfDirection = PdfDirection.entries.firstOrNull { it.key == directionKey } ?: PdfDirection.Horizontal
         readerThemeKey = prefs.getString("reader_theme", "night") ?: "night"
         readerFontScale = prefs.getFloat("reader_font_scale", 1f)
+        highlightColorName = prefs.getString("highlight_color", "yellow") ?: "yellow"
         Api.updateBaseUrl(baseUrl)
     }
 
@@ -422,5 +425,10 @@ object ServerConfig {
     fun updateReaderFontScale(scale: Float) {
         prefs.edit().putFloat("reader_font_scale", scale).apply()
         readerFontScale = scale
+    }
+
+    fun updateDefaultHighlightColor(color: String) {
+        prefs.edit().putString("highlight_color", color).apply()
+        highlightColorName = color
     }
 }
