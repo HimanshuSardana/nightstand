@@ -78,7 +78,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
 import com.nightstand.app.data.Highlight
@@ -690,29 +696,53 @@ private fun PdfPageView(
                     )
                 }
             }
-            if (showToolbar && (selectedWords.isNotEmpty() || pendingRect != null)) {
-                val boundsLeft = if (selectedWords.isNotEmpty()) selectedWords.minOf { it.left } else pendingRect!!.left
-                val boundsTop = if (selectedWords.isNotEmpty()) selectedWords.minOf { it.top } else pendingRect!!.top
-                val boundsRight = if (selectedWords.isNotEmpty()) selectedWords.maxOf { it.right } else pendingRect!!.right
-                val boundsBottom = if (selectedWords.isNotEmpty()) selectedWords.maxOf { it.bottom } else pendingRect!!.bottom
-                val density = LocalDensity.current
-                val toolbarW = 170.dp
-                val centerX = ((boundsLeft + boundsRight) / 2f * pageW.value).coerceIn(
-                    toolbarW.value / 2f + 4f,
-                    (pageW.value - toolbarW.value / 2f - 4f).coerceAtLeast(toolbarW.value / 2f + 4f),
-                )
-                val desiredY = boundsTop * pageH.value
-                val y = if (desiredY > 56f) desiredY - 52f else boundsBottom * pageH.value + 8f
-                val xPx = with(density) { (centerX - toolbarW.value / 2f).dp.roundToPx() }
-                val yPx = with(density) { y.dp.roundToPx() }
+        }
+
+        if (showToolbar && (selectedWords.isNotEmpty() || pendingRect != null)) {
+            val boundsLeft = if (selectedWords.isNotEmpty()) selectedWords.minOf { it.left } else pendingRect!!.left
+            val boundsTop = if (selectedWords.isNotEmpty()) selectedWords.minOf { it.top } else pendingRect!!.top
+            val boundsRight = if (selectedWords.isNotEmpty()) selectedWords.maxOf { it.right } else pendingRect!!.right
+            val boundsBottom = if (selectedWords.isNotEmpty()) selectedWords.maxOf { it.bottom } else pendingRect!!.bottom
+            val pageWPx = with(density) { pageW.roundToPx() }.toFloat()
+            val pageHPx = with(density) { pageH.roundToPx() }.toFloat()
+            val originX = (with(density) { maxWidth.roundToPx() } - pageWPx) / 2f
+            val originY = (with(density) { maxHeight.roundToPx() } - pageHPx) / 2f
+            fun screenX(fraction: Float): Float =
+                originX + pageWPx / 2f + (fraction * pageWPx - pageWPx / 2f) * scale + offset.x
+            fun screenY(fraction: Float): Float =
+                originY + pageHPx / 2f + (fraction * pageHPx - pageHPx / 2f) * scale + offset.y
+            val selCenterX = (screenX(boundsLeft) + screenX(boundsRight)) / 2f
+            val selTop = screenY(boundsTop)
+            val selBottom = screenY(boundsBottom)
+            val toolbarWPx = with(density) { 170.dp.roundToPx() }
+            val abovePx = with(density) { 56.dp.roundToPx() }
+            val gapPx = with(density) { 8.dp.roundToPx() }
+            val desiredX = (selCenterX - toolbarWPx / 2f).roundToInt()
+            val desiredY = if (selTop > abovePx) (selTop - abovePx).roundToInt() else (selBottom + gapPx).roundToInt()
+            val provider = object : PopupPositionProvider {
+                override fun calculatePosition(
+                    anchorBounds: IntRect,
+                    windowSize: IntSize,
+                    layoutDirection: LayoutDirection,
+                    popupContentSize: IntSize,
+                ): IntOffset {
+                    val maxX = (anchorBounds.width - popupContentSize.width).coerceAtLeast(0)
+                    val maxY = (anchorBounds.height - popupContentSize.height).coerceAtLeast(0)
+                    return IntOffset(
+                        (anchorBounds.left + desiredX).coerceIn(anchorBounds.left, anchorBounds.left + maxX),
+                        (anchorBounds.top + desiredY).coerceIn(anchorBounds.top, anchorBounds.top + maxY),
+                    )
+                }
+            }
+            Popup(
+                popupPositionProvider = provider,
+                properties = PopupProperties(focusable = false, dismissOnBackPress = false, dismissOnClickOutside = false),
+            ) {
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     shadowElevation = 6.dp,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .offset { IntOffset(xPx, yPx) }
-                        .width(toolbarW),
+                    modifier = Modifier.width(170.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TextButton(
