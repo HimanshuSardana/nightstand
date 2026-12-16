@@ -1,6 +1,14 @@
 package com.nightstand.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -139,27 +147,68 @@ fun NightstandApp() {
                 TopAppBar(
                     title = {
                         when (tab) {
-                            0 -> if (shelfSearchOpen) {
-                                ShelfSearchField(
-                                    value = shelfQuery,
-                                    onValueChange = { shelfQuery = it },
-                                    onClose = {
-                                        shelfQuery = ""
-                                        shelfSearchOpen = false
-                                    },
-                                    modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
+                            0 -> {
+                                val easeOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+                                val titleAlpha by animateFloatAsState(
+                                    targetValue = if (shelfSearchOpen) 0f else 1f,
+                                    animationSpec = tween(160, easing = easeOut),
+                                    label = "booksTitleAlpha",
                                 )
-                            } else {
-                                Text("Books")
+                                Box(Modifier.fillMaxWidth()) {
+                                    Text(
+                                        "Books",
+                                        modifier = Modifier.alpha(titleAlpha),
+                                    )
+                                    AnimatedVisibility(
+                                        visible = shelfSearchOpen,
+                                        enter = fadeIn(tween(240, easing = easeOut)) +
+                                            expandHorizontally(
+                                                expandFrom = Alignment.End,
+                                                animationSpec = tween(240, easing = easeOut),
+                                            ),
+                                        exit = fadeOut(tween(140)) +
+                                            shrinkHorizontally(
+                                                shrinkTowards = Alignment.End,
+                                                animationSpec = tween(140),
+                                            ),
+                                    ) {
+                                        ShelfSearchField(
+                                            value = shelfQuery,
+                                            onValueChange = { shelfQuery = it },
+                                            onClose = {
+                                                shelfQuery = ""
+                                                shelfSearchOpen = false
+                                            },
+                                            modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
+                                        )
+                                    }
+                                }
                             }
                             1 -> Text("Manga")
                             else -> Text("Settings")
                         }
                     },
                     actions = {
-                        if (tab == 0 && !shelfSearchOpen) {
-                            IconButton(onClick = { shelfSearchOpen = true }) {
-                                Icon(Icons.Filled.Search, contentDescription = "Search books")
+                        if (tab == 0) {
+                            val openProgress by animateFloatAsState(
+                                targetValue = if (shelfSearchOpen) 1f else 0f,
+                                animationSpec = tween(
+                                    durationMillis = if (shelfSearchOpen) 240 else 140,
+                                    easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f),
+                                ),
+                                label = "searchOpenProgress",
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width((48f * (1f - openProgress)).dp)
+                                    .alpha(1f - openProgress),
+                            ) {
+                                IconButton(
+                                    onClick = { shelfSearchOpen = true },
+                                    enabled = !shelfSearchOpen,
+                                ) {
+                                    Icon(Icons.Filled.Search, contentDescription = "Search books")
+                                }
                             }
                         }
                     },
@@ -293,7 +342,10 @@ private fun ShelfSearchField(
     val shape = RoundedCornerShape(50)
     val focusRequester = remember { FocusRequester() }
     if (onClose != null) {
-        LaunchedEffect(Unit) { focusRequester.requestFocus() }
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(160)
+            focusRequester.requestFocus()
+        }
     }
     BasicTextField(
         value = value,
