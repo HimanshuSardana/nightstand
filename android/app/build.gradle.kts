@@ -9,10 +9,11 @@ plugins {
 android {
     namespace = "com.nightstand.app"
     compileSdk = 36
+    compileSdkExtension = 19
 
     defaultConfig {
         applicationId = "com.nightstand.app"
-        minSdk = 26
+        minSdk = 31
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
@@ -41,4 +42,7 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    implementation("androidx.pdf:pdf-viewer:1.0.0-alpha18")
+    implementation("androidx.pdf:pdf-compose:1.0.0-alpha18")
+    implementation("androidx.pdf:pdf-document-service:1.0.0-alpha18")
 }
