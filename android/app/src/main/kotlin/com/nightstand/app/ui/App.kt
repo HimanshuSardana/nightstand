@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -38,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +48,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -70,6 +74,12 @@ fun NightstandApp() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var shelfReload by remember { mutableIntStateOf(0) }
     var shelfQuery by rememberSaveable { mutableStateOf("") }
+    var shelfSearchOpen by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler(enabled = route == Route.Home && tab == 0 && shelfSearchOpen) {
+        shelfQuery = ""
+        shelfSearchOpen = false
+    }
 
     BackHandler(enabled = route != Route.Home) {
         route = when (val current = route) {
@@ -129,13 +139,28 @@ fun NightstandApp() {
                 TopAppBar(
                     title = {
                         when (tab) {
-                            0 -> ShelfSearchField(
-                                value = shelfQuery,
-                                onValueChange = { shelfQuery = it },
-                                modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
-                            )
+                            0 -> if (shelfSearchOpen) {
+                                ShelfSearchField(
+                                    value = shelfQuery,
+                                    onValueChange = { shelfQuery = it },
+                                    onClose = {
+                                        shelfQuery = ""
+                                        shelfSearchOpen = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
+                                )
+                            } else {
+                                Text("Books")
+                            }
                             1 -> Text("Manga")
                             else -> Text("Settings")
+                        }
+                    },
+                    actions = {
+                        if (tab == 0 && !shelfSearchOpen) {
+                            IconButton(onClick = { shelfSearchOpen = true }) {
+                                Icon(Icons.Filled.Search, contentDescription = "Search books")
+                            }
                         }
                     },
                 )
@@ -260,18 +285,23 @@ private fun ShelfSearchField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onClose: (() -> Unit)? = null,
 ) {
     val container = MaterialTheme.colorScheme.surfaceContainerHighest
     val ink = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val shape = RoundedCornerShape(50)
+    val focusRequester = remember { FocusRequester() }
+    if (onClose != null) {
+        LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    }
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = ink),
         cursorBrush = SolidColor(ink),
-        modifier = modifier.height(46.dp),
+        modifier = modifier.height(46.dp).then(if (onClose != null) Modifier.focusRequester(focusRequester) else Modifier),
         decorationBox = { inner ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -299,6 +329,22 @@ private fun ShelfSearchField(
                         )
                     }
                     inner()
+                }
+                if (onClose != null) {
+                    IconButton(
+                        onClick = {
+                            onValueChange("")
+                            onClose()
+                        },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "Close search",
+                            tint = muted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         },
