@@ -74,6 +74,7 @@ data class MangaChapter(
     val scanlator: String? = null,
     val lastPageRead: Int = -1,
     val read: Boolean = false,
+    val dateUpload: Long = 0,
 )
 
 data class BrowseItem(
