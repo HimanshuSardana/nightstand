@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -62,12 +64,14 @@ import java.io.File
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddScreen(onBookAdded: () -> Unit) {
-    var tab by remember { mutableIntStateOf(0) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val tab = pagerState.currentPage
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxSize()) {
         TabRow(
             selectedTabIndex = tab,
             indicator = { tabPositions ->
-                val current = tabPositions[tab]
+                val current = tabPositions[pagerState.currentPage]
                 Box(
                     Modifier
                         .tabIndicatorOffset(current)
@@ -78,12 +82,30 @@ fun AddScreen(onBookAdded: () -> Unit) {
             },
             divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
         ) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Upload") })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Search Library") })
+            Tab(
+                selected = tab == 0,
+                onClick = { scope.launch { pagerState.animateScrollToPage(0) } },
+                text = { Text("Upload") },
+                selectedContentColor = MaterialTheme.colorScheme.primary,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Tab(
+                selected = tab == 1,
+                onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
+                text = { Text("Search Library") },
+                selectedContentColor = MaterialTheme.colorScheme.primary,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        when (tab) {
-            0 -> UploadTab(onBookAdded)
-            else -> SearchTab(onBookAdded)
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            if (page == 0) {
+                UploadTab(onBookAdded)
+            } else {
+                SearchTab(onBookAdded)
+            }
         }
     }
 }
