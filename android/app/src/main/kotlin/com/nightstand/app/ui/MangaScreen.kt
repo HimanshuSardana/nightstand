@@ -12,8 +12,13 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.lazy.grid.GridCells
+import com.nightstand.app.data.LibraryLayout
+import com.nightstand.app.data.ServerConfig
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -259,6 +264,24 @@ fun MangaScreen(onOpenSeries: (String) -> Unit) {
                             Spacer(Modifier.height(16.dp))
                             OutlinedButton(onClick = { scope.launch { pagerState.animateScrollToPage(MangaTab.Popular.ordinal) } }) { Text("Browse popular") }
                         }
+                    } else if (ServerConfig.mangaLayout == LibraryLayout.List) {
+                        LazyColumn(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            lazyItems(list, key = { it.id }) { series ->
+                                MangaRow(
+                                    title = series.title,
+                                    imageUrl = series.coverUrl,
+                                    subtitle = listOfNotNull(
+                                        if (series.chapterCount > 0) "${series.chapterCount} chapters" else null,
+                                        series.author,
+                                    ).joinToString(" · ").ifBlank { null },
+                                    onClick = { onOpenSeries(series.id) },
+                                )
+                            }
+                        }
                     } else {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(3),
@@ -289,7 +312,43 @@ fun MangaScreen(onOpenSeries: (String) -> Unit) {
                     )
                 }
 
-                else -> LazyVerticalGrid(
+                else -> if (ServerConfig.mangaLayout == LibraryLayout.List) {
+                    LazyColumn(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        lazyItems(browse, key = { it.id }) { item ->
+                            MangaRow(
+                                title = item.title,
+                                imageUrl = item.thumbnailUrl,
+                                busy = busyId == item.id,
+                                onClick = { follow(item) },
+                            )
+                        }
+                        if (hasNext) {
+                            item {
+                                Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (!loadingMore) {
+                                                loadingMore = true
+                                                scope.launch {
+                                                    runCatching { loadBrowse(false) }
+                                                        .onFailure { failure = it.message ?: "could not load more" }
+                                                    loadingMore = false
+                                                }
+                                            }
+                                        },
+                                        enabled = !loadingMore,
+                                    ) {
+                                        Text(if (loadingMore) "Loading…" else "Load more")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
                     contentPadding = PaddingValues(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -407,6 +466,59 @@ private fun MangaCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+
+@Composable
+private fun MangaRow(
+    title: String,
+    imageUrl: String?,
+    onClick: () -> Unit,
+    subtitle: String? = null,
+    busy: Boolean = false,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+    ) {
+        Box {
+            MangaCover(imageUrl, title, Modifier.width(52.dp).aspectRatio(2f / 3f))
+            if (busy) {
+                Box(
+                    Modifier
+                        .width(52.dp)
+                        .aspectRatio(2f / 3f)
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(Modifier.height(24.dp).aspectRatio(1f))
+                }
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
