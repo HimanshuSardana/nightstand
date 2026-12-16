@@ -1,17 +1,22 @@
 package com.nightstand.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -26,9 +31,8 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -41,6 +45,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nightstand.app.data.Book
@@ -131,26 +139,7 @@ fun NightstandApp() {
                 )
             },
             bottomBar = {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = tab == 0,
-                        onClick = { tab = 0 },
-                        icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                        label = { Text("Books") },
-                    )
-                    NavigationBarItem(
-                        selected = tab == 1,
-                        onClick = { tab = 1 },
-                        icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
-                        label = { Text("Manga") },
-                    )
-                    NavigationBarItem(
-                        selected = tab == 2,
-                        onClick = { tab = 2 },
-                        icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
-                        label = { Text("Settings") },
-                    )
-                }
+                NightstandNavigationBar(tab = tab, onTabChange = { tab = it })
             },
             floatingActionButton = {
                 if (tab == 0) {
@@ -173,6 +162,79 @@ fun NightstandApp() {
                     )
                     1 -> MangaScreen(onOpenSeries = { route = Route.MangaSeries(it) })
                     else -> SettingsTab()
+                }
+            }
+        }
+    }
+}
+
+// Stock NavigationBarItem animates its indicator with the FastSpatial
+// spring (stiffness 1400, damping 0.9), which settles in ~150ms and
+// reads as a pop. Drive the pill here with a softer spring instead.
+@Composable
+private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
+    val items = listOf(
+        Triple(0, "Books", Icons.Filled.Home),
+        Triple(1, "Manga", Icons.AutoMirrored.Filled.MenuBook),
+        Triple(2, "Settings", Icons.Filled.Settings),
+    )
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            items.forEach { (index, label, icon) ->
+                val selected = tab == index
+                val progress by animateFloatAsState(
+                    targetValue = if (selected) 1f else 0f,
+                    animationSpec = spring(dampingRatio = 0.95f, stiffness = 260f),
+                    label = "tabIndicator-$index",
+                )
+                val iconTint = if (selected) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { this.selected = selected }
+                        .selectable(selected = selected, onClick = { onTabChange(index) }, role = Role.Tab)
+                        .padding(vertical = 4.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(width = 64.dp, height = 32.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    alpha = progress
+                                    val s = 0.75f + 0.25f * progress
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                                .background(
+                                    MaterialTheme.colorScheme.secondaryContainer,
+                                    RoundedCornerShape(50),
+                                ),
+                        )
+                        Icon(icon, contentDescription = null, tint = iconTint)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        label,
+                        style = if (selected) {
+                            MaterialTheme.typography.labelMedium
+                        } else {
+                            MaterialTheme.typography.labelSmall
+                        },
+                        color = iconTint,
+                    )
                 }
             }
         }
