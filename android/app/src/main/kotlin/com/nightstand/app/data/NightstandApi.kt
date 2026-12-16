@@ -32,7 +32,7 @@ object Api {
 
     private sealed interface Body {
         data class Text(val value: String) : Body
-        data class FilePart(val file: File, val mime: String) : Body
+        data class FilePart(val file: File, val mime: String, val fileName: String) : Body
     }
 
     private suspend fun call(
@@ -57,7 +57,7 @@ object Api {
                     conn.outputStream.use { out ->
                         out.write("--$boundary\r\n".toByteArray())
                         out.write(
-                            ("Content-Disposition: form-data; name=\"file\"; filename=\"${body.file.name}\"\r\n" +
+                            ("Content-Disposition: form-data; name=\"file\"; filename=\"${body.fileName}\"\r\n" +
                                 "Content-Type: ${body.mime}\r\n\r\n").toByteArray(),
                         )
                         body.file.inputStream().use { it.copyTo(out) }
@@ -163,8 +163,8 @@ object Api {
         return parseBook(JSONObject(send("PATCH", "/api/books/${enc(id)}", body)))
     }
 
-    suspend fun uploadBook(file: File, mime: String): Book {
-        val text = call("POST", "/api/books", Body.FilePart(file, mime))
+    suspend fun uploadBook(file: File, mime: String, fileName: String = file.name): Book {
+        val text = call("POST", "/api/books", Body.FilePart(file, mime, fileName))
         return parseBook(JSONObject(text))
     }
 
