@@ -168,18 +168,49 @@ object Api {
         return parseBook(JSONObject(text))
     }
 
+    private fun parseHighlight(o: JSONObject): Highlight {
+        val anchor = o.optJSONObject("anchor")
+        val rects = anchor?.optJSONArray("rects")?.let { arr ->
+            List(arr.length()) { i ->
+                val rect = arr.optJSONArray(i)
+                if (rect == null) emptyList() else List(rect.length()) { j -> rect.optDouble(j, 0.0).toFloat() }
+            }
+        }.orEmpty()
+        return Highlight(
+            id = o.getString("id"),
+            bookId = o.optString("bookId"),
+            text = o.optString("text"),
+            color = o.optString("color", "yellow"),
+            note = o.optString("note"),
+            page = anchor?.optInt("page")?.takeIf { anchor.has("page") },
+            rects = rects,
+            chapter = anchor?.optInt("chapter")?.takeIf { anchor.has("chapter") },
+            block = anchor?.optInt("block")?.takeIf { anchor.has("block") },
+            cfi = anchor?.optString("cfi")?.ifBlank { null },
+        )
+    }
+
     suspend fun listHighlights(bookId: String): List<Highlight> {
         val arr = JSONArray(get("/api/books/${enc(bookId)}/highlights"))
-        return List(arr.length()) {
-            val o = arr.getJSONObject(it)
-            Highlight(
-                id = o.getString("id"),
-                bookId = o.optString("bookId"),
-                text = o.optString("text"),
-                color = o.optString("color", "yellow"),
-                note = o.optString("note"),
-            )
-        }
+        return List(arr.length()) { parseHighlight(arr.getJSONObject(it)) }
+    }
+
+    suspend fun createHighlight(
+        bookId: String,
+        anchor: JSONObject,
+        text: String,
+        color: String,
+    ): Highlight {
+        val body = JSONObject()
+            .put("anchor", anchor)
+            .put("text", text)
+            .put("color", color)
+        return parseHighlight(JSONObject(send("POST", "/api/books/${enc(bookId)}/highlights", body)))
+    }
+
+    suspend fun updateHighlightColor(id: String, color: String): Highlight {
+        val body = JSONObject().put("color", color)
+        return parseHighlight(JSONObject(send("PATCH", "/api/highlights/${enc(id)}", body)))
     }
 
     suspend fun deleteHighlight(id: String) {

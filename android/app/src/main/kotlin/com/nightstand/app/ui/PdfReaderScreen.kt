@@ -4,12 +4,15 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.widget.Toast
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -48,15 +51,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
+import com.nightstand.app.data.Highlight
 import com.nightstand.app.data.PdfDirection
 import com.nightstand.app.data.ServerConfig
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +73,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
 import java.io.File
@@ -154,8 +163,15 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
     var showContents by remember { mutableStateOf(false) }
     var dragPage by remember { mutableStateOf<Float?>(null) }
     var zoomedPage by remember { mutableStateOf<Int?>(null) }
+    var highlights by remember(book.id) { mutableStateOf<List<Highlight>>(emptyList()) }
+    var pendingHighlight by remember { mutableStateOf<PendingPdfHighlight?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val direction = ServerConfig.pdfDirection
+
+    LaunchedEffect(book.id) {
+        runCatching { Api.listHighlights(book.id) }.onSuccess { highlights = it }
+    }
 
     val initialPage = ((book.progress.page ?: 1) - 1).coerceIn(0, pdf.pageCount - 1)
     val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { pdf.pageCount })
@@ -190,6 +206,8 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
                     PdfPageView(
                         pdf = pdf,
                         pageIndex = pageIndex,
+                        highlights = highlights.filter { it.page == pageIndex + 1 && it.rects.isNotEmpty() },
+                        onHighlight = { rect -> pendingHighlight = PendingPdfHighlight(pageIndex, rect) },
                         onZoomed = { zoomed -> zoomedPage = if (zoomed) pageIndex else null },
                     )
                 }
@@ -203,6 +221,8 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
                     PdfPageView(
                         pdf = pdf,
                         pageIndex = pageIndex,
+                        highlights = highlights.filter { it.page == pageIndex + 1 && it.rects.isNotEmpty() },
+                        onHighlight = { rect -> pendingHighlight = PendingPdfHighlight(pageIndex, rect) },
                         onZoomed = { zoomed -> zoomedPage = if (zoomed) pageIndex else null },
                     )
                 }
@@ -280,12 +300,53 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
             onDismiss = { showSettings = false },
         )
     }
+
+    pendingHighlight?.let { pending ->
+        HighlightColorDialog(
+            preview = "Page ${pending.pageIndex + 1} selection",
+            onPick = { colorName ->
+                val rect = pending.rect
+                val anchor = JSONObject()
+                    .put("page", pending.pageIndex + 1)
+                    .put(
+                        "rects",
+                        JSONArray().put(
+                            JSONArray(
+                                listOf(
+                                    rect.left.toDouble(),
+                                    rect.top.toDouble(),
+                                    rect.width.toDouble(),
+                                    rect.height.toDouble(),
+                                ),
+                            ),
+                        ),
+                    )
+                pendingHighlight = null
+                scope.launch {
+                    runCatching { Api.createHighlight(book.id, anchor, "", colorName) }
+                        .onSuccess { created -> highlights = highlights + created }
+                        .onFailure { error ->
+                            Toast.makeText(
+                                context,
+                                error.message ?: "could not save the highlight",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                }
+            },
+            onDismiss = { pendingHighlight = null },
+        )
+    }
 }
+
+private data class PendingPdfHighlight(val pageIndex: Int, val rect: Rect)
 
 @Composable
 private fun PdfPageView(
     pdf: NativePdf,
     pageIndex: Int,
+    highlights: List<Highlight>,
+    onHighlight: (Rect) -> Unit,
     onZoomed: (Boolean) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -297,6 +358,8 @@ private fun PdfPageView(
         val page = bitmap
         var scale by remember(pageIndex) { mutableFloatStateOf(1f) }
         var offset by remember(pageIndex) { mutableStateOf(Offset.Zero) }
+        var selection by remember(pageIndex) { mutableStateOf<Rect?>(null) }
+        val accent = MaterialTheme.colorScheme.primary
 
         if (page == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -346,6 +409,42 @@ private fun PdfPageView(
                             }
                         } while (event.changes.any { it.pressed })
                     }
+                }
+                .pointerInput(pageIndex, pageW, pageH) {
+                    val nodeSize = size
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { start ->
+                            selection = Rect(start.x, start.y, start.x, start.y)
+                        },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            selection?.let { current ->
+                                val point = change.position
+                                selection = Rect(
+                                    minOf(current.left, point.x),
+                                    minOf(current.top, point.y),
+                                    maxOf(current.right, point.x),
+                                    maxOf(current.bottom, point.y),
+                                )
+                            }
+                        },
+                        onDragEnd = {
+                            val current = selection
+                            selection = null
+                            if (current != null && nodeSize.width > 0 && nodeSize.height > 0) {
+                                if (current.width > 8f && current.height > 8f) {
+                                    val x = (current.left / nodeSize.width).coerceIn(0f, 1f)
+                                    val y = (current.top / nodeSize.height).coerceIn(0f, 1f)
+                                    val width = (current.width / nodeSize.width).coerceIn(0f, 1f - x)
+                                    val height = (current.height / nodeSize.height).coerceIn(0f, 1f - y)
+                                    if (width > 0.005f && height > 0.005f) {
+                                        onHighlight(Rect(x, y, x + width, y + height))
+                                    }
+                                }
+                            }
+                        },
+                        onDragCancel = { selection = null },
+                    )
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -355,6 +454,33 @@ private fun PdfPageView(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
+            Canvas(Modifier.fillMaxSize()) {
+                highlights.forEach { highlight ->
+                    val fill = highlightColor(highlight.color).copy(alpha = 0.42f)
+                    highlight.rects.forEach { rect ->
+                        if (rect.size == 4) {
+                            drawRect(
+                                color = fill,
+                                topLeft = Offset(rect[0] * size.width, rect[1] * size.height),
+                                size = Size(rect[2] * size.width, rect[3] * size.height),
+                            )
+                        }
+                    }
+                }
+                selection?.let { rect ->
+                    drawRect(
+                        color = accent.copy(alpha = 0.25f),
+                        topLeft = rect.topLeft,
+                        size = rect.size,
+                    )
+                    drawRect(
+                        color = accent,
+                        topLeft = rect.topLeft,
+                        size = rect.size,
+                        style = Stroke(width = 2f),
+                    )
+                }
+            }
         }
     }
 }
