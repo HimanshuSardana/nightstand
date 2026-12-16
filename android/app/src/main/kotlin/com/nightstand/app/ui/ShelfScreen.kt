@@ -20,8 +20,16 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -63,6 +71,8 @@ fun ShelfScreen(
     var books by remember { mutableStateOf<List<Book>?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<Book?>(null) }
+    var selectedBook by remember { mutableStateOf<Book?>(null) }
+    var editingBook by remember { mutableStateOf<Book?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -130,10 +140,66 @@ fun ShelfScreen(
                 BookCard(
                     book = book,
                     onClick = { onOpenBook(book) },
-                    onLongClick = { pendingDelete = book },
+                    onLongClick = { selectedBook = book },
                 )
             }
         }
+    }
+
+    selectedBook?.let { book ->
+        BookActionsSheet(
+            book = book,
+            onDismiss = { selectedBook = null },
+            onEdit = {
+                selectedBook = null
+                editingBook = book
+            },
+            onDelete = {
+                selectedBook = null
+                pendingDelete = book
+            },
+        )
+    }
+
+    editingBook?.let { book ->
+        var title by remember(book.id) { mutableStateOf(book.title) }
+        var saving by remember(book.id) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { if (!saving) editingBook = null },
+            title = { Text("Edit title") },
+            text = {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Title") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !saving && title.isNotBlank(),
+                    onClick = {
+                        saving = true
+                        scope.launch {
+                            try {
+                                val updated = Api.updateBook(book.id, title.trim(), book.author)
+                                books = books?.map { if (it.id == updated.id) updated else it }
+                                editingBook = null
+                            } catch (e: Exception) {
+                                failure = e.message ?: "the title could not be saved"
+                                editingBook = null
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    },
+                ) { Text(if (saving) "Saving…" else "Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingBook = null }, enabled = !saving) { Text("Cancel") }
+            },
+        )
     }
 
     pendingDelete?.let { book ->
@@ -274,6 +340,62 @@ private fun BookCard(book: Book, onClick: () -> Unit, onLongClick: () -> Unit) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BookActionsSheet(
+    book: Book,
+    onDismiss: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(
+                book.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onEdit)
+                    .padding(horizontal = 8.dp, vertical = 14.dp),
+            ) {
+                Icon(Icons.Filled.Edit, contentDescription = null)
+                Spacer(Modifier.width(16.dp))
+                Text("Edit title", style = MaterialTheme.typography.bodyLarge)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onDelete)
+                    .padding(horizontal = 8.dp, vertical = 14.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.width(16.dp))
+                Text(
+                    "Delete from library",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }
