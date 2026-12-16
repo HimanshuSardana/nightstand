@@ -132,6 +132,7 @@ object Api {
             following = o.optBoolean("following"),
             chapterCount = o.optInt("chapterCount"),
             status = o.optString("status").ifBlank { null },
+            type = o.optString("type").ifBlank { null },
             genres = genres,
         )
     }

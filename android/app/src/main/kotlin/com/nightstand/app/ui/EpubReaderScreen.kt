@@ -115,7 +115,9 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
     }
 
     var chapterIndex by remember(book.id, doc) {
-        mutableIntStateOf((book.progress.chapter ?: 0).coerceIn(0, doc.chapters.size - 1))
+        val start = book.progress.chapter
+            ?: (book.progress.percent * doc.chapters.size).toInt()
+        mutableIntStateOf(start.coerceIn(0, doc.chapters.size - 1))
     }
     var restoreFraction by remember { mutableStateOf(book.progress.offset) }
     var restoreNonce by remember { mutableIntStateOf(0) }
@@ -205,7 +207,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                         Text(
                             block.text,
                             style = style,
-                            textAlign = if (block.heading > 0) TextAlign.Start else TextAlign.Justify,
+                            textAlign = TextAlign.Start,
                             modifier = Modifier.padding(bottom = if (heading > 0) 22.dp else 20.dp),
                         )
                     }

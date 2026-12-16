@@ -55,6 +55,7 @@ data class MangaSeries(
     val following: Boolean = false,
     val chapterCount: Int = 0,
     val status: String? = null,
+    val type: String? = null,
     val genres: List<String> = emptyList(),
 )
 

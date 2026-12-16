@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -48,21 +47,12 @@ import com.nightstand.app.data.Book
 import com.nightstand.app.data.ServerConfig
 import kotlinx.coroutines.launch
 
-private enum class ShelfFilter(val label: String) {
-    All("All"),
-    Reading("Reading"),
-    Finished("Finished"),
-    Pdf("PDF"),
-    Epub("EPUB"),
-}
-
 @Composable
 fun ShelfScreen(onOpenBook: (Book) -> Unit, onAddBook: () -> Unit, reloadKey: Int = 0) {
     val baseUrl = ServerConfig.baseUrl
     var books by remember { mutableStateOf<List<Book>?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(ShelfFilter.All) }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
@@ -77,17 +67,9 @@ fun ShelfScreen(onOpenBook: (Book) -> Unit, onAddBook: () -> Unit, reloadKey: In
     LaunchedEffect(baseUrl, reloadKey) { load() }
 
     val visible = (books ?: emptyList()).filter { book ->
-        val matchesQuery = query.isBlank() ||
+        query.isBlank() ||
             book.title.contains(query, ignoreCase = true) ||
             book.author.contains(query, ignoreCase = true)
-        val matchesFilter = when (filter) {
-            ShelfFilter.All -> true
-            ShelfFilter.Reading -> book.progress.percent > 0 && book.progress.percent < 0.995
-            ShelfFilter.Finished -> book.progress.percent >= 0.995
-            ShelfFilter.Pdf -> book.format == "pdf"
-            ShelfFilter.Epub -> book.format == "epub"
-        }
-        matchesQuery && matchesFilter
     }
     val continueReading = (books ?: emptyList())
         .filter { it.progress.percent > 0 && it.progress.percent < 0.995 }
@@ -125,17 +107,6 @@ fun ShelfScreen(onOpenBook: (Book) -> Unit, onAddBook: () -> Unit, reloadKey: In
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-            }
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ShelfFilter.entries.forEach { option ->
-                        FilterChip(
-                            selected = filter == option,
-                            onClick = { filter = option },
-                            label = { Text(option.label) },
-                        )
-                    }
-                }
             }
             if (continueReading.isNotEmpty() && query.isBlank()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {

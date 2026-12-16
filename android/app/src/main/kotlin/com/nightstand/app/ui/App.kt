@@ -33,6 +33,8 @@ import com.nightstand.app.data.ServerConfig
 private sealed interface Route {
     data object Home : Route
     data class Reader(val book: Book) : Route
+    data class MangaSeries(val id: String) : Route
+    data class MangaChapter(val chapterId: String, val seriesId: String) : Route
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -44,8 +46,14 @@ fun NightstandApp() {
     var shelfReload by remember { mutableIntStateOf(0) }
 
     BackHandler(enabled = route != Route.Home) {
-        if (route is Route.Reader) shelfReload++
-        route = Route.Home
+        route = when (val current = route) {
+            is Route.Reader -> {
+                shelfReload++
+                Route.Home
+            }
+            is Route.MangaChapter -> Route.MangaSeries(current.seriesId)
+            else -> Route.Home
+        }
     }
 
     when (val current = route) {
@@ -56,12 +64,22 @@ fun NightstandApp() {
                 route = Route.Home
             },
         )
+        is Route.MangaSeries -> MangaSeriesScreen(
+            seriesId = current.id,
+            onBack = { route = Route.Home },
+            onOpenChapter = { chapterId, seriesId ->
+                route = Route.MangaChapter(chapterId, seriesId)
+            },
+        )
+        is Route.MangaChapter -> MangaChapterScreen(
+            chapterId = current.chapterId,
+            seriesId = current.seriesId,
+            onBack = { route = Route.MangaSeries(current.seriesId) },
+        )
         Route.Home -> Scaffold(
             topBar = {
                 TopAppBar(
-                    title = {
-                        Text("Nightstand", fontWeight = FontWeight.SemiBold)
-                    },
+                    title = {},
                     actions = {
                         IconButton(onClick = { settingsOpen = true }) {
                             Icon(Icons.Filled.Settings, contentDescription = "Server settings")
@@ -99,7 +117,7 @@ fun NightstandApp() {
                         onAddBook = { tab = 2 },
                         reloadKey = shelfReload,
                     )
-                    1 -> Placeholder("Manga")
+                    1 -> MangaScreen(onOpenSeries = { route = Route.MangaSeries(it) })
                     else -> Placeholder("Add a book")
                 }
             }

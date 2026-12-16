@@ -40,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
@@ -162,17 +161,9 @@ internal fun ReaderTopBar(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        theme.background.copy(alpha = 0.98f),
-                        theme.background.copy(alpha = 0.88f),
-                        theme.background.copy(alpha = 0f),
-                    ),
-                ),
-            )
+            .background(theme.background)
             .statusBarsPadding()
-            .padding(top = 4.dp, bottom = 10.dp),
+            .padding(top = 4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             IconButton(onClick = onBack) {
@@ -224,17 +215,9 @@ internal fun ReaderBottomBar(
     Column(
         Modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        theme.background.copy(alpha = 0f),
-                        theme.background.copy(alpha = 0.88f),
-                        theme.background,
-                    ),
-                ),
-            )
+            .background(theme.background)
             .navigationBarsPadding()
-            .padding(top = 36.dp, bottom = 6.dp),
+            .padding(top = 8.dp, bottom = 6.dp),
     ) {
         Text(
             label,
