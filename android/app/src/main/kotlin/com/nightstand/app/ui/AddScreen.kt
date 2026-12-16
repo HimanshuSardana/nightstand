@@ -5,6 +5,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +31,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,11 +59,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddScreen(onBookAdded: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = tab) {
+        TabRow(
+            selectedTabIndex = tab,
+            indicator = { tabPositions ->
+                val current = tabPositions[tab]
+                Box(
+                    Modifier
+                        .tabIndicatorOffset(current)
+                        .height(3.dp)
+                        .padding(horizontal = 16.dp)
+                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
+                )
+            },
+            divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
+        ) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Upload") })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Search Library") })
         }
