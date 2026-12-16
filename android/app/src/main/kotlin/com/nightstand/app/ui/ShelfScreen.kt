@@ -57,7 +57,7 @@ private enum class ShelfFilter(val label: String) {
 }
 
 @Composable
-fun ShelfScreen(onOpenBook: (Book) -> Unit, onAddBook: () -> Unit) {
+fun ShelfScreen(onOpenBook: (Book) -> Unit, onAddBook: () -> Unit, reloadKey: Int = 0) {
     val baseUrl = ServerConfig.baseUrl
     var books by remember { mutableStateOf<List<Book>?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -74,7 +74,7 @@ fun ShelfScreen(onOpenBook: (Book) -> Unit, onAddBook: () -> Unit) {
         }
     }
 
-    LaunchedEffect(baseUrl) { load() }
+    LaunchedEffect(baseUrl, reloadKey) { load() }
 
     val visible = (books ?: emptyList()).filter { book ->
         val matchesQuery = query.isBlank() ||

@@ -4,13 +4,19 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,13 +41,20 @@ fun NightstandApp() {
     var route by remember { mutableStateOf<Route>(Route.Home) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var shelfReload by remember { mutableIntStateOf(0) }
 
-    BackHandler(enabled = route != Route.Home) { route = Route.Home }
+    BackHandler(enabled = route != Route.Home) {
+        if (route is Route.Reader) shelfReload++
+        route = Route.Home
+    }
 
     when (val current = route) {
         is Route.Reader -> ReaderScreen(
             book = current.book,
-            onBack = { route = Route.Home },
+            onBack = {
+                shelfReload++
+                route = Route.Home
+            },
         )
         Route.Home -> Scaffold(
             topBar = {
@@ -50,7 +63,9 @@ fun NightstandApp() {
                         Text("Nightstand", fontWeight = FontWeight.SemiBold)
                     },
                     actions = {
-                        TextButton(onClick = { settingsOpen = true }) { Text("Server") }
+                        IconButton(onClick = { settingsOpen = true }) {
+                            Icon(Icons.Filled.Settings, contentDescription = "Server settings")
+                        }
                     },
                 )
             },
@@ -59,19 +74,19 @@ fun NightstandApp() {
                     NavigationBarItem(
                         selected = tab == 0,
                         onClick = { tab = 0 },
-                        icon = { Text("Shelf") },
+                        icon = { Icon(Icons.Filled.Home, contentDescription = null) },
                         label = { Text("Shelf") },
                     )
                     NavigationBarItem(
                         selected = tab == 1,
                         onClick = { tab = 1 },
-                        icon = { Text("Manga") },
+                        icon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null) },
                         label = { Text("Manga") },
                     )
                     NavigationBarItem(
                         selected = tab == 2,
                         onClick = { tab = 2 },
-                        icon = { Text("Add") },
+                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                         label = { Text("Add") },
                     )
                 }
@@ -82,6 +97,7 @@ fun NightstandApp() {
                     0 -> ShelfScreen(
                         onOpenBook = { route = Route.Reader(it) },
                         onAddBook = { tab = 2 },
+                        reloadKey = shelfReload,
                     )
                     1 -> Placeholder("Manga")
                     else -> Placeholder("Add a book")

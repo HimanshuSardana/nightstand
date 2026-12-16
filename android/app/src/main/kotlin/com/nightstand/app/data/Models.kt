@@ -3,6 +3,10 @@ package com.nightstand.app.data
 data class Progress(
     val percent: Double = 0.0,
     val updatedAt: String? = null,
+    val page: Int? = null,
+    val cfi: String? = null,
+    val chapter: Int? = null,
+    val offset: Float? = null,
 ) {
     val displayPercent: Int get() = (percent * 100).toInt().coerceIn(0, 100)
 }

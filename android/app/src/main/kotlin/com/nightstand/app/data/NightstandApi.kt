@@ -94,9 +94,14 @@ object Api {
 
     private fun parseProgress(o: JSONObject?): Progress {
         if (o == null) return Progress()
+        val location = o.optJSONObject("location")
         return Progress(
             percent = o.optDouble("percent", 0.0),
             updatedAt = o.optString("updatedAt").ifBlank { null },
+            page = location?.optInt("page")?.takeIf { location.has("page") },
+            cfi = location?.optString("cfi")?.takeIf { it.isNotBlank() },
+            chapter = location?.optInt("chapter")?.takeIf { location.has("chapter") },
+            offset = location?.optDouble("offset")?.takeIf { location.has("offset") }?.toFloat(),
         )
     }
 
@@ -178,6 +183,54 @@ object Api {
 
     suspend fun deleteHighlight(id: String) {
         call("DELETE", "/api/highlights/${enc(id)}")
+    }
+
+    suspend fun saveBookProgress(bookId: String, location: JSONObject, percent: Double) {
+        val body = JSONObject().put("location", location).put("percent", percent)
+        send("PUT", "/api/books/${enc(bookId)}/progress", body)
+    }
+
+    suspend fun downloadBook(book: Book, dest: File, onProgress: (Float?) -> Unit): File = withContext(Dispatchers.IO) {
+        if (dest.exists() && dest.length() > 0) return@withContext dest
+        dest.parentFile?.mkdirs()
+        val tmp = File(dest.parentFile, dest.name + ".part")
+        val conn = url(book.fileUrl.ifBlank { "/api/books/${book.id}/file.${book.format}" })
+            .openConnection() as HttpURLConnection
+        conn.connectTimeout = 10_000
+        conn.readTimeout = 60_000
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw ApiException("download failed ($code)")
+            val total = conn.contentLengthLong
+            var read = 0L
+            conn.inputStream.use { input ->
+                tmp.outputStream().use { output ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        output.write(buf, 0, n)
+                        read += n
+                        onProgress(if (total > 0) (read.toFloat() / total) else null)
+                    }
+                }
+            }
+            if (tmp.length() == 0L) throw ApiException("the book file is empty")
+            if (dest.exists()) dest.delete()
+            if (!tmp.renameTo(dest)) {
+                tmp.copyTo(dest, overwrite = true)
+                tmp.delete()
+            }
+            dest
+        } catch (e: ApiException) {
+            tmp.delete()
+            throw e
+        } catch (e: Exception) {
+            tmp.delete()
+            throw ApiException(e.message ?: "could not download the book")
+        } finally {
+            conn.disconnect()
+        }
     }
 
     suspend fun searchLibrary(query: String, page: Int = 1): Pair<Int, List<SearchResult>> {
