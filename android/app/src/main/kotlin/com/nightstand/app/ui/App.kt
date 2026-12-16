@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -209,7 +210,13 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
                     modifier = Modifier
                         .weight(1f)
                         .semantics { this.selected = selected }
-                        .selectable(selected = selected, onClick = { onTabChange(index) }, role = Role.Tab)
+                        .selectable(
+                            selected = selected,
+                            onClick = { onTabChange(index) },
+                            role = Role.Tab,
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                        )
                         .padding(vertical = 4.dp),
                 ) {
                     Box(
