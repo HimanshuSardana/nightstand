@@ -35,6 +35,8 @@ data class Highlight(
     val chapter: Int? = null,
     val block: Int? = null,
     val cfi: String? = null,
+    val startOffset: Int? = null,
+    val endOffset: Int? = null,
 )
 
 data class SearchResult(
