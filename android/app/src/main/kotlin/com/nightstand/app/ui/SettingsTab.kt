@@ -13,26 +13,33 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.FormatColorFill
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.ViewModule
+import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,10 +49,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.nightstand.app.data.LibraryLayout
 import com.nightstand.app.data.PdfDirection
 import com.nightstand.app.data.ServerConfig
 import java.io.File
@@ -53,217 +63,293 @@ import java.io.File
 @Composable
 fun SettingsTab() {
     val context = LocalContext.current
-    var base by remember { mutableStateOf(ServerConfig.baseUrl) }
-    var savedMessage by remember { mutableStateOf<String?>(null) }
+    var showPdfDir by remember { mutableStateOf(false) }
+    var showTheme by remember { mutableStateOf(false) }
+    var showTextSize by remember { mutableStateOf(false) }
+    var showHighlightColor by remember { mutableStateOf(false) }
+    var showBooksLayout by remember { mutableStateOf(false) }
+    var showMangaLayout by remember { mutableStateOf(false) }
+    var scratchBase by remember { mutableStateOf(ServerConfig.baseUrl) }
+    var showServer by remember { mutableStateOf(false) }
+    var showClear by remember { mutableStateOf(false) }
     var clearedMessage by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         SettingsSection(title = "Reading") {
-            Text(
-                "PDF pages",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
+            SettingsRow(
+                icon = Icons.AutoMirrored.Filled.MenuBook,
+                title = "PDF pages",
+                value = ServerConfig.pdfDirection.label,
+                onClick = { showPdfDir = true },
             )
-            Spacer(Modifier.height(4.dp))
-            Column(Modifier.selectableGroup()) {
-                PdfDirection.entries.forEach { option ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = ServerConfig.pdfDirection == option,
-                                onClick = { ServerConfig.updatePdfDirection(option) },
-                                role = Role.RadioButton,
-                            )
-                            .padding(vertical = 6.dp),
-                    ) {
-                        RadioButton(
-                            selected = ServerConfig.pdfDirection == option,
-                            onClick = null,
-                        )
-                        Column(Modifier.padding(start = 10.dp)) {
-                            Text(option.label, style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                option.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        SettingsSection(title = "Reader appearance") {
-            Text(
-                "Theme",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
+            SettingsRow(
+                icon = Icons.Filled.Palette,
+                title = "Reader theme",
+                value = currentReaderTheme().label,
+                onClick = { showTheme = true },
             )
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ReaderTheme.entries.forEach { option ->
-                    val key = option.name.lowercase()
-                    FilterChip(
-                        selected = ServerConfig.readerThemeKey == key,
-                        onClick = { ServerConfig.updateReaderTheme(key) },
-                        label = { Text(option.label) },
-                    )
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "Text size",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
-            )
-            Slider(
-                value = ServerConfig.readerFontScale,
-                onValueChange = { ServerConfig.updateReaderFontScale(it) },
-                valueRange = 0.85f..1.45f,
-            )
-            Text(
-                "${(ServerConfig.readerFontScale * 17).toInt()} pt",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            SettingsRow(
+                icon = Icons.Filled.TextFields,
+                title = "Text size",
+                value = "${(ServerConfig.readerFontScale * 17).toInt()} pt",
+                onClick = { showTextSize = true },
             )
         }
 
         SettingsSection(title = "Highlight options") {
-            Text(
-                "Default color",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Medium,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Applied when you tap Highlight in the selection toolbar.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HighlightColors.forEach { (name, color) ->
-                    val selected = ServerConfig.highlightColorName == name
+            SettingsRow(
+                icon = Icons.Filled.FormatColorFill,
+                title = "Default color",
+                subtitle = "Applied when you tap Highlight",
+                onClick = { showHighlightColor = true },
+                trailing = {
                     Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(40.dp)
+                        Modifier
+                            .size(22.dp)
                             .clip(CircleShape)
-                            .background(color)
-                            .then(
-                                if (selected) {
-                                    Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .clickable { ServerConfig.updateDefaultHighlightColor(name) },
-                    ) {
-                        if (selected) {
-                            Icon(
-                                Icons.Filled.Check,
-                                contentDescription = "$name selected",
-                                tint = Color(0xFF1F1F1C),
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                ServerConfig.highlightColorName.replaceFirstChar { it.uppercase() },
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            .background(highlightColor(ServerConfig.highlightColorName))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        ServerConfig.highlightColorName.replaceFirstChar { it.uppercase() },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                },
             )
         }
 
         SettingsSection(title = "Appearance") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Wallpaper colors",
-                        style = MaterialTheme.typography.bodyMedium,
+            SettingsRow(
+                icon = Icons.Filled.Wallpaper,
+                title = "Wallpaper colors",
+                subtitle = "Follow Material You",
+                trailing = {
+                    Switch(
+                        checked = ServerConfig.dynamicColor,
+                        onCheckedChange = { ServerConfig.updateDynamicColor(it) },
+                    )
+                },
+            )
+            SettingsRow(
+                icon = Icons.Filled.ViewModule,
+                title = "Books view",
+                value = ServerConfig.booksLayout.label,
+                onClick = { showBooksLayout = true },
+            )
+            SettingsRow(
+                icon = Icons.Filled.ViewModule,
+                title = "Manga view",
+                value = ServerConfig.mangaLayout.label,
+                onClick = { showMangaLayout = true },
+            )
+        }
+
+        SettingsSection(title = "Server") {
+            SettingsRow(
+                icon = Icons.Filled.Dns,
+                title = "API URL",
+                value = ServerConfig.baseUrl.removePrefix("http://").removePrefix("https://"),
+                onClick = {
+                    scratchBase = ServerConfig.baseUrl
+                    showServer = true
+                },
+            )
+        }
+
+        SettingsSection(title = "Storage") {
+            SettingsRow(
+                icon = Icons.Filled.Archive,
+                title = "Clear downloads",
+                subtitle = clearedMessage ?: "Cached book files on this phone",
+                onClick = { showClear = true },
+            )
+        }
+    }
+
+    if (showPdfDir) {
+        ChoiceDialog(
+            title = "PDF pages",
+            options = PdfDirection.entries.map { it.label to it.description },
+            selectedIndex = PdfDirection.entries.indexOf(ServerConfig.pdfDirection),
+            onPick = {
+                ServerConfig.updatePdfDirection(PdfDirection.entries[it])
+                showPdfDir = false
+            },
+            onDismiss = { showPdfDir = false },
+        )
+    }
+
+    if (showTheme) {
+        ChoiceDialog(
+            title = "Reader theme",
+            options = ReaderTheme.entries.map { it.label to null },
+            selectedIndex = ReaderTheme.entries.indexOf(currentReaderTheme()),
+            onPick = {
+                ServerConfig.updateReaderTheme(ReaderTheme.entries[it].name.lowercase())
+                showTheme = false
+            },
+            onDismiss = { showTheme = false },
+        )
+    }
+
+    if (showTextSize) {
+        AlertDialog(
+            onDismissRequest = { showTextSize = false },
+            title = { Text("Text size") },
+            text = {
+                Column {
+                    Slider(
+                        value = ServerConfig.readerFontScale,
+                        onValueChange = { ServerConfig.updateReaderFontScale(it) },
+                        valueRange = 0.85f..1.45f,
                     )
                     Text(
-                        "Follow the Material You color scheme",
+                        "${(ServerConfig.readerFontScale * 17).toInt()} pt",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Switch(
-                    checked = ServerConfig.dynamicColor,
-                    onCheckedChange = { ServerConfig.updateDynamicColor(it) },
-                )
-            }
-        }
+            },
+            confirmButton = { TextButton(onClick = { showTextSize = false }) { Text("Done") } },
+        )
+    }
 
-        SettingsSection(title = "Server") {
-            OutlinedTextField(
-                value = base,
-                onValueChange = {
-                    base = it
-                    savedMessage = null
-                },
-                label = { Text("API URL") },
-                supportingText = { Text("e.g. http://192.168.1.10:8000") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(onClick = {
-                    ServerConfig.saveServer(base)
-                    base = ServerConfig.baseUrl
-                    savedMessage = "Saved"
-                }) { Text("Save") }
-                if (savedMessage != null) {
-                    Spacer(Modifier.weight(1f))
+    if (showHighlightColor) {
+        AlertDialog(
+            onDismissRequest = { showHighlightColor = false },
+            title = { Text("Highlight options") },
+            text = {
+                Column {
                     Text(
-                        savedMessage ?: "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        "Default highlight color",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        HighlightColors.forEach { (name, color) ->
+                            val selected = ServerConfig.highlightColorName == name
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(color)
+                                    .then(
+                                        if (selected) {
+                                            Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .clickable { ServerConfig.updateDefaultHighlightColor(name) },
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = "$name selected",
+                                        tint = Color(0xFF1F1F1C),
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        ServerConfig.highlightColorName.replaceFirstChar { it.uppercase() },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-            }
-        }
+            },
+            confirmButton = { TextButton(onClick = { showHighlightColor = false }) { Text("Done") } },
+        )
+    }
 
-        SettingsSection(title = "Storage") {
-            Text(
-                "Downloaded books are kept on this phone so they open quickly.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = {
+    if (showBooksLayout) {
+        ChoiceDialog(
+            title = "Books view",
+            options = LibraryLayout.entries.map { it.label to null },
+            selectedIndex = LibraryLayout.entries.indexOf(ServerConfig.booksLayout),
+            onPick = {
+                ServerConfig.updateBooksLayout(LibraryLayout.entries[it])
+                showBooksLayout = false
+            },
+            onDismiss = { showBooksLayout = false },
+        )
+    }
+
+    if (showMangaLayout) {
+        ChoiceDialog(
+            title = "Manga view",
+            options = LibraryLayout.entries.map { it.label to null },
+            selectedIndex = LibraryLayout.entries.indexOf(ServerConfig.mangaLayout),
+            onPick = {
+                ServerConfig.updateMangaLayout(LibraryLayout.entries[it])
+                showMangaLayout = false
+            },
+            onDismiss = { showMangaLayout = false },
+        )
+    }
+
+    if (showServer) {
+        AlertDialog(
+            onDismissRequest = { showServer = false },
+            title = { Text("API URL") },
+            text = {
+                OutlinedTextField(
+                    value = scratchBase,
+                    onValueChange = { scratchBase = it },
+                    label = { Text("Server address") },
+                    supportingText = { Text("e.g. http://192.168.1.10:8000") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    ServerConfig.saveServer(scratchBase)
+                    showServer = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showServer = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (showClear) {
+        AlertDialog(
+            onDismissRequest = { showClear = false },
+            title = { Text("Clear downloads?") },
+            text = { Text("Downloaded book files on this phone will be deleted. Books stay on the server.") },
+            confirmButton = {
+                TextButton(onClick = {
                     val dir = File(context.filesDir, "books")
                     val files = dir.listFiles().orEmpty()
                     val count = files.size
                     files.forEach { it.deleteRecursively() }
                     clearedMessage = if (count == 0) "Nothing to clear" else "Cleared $count files"
-                }) { Text("Clear downloads") }
-                if (clearedMessage != null) {
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        clearedMessage ?: "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    showClear = false
+                }) {
+                    Text("Clear", color = MaterialTheme.colorScheme.error)
                 }
-            }
-        }
+            },
+            dismissButton = { TextButton(onClick = { showClear = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -275,17 +361,117 @@ private fun SettingsSection(
     Column {
         Text(
             title,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(start = 12.dp, bottom = 8.dp),
         )
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(Modifier.padding(16.dp)) { content() }
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) { content() }
         }
     }
+}
+
+@Composable
+private fun SettingsRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    value: String? = null,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(vertical = 14.dp),
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (trailing != null) {
+            trailing()
+        } else {
+            if (!value.isNullOrBlank()) {
+                Text(
+                    value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(4.dp))
+            }
+            if (onClick != null) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChoiceDialog(
+    title: String,
+    options: List<Pair<String, String?>>,
+    selectedIndex: Int,
+    onPick: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                options.forEachIndexed { index, (label, description) ->
+                    val selected = index == selectedIndex
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .selectable(
+                                selected = selected,
+                                onClick = { onPick(index) },
+                                role = Role.RadioButton,
+                            )
+                            .padding(vertical = 8.dp),
+                    ) {
+                        RadioButton(selected = selected, onClick = null)
+                        Column(Modifier.padding(start = 10.dp)) {
+                            Text(label, style = MaterialTheme.typography.bodyMedium)
+                            if (!description.isNullOrBlank()) {
+                                Text(
+                                    description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
