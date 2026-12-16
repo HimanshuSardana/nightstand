@@ -14,11 +14,13 @@ data class EpubBlock(
     val text: String = "",
     val heading: Int = 0,
     val image: Bitmap? = null,
+    val domPath: String = "",
 )
 
 data class EpubChapter(
     val title: String,
     val blocks: List<EpubBlock>,
+    val spineIndex: Int = 0,
 )
 
 data class EpubDocument(
@@ -26,6 +28,10 @@ data class EpubDocument(
 )
 
 object EpubParser {
+    private val voidTags = setOf(
+        "br", "img", "hr", "meta", "link", "input", "area", "base", "col", "embed", "param", "source", "track", "wbr",
+    )
+
     fun parse(file: File): EpubDocument {
         ZipFile(file).use { zip ->
             val container = zip.getEntry("META-INF/container.xml")
@@ -54,7 +60,7 @@ object EpubParser {
             }
 
             val chapters = mutableListOf<EpubChapter>()
-            for (idref in spine) {
+            for ((spineIndex, idref) in spine.withIndex()) {
                 val href = manifest[idref] ?: continue
                 val entryPath = resolve(opfDir, href)
                 val entry = findEntry(zip, entryPath) ?: continue
@@ -63,7 +69,7 @@ object EpubParser {
                 val title = blocks.firstOrNull { it.heading > 0 && it.text.isNotBlank() }?.text?.trim()
                     ?: blocks.firstOrNull { it.text.isNotBlank() }?.text?.take(60)?.trim()
                     ?: "Chapter ${chapters.size + 1}"
-                chapters.add(EpubChapter(title, blocks))
+                chapters.add(EpubChapter(title, blocks, spineIndex))
             }
             if (chapters.isEmpty()) throw ApiException("this EPUB has no readable chapters")
             return EpubDocument(chapters)
@@ -96,15 +102,25 @@ object EpubParser {
         val blocks = mutableListOf<EpubBlock>()
         var buffer = StringBuilder()
         var blockHeading = 0
+        var blockPath = "/4"
         var inBlock = false
         var implicit = false
         var skipDepth = 0
+        var inBody = false
+        val elementSteps = ArrayDeque<Int>()
+        val childCounts = ArrayDeque<Int>()
+
+        fun currentPath(): String =
+            if (elementSteps.isEmpty()) "/4" else "/4" + elementSteps.joinToString("") { "/$it" }
 
         fun flush() {
             val text = buffer.toString().replace(Regex("[ \\t\\r\\n]+"), " ").trim()
-            if (text.isNotEmpty()) blocks.add(EpubBlock(text = text, heading = blockHeading))
+            if (text.isNotEmpty()) {
+                blocks.add(EpubBlock(text = text, heading = blockHeading, domPath = blockPath))
+            }
             buffer = StringBuilder()
             blockHeading = 0
+            blockPath = currentPath()
             inBlock = false
             implicit = false
         }
@@ -119,40 +135,57 @@ object EpubParser {
                         if (name == "head" || name == "style" || name == "script") {
                             skipDepth++
                         } else if (skipDepth == 0) {
-                            when {
-                                name == "img" -> {
-                                    flush()
-                                    val src = parser.getAttributeValue(null, "src")
-                                        ?: parser.getAttributeValue(null, "xlink:href")
-                                    if (!src.isNullOrBlank()) {
-                                        val bytes = readEntry(zip, resolve(chapterDir, src))
-                                        if (bytes != null) {
-                                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bitmap ->
-                                                blocks.add(EpubBlock(image = bitmap))
+                            if (name == "body") {
+                                inBody = true
+                                elementSteps.clear()
+                                childCounts.clear()
+                                childCounts.addLast(0)
+                                blockPath = "/4"
+                            } else if (inBody) {
+                                if (name !in voidTags) {
+                                    val next = (childCounts.removeLastOrNull() ?: 0) + 1
+                                    childCounts.addLast(next)
+                                    elementSteps.addLast(next * 2)
+                                    childCounts.addLast(0)
+                                }
+                                when {
+                                    name == "img" -> {
+                                        flush()
+                                        val src = parser.getAttributeValue(null, "src")
+                                            ?: parser.getAttributeValue(null, "xlink:href")
+                                        if (!src.isNullOrBlank()) {
+                                            val bytes = readEntry(zip, resolve(chapterDir, src))
+                                            if (bytes != null) {
+                                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bitmap ->
+                                                    blocks.add(EpubBlock(image = bitmap))
+                                                }
                                             }
                                         }
                                     }
+                                    name.matches(Regex("h[1-6]")) -> {
+                                        flush()
+                                        blockHeading = name.substring(1).toInt()
+                                        blockPath = currentPath()
+                                        inBlock = true
+                                    }
+                                    name == "p" || name == "li" || name == "blockquote" -> {
+                                        flush()
+                                        blockPath = currentPath()
+                                        inBlock = true
+                                    }
+                                    name == "br" && inBlock -> buffer.append('\n')
+                                    name == "hr" -> flush()
                                 }
-                                name.matches(Regex("h[1-6]")) -> {
-                                    flush()
-                                    blockHeading = name.substring(1).toInt()
-                                    inBlock = true
-                                }
-                                name == "p" || name == "li" || name == "blockquote" -> {
-                                    flush()
-                                    inBlock = true
-                                }
-                                name == "br" && inBlock -> buffer.append('\n')
-                                name == "hr" -> flush()
                             }
                         }
                     }
-                    XmlPullParser.TEXT -> if (skipDepth == 0) {
+                    XmlPullParser.TEXT -> if (skipDepth == 0 && inBody) {
                         val text = parser.text
                         if (text.isNotBlank()) {
                             if (!inBlock) {
                                 inBlock = true
                                 implicit = true
+                                blockPath = currentPath()
                             }
                             buffer.append(text)
                         }
@@ -161,11 +194,19 @@ object EpubParser {
                         val name = parser.name.substringAfter(':').lowercase()
                         if (name == "head" || name == "style" || name == "script") {
                             if (skipDepth > 0) skipDepth--
-                        } else if (skipDepth == 0) {
+                        } else if (skipDepth == 0 && inBody) {
                             if (name.matches(Regex("h[1-6]")) || name == "p" || name == "li" || name == "blockquote") {
                                 flush()
                             } else if (implicit && (name == "div" || name == "section" || name == "article" || name == "body")) {
                                 flush()
+                            }
+                            if (name == "body") {
+                                inBody = false
+                                elementSteps.clear()
+                                childCounts.clear()
+                            } else if (name !in voidTags) {
+                                elementSteps.removeLastOrNull()
+                                childCounts.removeLastOrNull()
                             }
                         }
                     }
