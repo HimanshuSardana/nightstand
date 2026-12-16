@@ -1,7 +1,8 @@
 package com.nightstand.app.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,11 +22,13 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,7 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +51,7 @@ import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
 import com.nightstand.app.data.ServerConfig
 import kotlinx.coroutines.launch
+import java.io.File
 
 @Composable
 fun ShelfScreen(
@@ -57,7 +64,9 @@ fun ShelfScreen(
     val baseUrl = ServerConfig.baseUrl
     var books by remember { mutableStateOf<List<Book>?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
+    var pendingDelete by remember { mutableStateOf<Book?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     suspend fun load() {
         try {
@@ -92,7 +101,7 @@ fun ShelfScreen(
         }
         books!!.isEmpty() -> CenteredMessage(
             title = "Nothing on the shelf yet",
-            body = "Add a book from the Add tab and it appears here, with the page you left it on.",
+            body = "Tap Add a book and it appears here, with the page you left it on.",
             action = "Add a book",
             onAction = onAddBook,
         )
@@ -114,7 +123,11 @@ fun ShelfScreen(
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             rowItems(continueReading, key = { it.id }) { book ->
-                                ContinueCard(book, onClick = { onOpenBook(book) })
+                                ContinueCard(
+                                    book = book,
+                                    onClick = { onOpenBook(book) },
+                                    onLongClick = { pendingDelete = book },
+                                )
                             }
                         }
                     }
@@ -139,9 +152,47 @@ fun ShelfScreen(
                 }
             }
             items(visible, key = { it.id }) { book ->
-                BookCard(book, onClick = { onOpenBook(book) })
+                BookCard(
+                    book = book,
+                    onClick = { onOpenBook(book) },
+                    onLongClick = { pendingDelete = book },
+                )
             }
         }
+    }
+
+    pendingDelete?.let { book ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Remove book?") },
+            text = {
+                Text("Remove \"${book.title}\" from your shelf? It will be deleted from the server for every device.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    books = books?.filterNot { it.id == book.id }
+                    scope.launch {
+                        try {
+                            Api.deleteBook(book.id)
+                            val cacheDir = File(context.filesDir, "books")
+                            cacheDir.listFiles()
+                                ?.filter { it.name.startsWith("${book.id}.") }
+                                ?.forEach { it.delete() }
+                            failure = null
+                        } catch (e: Exception) {
+                            failure = e.message ?: "the book could not be removed"
+                            load()
+                        }
+                    }
+                }) {
+                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+            },
+        )
     }
 }
 
@@ -203,13 +254,21 @@ private fun Cover(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BookCard(book: Book, onClick: () -> Unit) {
+private fun BookCard(book: Book, onClick: () -> Unit, onLongClick: () -> Unit) {
     val percent = book.progress.displayPercent
+    val haptics = LocalHapticFeedback.current
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            ),
     ) {
         Cover(book, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
         Spacer(Modifier.height(8.dp))
@@ -244,13 +303,21 @@ private fun BookCard(book: Book, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ContinueCard(book: Book, onClick: () -> Unit) {
+private fun ContinueCard(book: Book, onClick: () -> Unit, onLongClick: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
     Column(
         modifier = Modifier
             .width(104.dp)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            ),
     ) {
         Cover(book, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
         Spacer(Modifier.height(6.dp))
