@@ -30,6 +30,11 @@ data class Highlight(
     val text: String,
     val color: String = "yellow",
     val note: String = "",
+    val page: Int? = null,
+    val rects: List<List<Float>> = emptyList(),
+    val chapter: Int? = null,
+    val block: Int? = null,
+    val cfi: String? = null,
 )
 
 data class SearchResult(
