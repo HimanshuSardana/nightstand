@@ -8,3 +8,9 @@
 /backend/data/
 /mobile/.vscode/
 /skills-lock.json
+
+# android
+/android/.gradle/
+/android/.kotlin/
+/android/local.properties
+/android/**/build/
