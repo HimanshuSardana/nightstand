@@ -111,7 +111,7 @@ private fun UploadTab(onBookAdded: () -> Unit) {
                             temp.outputStream().use { output -> input.copyTo(output) }
                         } ?: error("could not read the selected file")
                         val mime = mimeFor(context, uri, name)
-                        Api.uploadBook(temp, mime)
+                        Api.uploadBook(temp, mime, name)
                     }
                     added = book.title
                 } catch (e: Exception) {
