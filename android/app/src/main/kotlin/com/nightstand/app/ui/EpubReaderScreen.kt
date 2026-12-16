@@ -59,6 +59,7 @@ import com.nightstand.app.data.Book
 import com.nightstand.app.data.EpubDocument
 import com.nightstand.app.data.EpubParser
 import com.nightstand.app.data.Highlight
+import com.nightstand.app.data.ServerConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -138,9 +139,8 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
     var restoreNonce by remember { mutableIntStateOf(0) }
     val scrollState = rememberScrollState()
     var showChrome by remember { mutableStateOf(true) }
-    var theme by remember { mutableStateOf(ReaderTheme.Night) }
-    var fontScale by remember { mutableFloatStateOf(1f) }
-    var showSettings by remember { mutableStateOf(false) }
+    val theme = currentReaderTheme()
+    val fontScale = ServerConfig.readerFontScale
     var showContents by remember { mutableStateOf(false) }
     var dragOverall by remember { mutableStateOf<Float?>(null) }
 
@@ -282,7 +282,6 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                     theme = theme,
                     onBack = onBack,
                     onContents = { showContents = true },
-                    onSettings = { showSettings = true },
                 )
             }
             Box(Modifier.align(Alignment.BottomCenter)) {
@@ -326,16 +325,6 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                 item { Spacer(Modifier.navigationBarsPadding().height(16.dp)) }
             }
         }
-    }
-
-    if (showSettings) {
-        ReaderSettingsDialog(
-            theme = theme,
-            fontScale = fontScale,
-            onThemeChange = { theme = it },
-            onFontScaleChange = { fontScale = it },
-            onDismiss = { showSettings = false },
-        )
     }
 
     pendingBlock?.let { pending ->

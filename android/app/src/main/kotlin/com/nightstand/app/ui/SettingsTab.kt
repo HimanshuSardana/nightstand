@@ -15,11 +15,13 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -87,6 +89,41 @@ fun SettingsTab() {
                     }
                 }
             }
+        }
+
+        SettingsSection(title = "Reader appearance") {
+            Text(
+                "Theme",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReaderTheme.entries.forEach { option ->
+                    val key = option.name.lowercase()
+                    FilterChip(
+                        selected = ServerConfig.readerThemeKey == key,
+                        onClick = { ServerConfig.updateReaderTheme(key) },
+                        label = { Text(option.label) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "Text size",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Medium,
+            )
+            Slider(
+                value = ServerConfig.readerFontScale,
+                onValueChange = { ServerConfig.updateReaderFontScale(it) },
+                valueRange = 0.85f..1.45f,
+            )
+            Text(
+                "${(ServerConfig.readerFontScale * 17).toInt()} pt",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         SettingsSection(title = "Appearance") {
