@@ -1,7 +1,9 @@
 package com.nightstand.app.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -35,12 +38,15 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -52,9 +58,11 @@ import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
 import com.nightstand.app.data.EpubDocument
 import com.nightstand.app.data.EpubParser
+import com.nightstand.app.data.Highlight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -68,6 +76,13 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
     val context = LocalContext.current
     var document by remember(book.id) { mutableStateOf<EpubDocument?>(null) }
     var parseError by remember(book.id) { mutableStateOf<String?>(null) }
+    var highlights by remember(book.id) { mutableStateOf<List<Highlight>>(emptyList()) }
+    var pendingBlock by remember { mutableStateOf<PendingEpubBlock?>(null) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(book.id) {
+        runCatching { Api.listHighlights(book.id) }.onSuccess { highlights = it }
+    }
 
     LaunchedEffect(download) {
         val ready = download as? DownloadState.Ready ?: return@LaunchedEffect
@@ -173,7 +188,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                     .padding(horizontal = 24.dp),
             ) {
                 Spacer(Modifier.height(96.dp))
-                chapter.blocks.forEach { block ->
+                chapter.blocks.forEachIndexed { blockIndex, block ->
                     val image = block.image
                     if (image != null) {
                         Image(
@@ -187,29 +202,58 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                         )
                     } else {
                         val heading = block.heading
-                        val color = if (heading > 0) theme.ink else theme.ink.copy(alpha = 0.92f)
+                        val ink = if (heading > 0) theme.ink else theme.ink.copy(alpha = 0.92f)
                         val style = if (heading > 0) {
                             MaterialTheme.typography.headlineSmall.copy(
                                 fontFamily = FontFamily.Serif,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = (27f - heading * 2f).coerceAtLeast(18f).times(fontScale).sp,
                                 lineHeight = (36f - heading * 2f).coerceAtLeast(24f).times(fontScale).sp,
-                                color = color,
+                                color = ink,
                             )
                         } else {
                             MaterialTheme.typography.bodyLarge.copy(
                                 fontFamily = FontFamily.Serif,
                                 fontSize = bodySize.sp,
                                 lineHeight = lineHeight.sp,
-                                color = color,
+                                color = ink,
                             )
                         }
-                        Text(
-                            block.text,
-                            style = style,
-                            textAlign = TextAlign.Start,
-                            modifier = Modifier.padding(bottom = if (heading > 0) 22.dp else 20.dp),
-                        )
+                        val existing = highlights.firstOrNull {
+                            it.chapter == chapterIndex && it.block == blockIndex
+                        }
+                        val shape = RoundedCornerShape(6.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = if (heading > 0) 22.dp else 20.dp)
+                                .clip(shape)
+                                .then(
+                                    if (existing != null) {
+                                        Modifier.background(
+                                            highlightColor(existing.color).copy(alpha = 0.35f),
+                                            shape,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .pointerInput(chapterIndex, blockIndex) {
+                                    detectTapGestures(onLongPress = {
+                                        pendingBlock = PendingEpubBlock(chapterIndex, blockIndex, block.text)
+                                    })
+                                },
+                        ) {
+                            Text(
+                                block.text,
+                                style = style,
+                                textAlign = TextAlign.Start,
+                                modifier = Modifier.padding(
+                                    horizontal = if (existing != null) 8.dp else 0.dp,
+                                    vertical = if (existing != null) 6.dp else 0.dp,
+                                ),
+                            )
+                        }
                     }
                 }
                 TextButton(
@@ -293,4 +337,83 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
             onDismiss = { showSettings = false },
         )
     }
+
+    pendingBlock?.let { pending ->
+        val docChapter = doc.chapters.getOrNull(pending.chapterIndex)
+        val block = docChapter?.blocks?.getOrNull(pending.blockIndex)
+        if (docChapter != null && block != null) {
+            val existing = highlights.firstOrNull {
+                it.chapter == pending.chapterIndex && it.block == pending.blockIndex
+            }
+            val deleteAction: (() -> Unit)? = existing?.let { highlight ->
+                {
+                    pendingBlock = null
+                    scope.launch {
+                        runCatching { Api.deleteHighlight(highlight.id) }
+                            .onSuccess { highlights = highlights.filterNot { it.id == highlight.id } }
+                            .onFailure { error ->
+                                Toast.makeText(
+                                    context,
+                                    error.message ?: "could not delete the highlight",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                    }
+                }
+            }
+            HighlightColorDialog(
+                preview = pending.text,
+                currentColor = existing?.color,
+                onPick = { colorName ->
+                    pendingBlock = null
+                    if (existing != null) {
+                        if (existing.color != colorName) {
+                            scope.launch {
+                                runCatching { Api.updateHighlightColor(existing.id, colorName) }
+                                    .onSuccess { updated ->
+                                        highlights = highlights.map { if (it.id == updated.id) updated else it }
+                                    }
+                                    .onFailure { error ->
+                                        Toast.makeText(
+                                            context,
+                                            error.message ?: "could not update the highlight",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                            }
+                        }
+                    } else {
+                        val docPath = block.domPath.ifBlank { "/4" }
+                        val spine = "/6/${2 * (docChapter.spineIndex + 1)}"
+                        val cfi = "epubcfi($spine!$docPath/1:0,$spine!$docPath/1:${block.text.length.coerceAtLeast(1)})"
+                        val anchor = JSONObject()
+                            .put("cfi", cfi)
+                            .put("chapter", pending.chapterIndex)
+                            .put("block", pending.blockIndex)
+                        scope.launch {
+                            runCatching {
+                                Api.createHighlight(book.id, anchor, block.text.take(2000), colorName)
+                            }
+                                .onSuccess { created -> highlights = highlights + created }
+                                .onFailure { error ->
+                                    Toast.makeText(
+                                        context,
+                                        error.message ?: "could not save the highlight",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                        }
+                    }
+                },
+                onDismiss = { pendingBlock = null },
+                onDelete = deleteAction,
+            )
+        }
+    }
 }
+
+private data class PendingEpubBlock(
+    val chapterIndex: Int,
+    val blockIndex: Int,
+    val text: String,
+)
