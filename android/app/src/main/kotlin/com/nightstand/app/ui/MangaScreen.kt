@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,8 +31,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -63,9 +69,11 @@ private enum class MangaTab(val label: String) {
     Search("Search"),
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MangaScreen(onOpenSeries: (String) -> Unit) {
-    var tab by remember { mutableStateOf(MangaTab.Following) }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { MangaTab.entries.size })
+    val tab = MangaTab.entries[pagerState.currentPage]
     var followed by remember { mutableStateOf<List<MangaSeries>?>(null) }
     var browse by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
     var hasNext by remember { mutableStateOf(false) }
@@ -144,160 +152,184 @@ fun MangaScreen(onOpenSeries: (String) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = tab.ordinal) {
+        TabRow(
+            selectedTabIndex = tab.ordinal,
+            indicator = { tabPositions ->
+                val current = tabPositions[pagerState.currentPage]
+                Box(
+                    Modifier
+                        .tabIndicatorOffset(current)
+                        .height(3.dp)
+                        .padding(horizontal = 16.dp)
+                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
+                )
+            },
+            divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
+        ) {
             MangaTab.entries.forEach { option ->
                 Tab(
                     selected = tab == option,
-                    onClick = { tab = option },
+                    onClick = { scope.launch { pagerState.animateScrollToPage(option.ordinal) } },
                     text = { Text(option.label, maxLines = 1) },
+                    selectedContentColor = MaterialTheme.colorScheme.primary,
+                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
 
-        if (tab == MangaTab.Search) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text("Search manga") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.weight(1f),
+        ) { pageIndex ->
+            val tab = MangaTab.entries[pageIndex]
+            Column(Modifier.fillMaxSize()) {
+            if (tab == MangaTab.Search) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Search manga") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            appliedQuery = query.trim()
+                            searchNonce++
+                            keyboard?.hide()
+                        }),
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = {
                         appliedQuery = query.trim()
                         searchNonce++
                         keyboard?.hide()
-                    }),
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = {
-                    appliedQuery = query.trim()
-                    searchNonce++
-                    keyboard?.hide()
-                }) {
-                    Icon(Icons.Filled.Search, contentDescription = "Search")
-                }
-            }
-        }
-
-        when {
-            loading && (if (tab == MangaTab.Following) followed == null else browse.isEmpty()) ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-
-            failure != null -> Column(
-                modifier = Modifier.fillMaxSize().padding(32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    "Could not reach the manga source",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    failure ?: "",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(16.dp))
-                OutlinedButton(onClick = { refreshKey++ }) { Text("Try again") }
-            }
-
-            tab == MangaTab.Following -> {
-                val list = followed.orEmpty()
-                if (list.isEmpty()) {
-                    Column(
-                        modifier = Modifier.fillMaxSize().padding(32.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Text(
-                            "Nothing followed yet",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Browse Popular or Latest and tap a series to follow it.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                        Spacer(Modifier.height(16.dp))
-                        OutlinedButton(onClick = { tab = MangaTab.Popular }) { Text("Browse popular") }
+                    }) {
+                        Icon(Icons.Filled.Search, contentDescription = "Search")
                     }
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        contentPadding = PaddingValues(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        items(list, key = { it.id }) { series ->
-                            MangaCard(
-                                title = series.title,
-                                imageUrl = series.coverUrl,
-                                subtitle = if (series.chapterCount > 0) "${series.chapterCount} ch" else null,
-                                onClick = { onOpenSeries(series.id) },
+                }
+            }
+
+            when {
+                loading && (if (tab == MangaTab.Following) followed == null else browse.isEmpty()) ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+
+                failure != null -> Column(
+                    modifier = Modifier.fillMaxSize().padding(32.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        "Could not reach the manga source",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        failure ?: "",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedButton(onClick = { refreshKey++ }) { Text("Try again") }
+                }
+
+                tab == MangaTab.Following -> {
+                    val list = followed.orEmpty()
+                    if (list.isEmpty()) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(32.dp),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                "Nothing followed yet",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
                             )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Browse Popular or Latest and tap a series to follow it.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            OutlinedButton(onClick = { scope.launch { pagerState.animateScrollToPage(MangaTab.Popular.ordinal) } }) { Text("Browse popular") }
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(3),
+                            contentPadding = PaddingValues(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            items(list, key = { it.id }) { series ->
+                                MangaCard(
+                                    title = series.title,
+                                    imageUrl = series.coverUrl,
+                                    subtitle = if (series.chapterCount > 0) "${series.chapterCount} ch" else null,
+                                    onClick = { onOpenSeries(series.id) },
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            tab == MangaTab.Search && appliedQuery.isBlank() -> Box(
-                Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    "Search Weeb Central",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            else -> LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(browse, key = { it.id }) { item ->
-                    MangaCard(
-                        title = item.title,
-                        imageUrl = item.thumbnailUrl,
-                        busy = busyId == item.id,
-                        onClick = { follow(item) },
+                tab == MangaTab.Search && appliedQuery.isBlank() -> Box(
+                    Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "Search Weeb Central",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (hasNext) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            OutlinedButton(
-                                onClick = {
-                                    if (!loadingMore) {
-                                        loadingMore = true
-                                        scope.launch {
-                                            runCatching { loadBrowse(false) }
-                                                .onFailure { failure = it.message ?: "could not load more" }
-                                            loadingMore = false
+
+                else -> LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    contentPadding = PaddingValues(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(browse, key = { it.id }) { item ->
+                        MangaCard(
+                            title = item.title,
+                            imageUrl = item.thumbnailUrl,
+                            busy = busyId == item.id,
+                            onClick = { follow(item) },
+                        )
+                    }
+                    if (hasNext) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (!loadingMore) {
+                                            loadingMore = true
+                                            scope.launch {
+                                                runCatching { loadBrowse(false) }
+                                                    .onFailure { failure = it.message ?: "could not load more" }
+                                                loadingMore = false
+                                            }
                                         }
-                                    }
-                                },
-                                enabled = !loadingMore,
-                            ) {
-                                Text(if (loadingMore) "Loading…" else "Load more")
+                                    },
+                                    enabled = !loadingMore,
+                                ) {
+                                    Text(if (loadingMore) "Loading…" else "Load more")
+                                }
                             }
                         }
                     }
                 }
             }
+            }
         }
+
     }
 }
 
