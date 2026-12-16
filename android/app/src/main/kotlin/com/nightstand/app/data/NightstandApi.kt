@@ -1,0 +1,316 @@
+package com.nightstand.app.data
+
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+class ApiException(message: String) : Exception(message)
+
+object Api {
+    @Volatile
+    private var baseUrl: String = "http://127.0.0.1:8000"
+
+    fun updateBaseUrl(url: String) {
+        baseUrl = url.trimEnd('/')
+    }
+
+    fun absolute(path: String?): String? {
+        if (path.isNullOrBlank()) return null
+        return if (path.startsWith("http://") || path.startsWith("https://")) path else baseUrl + path
+    }
+
+    private fun url(path: String): URL = URL(baseUrl + path)
+
+    private sealed interface Body {
+        data class Text(val value: String) : Body
+        data class FilePart(val file: File, val mime: String) : Body
+    }
+
+    private suspend fun call(
+        method: String,
+        path: String,
+        body: Body? = null,
+        contentType: String = "application/json",
+    ): String = withContext(Dispatchers.IO) {
+        val conn = url(path).openConnection() as HttpURLConnection
+        conn.requestMethod = method
+        conn.connectTimeout = 10_000
+        conn.readTimeout = 60_000
+        conn.setRequestProperty("Accept", "application/json")
+        if (body != null) {
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", contentType)
+            when (body) {
+                is Body.Text -> conn.outputStream.use { it.write(body.value.toByteArray()) }
+                is Body.FilePart -> {
+                    val boundary = "----NightstandBoundary${System.nanoTime()}"
+                    conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                    conn.outputStream.use { out ->
+                        out.write("--$boundary\r\n".toByteArray())
+                        out.write(
+                            ("Content-Disposition: form-data; name=\"file\"; filename=\"${body.file.name}\"\r\n" +
+                                "Content-Type: ${body.mime}\r\n\r\n").toByteArray(),
+                        )
+                        body.file.inputStream().use { it.copyTo(out) }
+                        out.write("\r\n--$boundary--\r\n".toByteArray())
+                    }
+                }
+            }
+        }
+        try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                val message = runCatching { JSONObject(text).optString("error") }
+                    .getOrNull()?.takeIf { it.isNotBlank() } ?: "request failed ($code)"
+                throw ApiException(message)
+            }
+            text
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: Exception) {
+            throw ApiException(e.message ?: "could not reach the server")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private suspend fun get(path: String) = call("GET", path)
+
+    private suspend fun send(method: String, path: String, json: JSONObject) =
+        call(method, path, Body.Text(json.toString()))
+
+    private fun enc(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name())
+
+    private fun parseProgress(o: JSONObject?): Progress {
+        if (o == null) return Progress()
+        return Progress(
+            percent = o.optDouble("percent", 0.0),
+            updatedAt = o.optString("updatedAt").ifBlank { null },
+        )
+    }
+
+    private fun parseBook(o: JSONObject) = Book(
+        id = o.getString("id"),
+        title = o.optString("title"),
+        author = o.optString("author"),
+        description = o.optString("description"),
+        format = o.optString("format", "pdf"),
+        size = o.optLong("size"),
+        coverUrl = o.optString("coverUrl").ifBlank { null },
+        fileUrl = o.optString("fileUrl"),
+        updatedAt = o.optString("updatedAt").ifBlank { null },
+        progress = parseProgress(o.optJSONObject("progress")),
+    )
+
+    private fun parseSeries(o: JSONObject): MangaSeries {
+        val genres = o.optJSONArray("genres")?.let { arr ->
+            List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }
+        }.orEmpty()
+        return MangaSeries(
+            id = o.getString("id"),
+            sourceId = o.optString("sourceId"),
+            title = o.optString("title"),
+            author = o.optString("author").ifBlank { null },
+            description = o.optString("description").ifBlank { null },
+            coverUrl = o.optString("coverUrl").ifBlank { null },
+            following = o.optBoolean("following"),
+            chapterCount = o.optInt("chapterCount"),
+            status = o.optString("status").ifBlank { null },
+            genres = genres,
+        )
+    }
+
+    private fun parseChapter(o: JSONObject) = MangaChapter(
+        id = o.getString("id"),
+        seriesId = o.optString("seriesId"),
+        number = o.optDouble("number", 0.0),
+        title = o.optString("title"),
+        scanlator = o.optString("scanlator").ifBlank { null },
+        lastPageRead = o.optInt("lastPageRead", -1),
+        read = o.optBoolean("read"),
+    )
+
+    suspend fun listBooks(): List<Book> {
+        val arr = JSONArray(get("/api/books"))
+        return List(arr.length()) { parseBook(arr.getJSONObject(it)) }
+    }
+
+    suspend fun getBook(id: String): Book = parseBook(JSONObject(get("/api/books/${enc(id)}")))
+
+    suspend fun deleteBook(id: String) {
+        call("DELETE", "/api/books/${enc(id)}")
+    }
+
+    suspend fun updateBook(id: String, title: String, author: String): Book {
+        val body = JSONObject().put("title", title).put("author", author)
+        return parseBook(JSONObject(send("PATCH", "/api/books/${enc(id)}", body)))
+    }
+
+    suspend fun uploadBook(file: File, mime: String): Book {
+        val text = call("POST", "/api/books", Body.FilePart(file, mime))
+        return parseBook(JSONObject(text))
+    }
+
+    suspend fun listHighlights(bookId: String): List<Highlight> {
+        val arr = JSONArray(get("/api/books/${enc(bookId)}/highlights"))
+        return List(arr.length()) {
+            val o = arr.getJSONObject(it)
+            Highlight(
+                id = o.getString("id"),
+                bookId = o.optString("bookId"),
+                text = o.optString("text"),
+                color = o.optString("color", "yellow"),
+                note = o.optString("note"),
+            )
+        }
+    }
+
+    suspend fun deleteHighlight(id: String) {
+        call("DELETE", "/api/highlights/${enc(id)}")
+    }
+
+    suspend fun searchLibrary(query: String, page: Int = 1): Pair<Int, List<SearchResult>> {
+        val body = JSONObject(get("/api/search?q=${enc(query)}&page=$page"))
+        val arr = body.optJSONArray("results") ?: JSONArray()
+        val results = List(arr.length()) {
+            val o = arr.getJSONObject(it)
+            SearchResult(
+                title = o.optString("title"),
+                author = o.optString("author"),
+                publisher = o.optString("publisher"),
+                year = o.optString("year"),
+                language = o.optString("language"),
+                pages = o.optString("pages"),
+                size = o.optString("size"),
+                format = o.optString("format"),
+                md5 = o.optString("md5"),
+                mirror = o.optString("mirror"),
+            )
+        }
+        return body.optInt("page", page) to results
+    }
+
+    suspend fun importResult(result: SearchResult): Book {
+        val body = JSONObject()
+            .put("mirror", result.mirror)
+            .put("md5", result.md5)
+            .put("title", result.title)
+            .put("author", result.author)
+            .put("format", result.format)
+        return parseBook(JSONObject(send("POST", "/api/import", body)))
+    }
+
+    private fun parseBrowse(text: String): BrowsePage {
+        val body = JSONObject(text)
+        val arr = body.optJSONArray("items") ?: JSONArray()
+        val items = List(arr.length()) {
+            val o = arr.getJSONObject(it)
+            BrowseItem(
+                id = o.optString("id"),
+                title = o.optString("title"),
+                thumbnailUrl = o.optString("thumbnailUrl").ifBlank { null },
+            )
+        }
+        return BrowsePage(items, body.optBoolean("hasNext"))
+    }
+
+    suspend fun mangaPopular(page: Int = 1) = parseBrowse(get("/api/manga/popular?page=$page"))
+    suspend fun mangaLatest(page: Int = 1) = parseBrowse(get("/api/manga/latest?page=$page"))
+    suspend fun mangaSearch(query: String, page: Int = 1) =
+        parseBrowse(get("/api/manga/search?q=${enc(query)}&page=$page"))
+
+    suspend fun listSeries(followedOnly: Boolean = true): List<MangaSeries> {
+        val arr = JSONArray(get("/api/manga/series" + if (followedOnly) "" else "?all=1"))
+        return List(arr.length()) { parseSeries(arr.getJSONObject(it)) }
+    }
+
+    suspend fun getSeries(id: String, refresh: Boolean = false): MangaSeries =
+        parseSeries(JSONObject(get("/api/manga/series/${enc(id)}" + if (refresh) "?refresh=1" else "")))
+
+    suspend fun followSeries(sourceId: String): MangaSeries {
+        val body = JSONObject().put("sourceId", sourceId).put("follow", true)
+        return parseSeries(JSONObject(send("POST", "/api/manga/series", body)))
+    }
+
+    suspend fun setFollowing(id: String, following: Boolean): MangaSeries {
+        val body = JSONObject().put("following", following)
+        return parseSeries(JSONObject(send("PATCH", "/api/manga/series/${enc(id)}", body)))
+    }
+
+    suspend fun listChapters(seriesId: String, refresh: Boolean = false): List<MangaChapter> {
+        val arr = JSONArray(
+            get("/api/manga/series/${enc(seriesId)}/chapters" + if (refresh) "?refresh=1" else ""),
+        )
+        return List(arr.length()) { parseChapter(arr.getJSONObject(it)) }
+    }
+
+    suspend fun continueSeries(seriesId: String): MangaChapter =
+        parseChapter(JSONObject(get("/api/manga/series/${enc(seriesId)}/continue")))
+
+    suspend fun getChapter(id: String): ChapterPage {
+        val o = JSONObject(get("/api/manga/chapters/${enc(id)}"))
+        val pagesArr = o.optJSONArray("pages") ?: JSONArray()
+        val pages = List(pagesArr.length()) { pagesArr.optString(it) }
+        return ChapterPage(
+            chapter = parseChapter(o.getJSONObject("chapter")),
+            series = parseSeries(o.getJSONObject("series")),
+            pages = pages,
+            pageCount = o.optInt("pageCount", pages.size),
+        )
+    }
+
+    suspend fun saveChapterProgress(id: String, page: Int, pageCount: Int): MangaChapter {
+        val body = JSONObject().put("page", page).put("pageCount", pageCount)
+        return parseChapter(JSONObject(send("PUT", "/api/manga/chapters/${enc(id)}/progress", body)))
+    }
+
+    suspend fun setChapterRead(id: String, read: Boolean): MangaChapter {
+        val body = JSONObject().put("read", read)
+        return parseChapter(JSONObject(send("PATCH", "/api/manga/chapters/${enc(id)}", body)))
+    }
+}
+
+object ServerConfig {
+    private lateinit var prefs: SharedPreferences
+
+    var baseUrl by mutableStateOf("http://127.0.0.1:8000")
+        private set
+    var readerUrl by mutableStateOf("http://127.0.0.1:3000")
+        private set
+
+    fun init(context: android.content.Context) {
+        prefs = context.getSharedPreferences("nightstand", android.content.Context.MODE_PRIVATE)
+        baseUrl = prefs.getString("base_url", null) ?: "http://127.0.0.1:8000"
+        readerUrl = prefs.getString("reader_url", null) ?: deriveReaderUrl(baseUrl)
+        Api.updateBaseUrl(baseUrl)
+    }
+
+    fun deriveReaderUrl(base: String): String {
+        val trimmed = base.trimEnd('/')
+        return if (Regex(":\\d+$").containsMatchIn(trimmed)) {
+            trimmed.replace(Regex(":\\d+$"), ":3000")
+        } else {
+            trimmed + ":3000"
+        }
+    }
+
+    fun save(base: String, reader: String) {
+        val cleanBase = base.trim().trimEnd('/')
+        val cleanReader = reader.trim().trimEnd('/').ifBlank { deriveReaderUrl(cleanBase) }
+        prefs.edit().putString("base_url", cleanBase).putString("reader_url", cleanReader).apply()
+        baseUrl = cleanBase
+        readerUrl = cleanReader
+        Api.updateBaseUrl(cleanBase)
+    }
+}
