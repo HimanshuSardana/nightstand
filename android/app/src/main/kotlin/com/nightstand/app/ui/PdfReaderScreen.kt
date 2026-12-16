@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.VerticalPager
@@ -132,7 +133,7 @@ internal class NativePdf private constructor(
         fun open(file: File): NativePdf {
             val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
             return try {
-                NativePdf(pfd, PdfRenderer(pfd), runCatching { PdfDocumentData(file) }.getOrNull())
+                NativePdf(pfd, PdfRenderer(pfd), runCatching { PdfDocumentData(file).also { it.outline } }.getOrNull())
             } catch (e: Exception) {
                 pfd.close()
                 throw e
@@ -338,7 +339,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
                         modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp),
                         contentPadding = PaddingValues(vertical = 4.dp),
                     ) {
-                        items(toc, key = { it.pageIndex * 1000 + it.level }) { entry ->
+                        itemsIndexed(toc, key = { index, entry -> "$index-${entry.pageIndex}-${entry.level}-${entry.title.hashCode()}" }) { _, entry ->
                             val isCurrent = entry == currentEntry
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
