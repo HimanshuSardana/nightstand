@@ -3,6 +3,7 @@ package com.nightstand.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -187,9 +188,15 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
         ) {
             items.forEach { (index, label, icon) ->
                 val selected = tab == index
+                // Asymmetric on purpose: a symmetric slow spring leaves the
+                // outgoing pill visible for ~0.5s next to the incoming one.
                 val progress by animateFloatAsState(
                     targetValue = if (selected) 1f else 0f,
-                    animationSpec = spring(dampingRatio = 0.95f, stiffness = 260f),
+                    animationSpec = if (selected) {
+                        spring<Float>(dampingRatio = 0.95f, stiffness = 260f)
+                    } else {
+                        tween(durationMillis = 120)
+                    },
                     label = "tabIndicator-$index",
                 )
                 val iconTint = if (selected) {
