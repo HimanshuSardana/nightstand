@@ -243,7 +243,10 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
     }
 
     suspend fun saveSelection(captured: androidx.pdf.selection.Selection?) {
-        val doc = pdfDocument ?: run {
+        // Read the holder, not the composition-captured pdfDocument: the
+        // selection-menu preparer is registered once in the PdfView factory
+        // and would otherwise keep the first-pass (null) document forever.
+        val doc = documentHolder.value ?: run {
             android.util.Log.w("NightstandPdf", "saveSelection: no document")
             return
         }
@@ -677,6 +680,7 @@ private class HighlightOverlayView(context: android.content.Context) : View(cont
             paint.color = rect.colorArgb
             canvas.drawRect(tmpRect, paint)
         }
+        drawHandles(canvas, view)
     }
 
     // PdfView alpha18 selection handles render invisibly; draw our own at
@@ -684,19 +688,35 @@ private class HighlightOverlayView(context: android.content.Context) : View(cont
     private fun drawHandles(canvas: Canvas, pdfView: androidx.pdf.view.PdfView) {
         if (selectionRects.isEmpty()) return
         val density = resources.displayMetrics.density
-        val radius = 11f * density
-        handlePaint.color = handleColorArgb
+        val radius = 10f * density
         val first = selectionRects.first()
         val last = selectionRects.last()
         val start = pdfView.pdfToViewPoint(PdfPoint(first.pageNum, first.left, first.top)) ?: return
         val end = pdfView.pdfToViewPoint(PdfPoint(last.pageNum, last.right, last.bottom)) ?: return
-        canvas.drawCircle(start.x, start.y - radius * 0.55f, radius, handlePaint)
-        canvas.drawCircle(end.x, end.y - radius * 0.55f, radius, handlePaint)
+        handlePaint.color = handleColorArgb
+        drawTeardrop(canvas, start.x, start.y, radius)
+        drawTeardrop(canvas, end.x, end.y, radius)
+    }
+
+    private fun drawTeardrop(canvas: Canvas, tipX: Float, tipY: Float, radius: Float) {
+        val density = resources.displayMetrics.density
+        val centerY = tipY + radius * 0.95f
+        val path = android.graphics.Path().apply {
+            moveTo(tipX, tipY)
+            lineTo(tipX - radius * 0.55f, centerY - radius * 0.35f)
+            addArc(
+                RectF(tipX - radius, centerY - radius, tipX + radius, centerY + radius),
+                180f, 360f,
+            )
+            lineTo(tipX, tipY)
+            close()
+        }
+        canvas.drawPath(path, handlePaint)
         handlePaint.color = android.graphics.Color.WHITE
         handlePaint.style = Paint.Style.STROKE
-        handlePaint.strokeWidth = 2f * density
-        canvas.drawCircle(start.x, start.y - radius * 0.55f, radius, handlePaint)
-        canvas.drawCircle(end.x, end.y - radius * 0.55f, radius, handlePaint)
+        handlePaint.strokeWidth = 1.5f * density
+        canvas.drawPath(path, handlePaint)
         handlePaint.style = Paint.Style.FILL
+        handlePaint.color = handleColorArgb
     }
 }
