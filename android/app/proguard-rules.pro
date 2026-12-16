@@ -1,0 +1,5 @@
+# PDFBox references an optional JPEG2000 decoder that is not bundled.
+-dontwarn com.gemalto.jp2.**
+
+# PDFBox loads cmap/font resources by name at runtime.
+-keep class com.tom_roush.pdfbox.** { *; }
