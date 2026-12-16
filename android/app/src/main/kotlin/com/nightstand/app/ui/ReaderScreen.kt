@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -187,7 +187,7 @@ internal fun ReaderTopBar(
             }
             if (onContents != null) {
                 IconButton(onClick = onContents) {
-                    Icon(Icons.Filled.List, "Contents", tint = theme.ink)
+                    Icon(Icons.AutoMirrored.Filled.List, "Contents", tint = theme.ink)
                 }
             }
             IconButton(onClick = onSettings) {
