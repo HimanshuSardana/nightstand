@@ -158,8 +158,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
     }
 
     var showChrome by remember { mutableStateOf(true) }
-    var theme by remember { mutableStateOf(ReaderTheme.Night) }
-    var showSettings by remember { mutableStateOf(false) }
+    val theme = currentReaderTheme()
     var showContents by remember { mutableStateOf(false) }
     var dragPage by remember { mutableStateOf<Float?>(null) }
     var zoomedPage by remember { mutableStateOf<Int?>(null) }
@@ -238,7 +237,6 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
                     theme = theme,
                     onBack = onBack,
                     onContents = { showContents = true },
-                    onSettings = { showSettings = true },
                 )
             }
             Box(Modifier.align(Alignment.BottomCenter)) {
@@ -288,17 +286,6 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
             }
         }
-    }
-
-    if (showSettings) {
-        ReaderSettingsDialog(
-            theme = theme,
-            fontScale = 1f,
-            showFontScale = false,
-            onThemeChange = { theme = it },
-            onFontScaleChange = {},
-            onDismiss = { showSettings = false },
-        )
     }
 
     pendingHighlight?.let { pending ->

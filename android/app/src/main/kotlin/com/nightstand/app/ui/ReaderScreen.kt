@@ -24,10 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
+import com.nightstand.app.data.ServerConfig
 import java.io.File
 
 enum class ReaderTheme(val label: String, val background: Color, val ink: Color, val muted: Color) {
@@ -76,6 +75,12 @@ val HighlightColors = listOf(
 
 fun highlightColor(name: String): Color =
     HighlightColors.firstOrNull { it.first == name }?.second ?: HighlightColors.first().second
+
+@Composable
+fun currentReaderTheme(): ReaderTheme {
+    val key = ServerConfig.readerThemeKey
+    return ReaderTheme.entries.firstOrNull { it.name.equals(key, ignoreCase = true) } ?: ReaderTheme.Night
+}
 
 @Composable
 internal fun HighlightColorDialog(
@@ -247,7 +252,6 @@ internal fun ReaderTopBar(
     theme: ReaderTheme,
     onBack: () -> Unit,
     onContents: (() -> Unit)?,
-    onSettings: () -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
     Column(
@@ -281,9 +285,6 @@ internal fun ReaderTopBar(
                 IconButton(onClick = onContents) {
                     Icon(Icons.AutoMirrored.Filled.List, "Contents", tint = theme.ink)
                 }
-            }
-            IconButton(onClick = onSettings) {
-                Icon(Icons.Filled.Settings, "Reader settings", tint = theme.ink)
             }
         }
         LinearProgressIndicator(
@@ -330,50 +331,6 @@ internal fun ReaderBottomBar(
             modifier = Modifier.padding(horizontal = 20.dp),
         )
     }
-}
-
-@Composable
-internal fun ReaderSettingsDialog(
-    theme: ReaderTheme,
-    fontScale: Float,
-    onThemeChange: (ReaderTheme) -> Unit,
-    onFontScaleChange: (Float) -> Unit,
-    onDismiss: () -> Unit,
-    showFontScale: Boolean = true,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Reading") },
-        text = {
-            Column {
-                Row {
-                    ReaderTheme.entries.forEach { option ->
-                        FilterChip(
-                            selected = theme == option,
-                            onClick = { onThemeChange(option) },
-                            label = { Text(option.label) },
-                            modifier = Modifier.padding(end = 6.dp),
-                        )
-                    }
-                }
-                if (showFontScale) {
-                    Spacer(Modifier.height(16.dp))
-                    Text("Text size", style = MaterialTheme.typography.labelLarge)
-                    Slider(
-                        value = fontScale,
-                        onValueChange = onFontScaleChange,
-                        valueRange = 0.85f..1.45f,
-                    )
-                    Text(
-                        "${(fontScale * 17).toInt()} pt",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
 }
 
 @Composable

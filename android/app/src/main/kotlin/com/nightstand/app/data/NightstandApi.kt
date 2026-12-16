@@ -2,6 +2,7 @@ package com.nightstand.app.data
 
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
@@ -380,6 +381,10 @@ object ServerConfig {
         private set
     var pdfDirection by mutableStateOf(PdfDirection.Horizontal)
         private set
+    var readerThemeKey by mutableStateOf("night")
+        private set
+    var readerFontScale by mutableFloatStateOf(1f)
+        private set
 
     fun init(context: android.content.Context) {
         prefs = context.getSharedPreferences("nightstand", android.content.Context.MODE_PRIVATE)
@@ -387,6 +392,8 @@ object ServerConfig {
         dynamicColor = prefs.getBoolean("dynamic_color", true)
         val directionKey = prefs.getString("pdf_direction", PdfDirection.Horizontal.key)
         pdfDirection = PdfDirection.entries.firstOrNull { it.key == directionKey } ?: PdfDirection.Horizontal
+        readerThemeKey = prefs.getString("reader_theme", "night") ?: "night"
+        readerFontScale = prefs.getFloat("reader_font_scale", 1f)
         Api.updateBaseUrl(baseUrl)
     }
 
@@ -405,5 +412,15 @@ object ServerConfig {
     fun updatePdfDirection(direction: PdfDirection) {
         prefs.edit().putString("pdf_direction", direction.key).apply()
         pdfDirection = direction
+    }
+
+    fun updateReaderTheme(key: String) {
+        prefs.edit().putString("reader_theme", key).apply()
+        readerThemeKey = key
+    }
+
+    fun updateReaderFontScale(scale: Float) {
+        prefs.edit().putFloat("reader_font_scale", scale).apply()
+        readerFontScale = scale
     }
 }
