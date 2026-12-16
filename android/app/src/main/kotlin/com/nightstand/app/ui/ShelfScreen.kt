@@ -15,12 +15,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items as rowItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -79,15 +77,13 @@ fun ShelfScreen(
 
     LaunchedEffect(baseUrl, reloadKey) { load() }
 
-    val visible = (books ?: emptyList()).filter { book ->
-        query.isBlank() ||
-            book.title.contains(query, ignoreCase = true) ||
-            book.author.contains(query, ignoreCase = true)
-    }
-    val continueReading = (books ?: emptyList())
-        .filter { it.progress.percent > 0 && it.progress.percent < 0.995 }
+    val visible = (books ?: emptyList())
+        .filter { book ->
+            query.isBlank() ||
+                book.title.contains(query, ignoreCase = true) ||
+                book.author.contains(query, ignoreCase = true)
+        }
         .sortedByDescending { it.progress.updatedAt.orEmpty() }
-        .take(6)
 
     when {
         books == null && failure != null -> CenteredMessage(
@@ -112,27 +108,6 @@ fun ShelfScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            if (continueReading.isNotEmpty() && query.isBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column {
-                        Text(
-                            "Continue reading",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            rowItems(continueReading, key = { it.id }) { book ->
-                                ContinueCard(
-                                    book = book,
-                                    onClick = { onOpenBook(book) },
-                                    onLongClick = { pendingDelete = book },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
             if (failure != null) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
@@ -300,37 +275,5 @@ private fun BookCard(book: Book, onClick: () -> Unit, onLongClick: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ContinueCard(book: Book, onClick: () -> Unit, onLongClick: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
-    Column(
-        modifier = Modifier
-            .width(104.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                },
-            ),
-    ) {
-        Cover(book, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
-        Spacer(Modifier.height(6.dp))
-        Text(
-            book.title,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            "${book.progress.displayPercent}%",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
