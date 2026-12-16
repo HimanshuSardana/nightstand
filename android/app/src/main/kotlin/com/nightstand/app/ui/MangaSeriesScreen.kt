@@ -1,6 +1,8 @@
 package com.nightstand.app.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,19 +18,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.UnfoldLess
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,6 +45,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -63,6 +72,7 @@ fun MangaSeriesScreen(
     var refreshKey by remember { mutableIntStateOf(0) }
     var continueBusy by remember { mutableStateOf(false) }
     var likeBusy by remember { mutableStateOf(false) }
+    var selectedChapter by remember { mutableStateOf<MangaChapter?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(seriesId, refreshKey) {
@@ -76,6 +86,24 @@ fun MangaSeriesScreen(
             failure = e.message ?: "could not read this series"
         }
         loading = false
+    }
+
+    fun applyRead(ids: Set<String>, read: Boolean) {
+        if (ids.isEmpty()) return
+        chapters = chapters.map { if (it.id in ids) it.copy(read = read) else it }
+        scope.launch {
+            var failed = false
+            for (id in ids) {
+                try {
+                    Api.setChapterRead(id, read)
+                } catch (e: Exception) {
+                    failed = true
+                }
+            }
+            if (failed) {
+                runCatching { Api.listChapters(seriesId) }.onSuccess { chapters = it }
+            }
+        }
     }
 
     Scaffold(
@@ -265,46 +293,108 @@ fun MangaSeriesScreen(
                     ChapterRow(
                         chapter = chapter,
                         onClick = { onOpenChapter(chapter.id, seriesId) },
-                        onToggleRead = {
-                            scope.launch {
-                                runCatching { Api.setChapterRead(chapter.id, !chapter.read) }
-                                    .onSuccess { updated ->
-                                        chapters = chapters.map { if (it.id == updated.id) updated else it }
-                                    }
-                            }
-                        },
+                        onLongClick = { selectedChapter = chapter },
                     )
                 }
             }
         }
     }
+
+    selectedChapter?.let { chapter ->
+        val index = chapters.indexOfFirst { it.id == chapter.id }
+        val aboveUnread = if (index > 0) chapters.take(index).filter { !it.read } else emptyList()
+        val belowUnread = if (index >= 0 && index < chapters.lastIndex) {
+            chapters.drop(index + 1).filter { !it.read }
+        } else {
+            emptyList()
+        }
+        val number = if (chapter.number % 1.0 == 0.0) {
+            chapter.number.toInt().toString()
+        } else {
+            chapter.number.toString()
+        }
+        ModalBottomSheet(
+            onDismissRequest = { selectedChapter = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(
+                    "Chapter $number · ${chapter.title}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+                ChapterActionRow(
+                    icon = { Icon(Icons.Filled.Check, contentDescription = null) },
+                    label = if (chapter.read) "Mark as unread" else "Mark as read",
+                    onClick = {
+                        selectedChapter = null
+                        applyRead(setOf(chapter.id), !chapter.read)
+                    },
+                )
+                ChapterActionRow(
+                    icon = { Icon(Icons.Filled.UnfoldLess, contentDescription = null) },
+                    label = "Mark all above as read",
+                    enabled = aboveUnread.isNotEmpty(),
+                    onClick = {
+                        selectedChapter = null
+                        applyRead(aboveUnread.map { it.id }.toSet(), true)
+                    },
+                )
+                ChapterActionRow(
+                    icon = { Icon(Icons.Filled.UnfoldMore, contentDescription = null) },
+                    label = "Mark all below as read",
+                    enabled = belowUnread.isNotEmpty(),
+                    onClick = {
+                        selectedChapter = null
+                        applyRead(belowUnread.map { it.id }.toSet(), true)
+                    },
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChapterRow(
     chapter: MangaChapter,
     onClick: () -> Unit,
-    onToggleRead: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val number = if (chapter.number % 1.0 == 0.0) chapter.number.toInt().toString() else chapter.number.toString()
+    val haptics = LocalHapticFeedback.current
+    val titleColor = if (chapter.read) {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            )
+            .padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 16.dp),
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 "$number · ${chapter.title}",
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (chapter.read) FontWeight.Normal else FontWeight.Medium,
+                fontWeight = FontWeight.Normal,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                color = if (chapter.read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                color = titleColor,
             )
             val detail = when {
-                chapter.read -> "Read"
                 chapter.lastPageRead > 0 -> "Page ${chapter.lastPageRead + 1}"
                 else -> chapter.scanlator
             }
@@ -312,12 +402,38 @@ private fun ChapterRow(
                 Text(
                     detail,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = titleColor.copy(alpha = 0.75f),
                 )
             }
         }
-        TextButton(onClick = onToggleRead) {
-            Text(if (chapter.read) "Read" else "Unread")
+    }
+}
+
+@Composable
+private fun ChapterActionRow(
+    icon: @Composable () -> Unit,
+    label: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val tint = if (enabled) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 14.dp),
+    ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            value = androidx.compose.material3.LocalContentColor provides tint,
+        ) {
+            icon()
         }
+        Spacer(Modifier.width(16.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = tint)
     }
 }
