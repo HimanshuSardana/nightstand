@@ -25,7 +25,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,11 +47,16 @@ import com.nightstand.app.data.ServerConfig
 import kotlinx.coroutines.launch
 
 @Composable
-fun ShelfScreen(onOpenBook: (Book) -> Unit, onAddBook: () -> Unit, reloadKey: Int = 0) {
+fun ShelfScreen(
+    onOpenBook: (Book) -> Unit,
+    onAddBook: () -> Unit,
+    reloadKey: Int = 0,
+    query: String = "",
+    onQueryChange: (String) -> Unit = {},
+) {
     val baseUrl = ServerConfig.baseUrl
     var books by remember { mutableStateOf<List<Book>?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
-    var query by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
@@ -99,15 +103,6 @@ fun ShelfScreen(onOpenBook: (Book) -> Unit, onAddBook: () -> Unit, reloadKey: In
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text("Search the shelf") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
             if (continueReading.isNotEmpty() && query.isBlank()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column {
