@@ -57,6 +57,9 @@ import com.nightstand.app.data.Api
 import com.nightstand.app.data.MangaChapter
 import com.nightstand.app.data.MangaSeries
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -394,10 +397,14 @@ private fun ChapterRow(
                 overflow = TextOverflow.Ellipsis,
                 color = titleColor,
             )
-            val detail = when {
-                chapter.lastPageRead > 0 -> "Page ${chapter.lastPageRead + 1}"
-                else -> chapter.scanlator
+            val dateText = formatChapterDate(chapter.dateUpload)
+            val pageText = if (chapter.lastPageRead > 0 && !chapter.read) {
+                "Page ${chapter.lastPageRead + 1}"
+            } else {
+                null
             }
+            val detail = listOfNotNull(dateText, pageText).joinToString(" · ")
+                .ifBlank { chapter.scanlator.orEmpty() }
             if (!detail.isNullOrBlank()) {
                 Text(
                     detail,
@@ -436,4 +443,11 @@ private fun ChapterActionRow(
         Spacer(Modifier.width(16.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge, color = tint)
     }
+}
+
+
+private fun formatChapterDate(epochMillis: Long): String? {
+    if (epochMillis <= 0) return null
+    val millis = if (epochMillis < 100_000_000_000L) epochMillis * 1000 else epochMillis
+    return SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(millis))
 }

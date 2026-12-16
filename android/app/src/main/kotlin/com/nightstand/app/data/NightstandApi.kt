@@ -146,6 +146,7 @@ object Api {
         scanlator = o.optString("scanlator").ifBlank { null },
         lastPageRead = o.optInt("lastPageRead", -1),
         read = o.optBoolean("read"),
+        dateUpload = o.optLong("dateUpload", 0),
     )
 
     suspend fun listBooks(): List<Book> {
