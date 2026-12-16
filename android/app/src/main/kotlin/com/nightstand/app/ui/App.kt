@@ -118,7 +118,12 @@ fun NightstandApp() {
                         reloadKey = shelfReload,
                     )
                     1 -> MangaScreen(onOpenSeries = { route = Route.MangaSeries(it) })
-                    else -> Placeholder("Add a book")
+                    else -> AddScreen(
+                        onBookAdded = {
+                            shelfReload++
+                            tab = 0
+                        },
+                    )
                 }
             }
         }
