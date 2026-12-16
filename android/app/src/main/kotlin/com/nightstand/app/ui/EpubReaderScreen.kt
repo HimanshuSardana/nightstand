@@ -1,5 +1,18 @@
 package com.nightstand.app.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.graphics.Typeface
+import android.os.Build
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.BackgroundColorSpan
+import android.util.TypedValue
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MotionEvent
+import android.widget.TextView
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,9 +45,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +63,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -78,7 +95,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
     var document by remember(book.id) { mutableStateOf<EpubDocument?>(null) }
     var parseError by remember(book.id) { mutableStateOf<String?>(null) }
     var highlights by remember(book.id) { mutableStateOf<List<Highlight>>(emptyList()) }
-    var pendingBlock by remember { mutableStateOf<PendingEpubBlock?>(null) }
+    var editHighlight by remember { mutableStateOf<Highlight?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(book.id) {
@@ -143,6 +160,28 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
     val fontScale = ServerConfig.readerFontScale
     var showContents by remember { mutableStateOf(false) }
     var dragOverall by remember { mutableStateOf<Float?>(null) }
+    fun createHighlight(start: Int, end: Int, blockIndex: Int, block: com.nightstand.app.data.EpubBlock, spineIndex: Int) {
+        val s0 = start.coerceIn(0, block.text.length)
+        val e0 = end.coerceIn(s0, block.text.length)
+        if (e0 <= s0) return
+        val selectedText = block.text.substring(s0, e0)
+        val path = block.domPath.ifBlank { "/4" }
+        val spine = "/6/${2 * (spineIndex + 1)}"
+        val cfi = "epubcfi($spine!$path/1:$s0,$spine!$path/1:$e0)"
+        val anchor = JSONObject()
+            .put("cfi", cfi)
+            .put("chapter", chapterIndex)
+            .put("block", blockIndex)
+            .put("start", s0)
+            .put("end", e0)
+        scope.launch {
+            runCatching { Api.createHighlight(book.id, anchor, selectedText.take(2000), ServerConfig.highlightColorName) }
+                .onSuccess { created -> highlights = highlights + created }
+                .onFailure { error ->
+                    Toast.makeText(context, error.message ?: "could not save the highlight", Toast.LENGTH_SHORT).show()
+                }
+        }
+    }
 
     val chapter = doc.chapters[chapterIndex]
 
@@ -219,41 +258,24 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                                 color = ink,
                             )
                         }
-                        val existing = highlights.firstOrNull {
+                        val blockHighlights = highlights.filter {
                             it.chapter == chapterIndex && it.block == blockIndex
                         }
-                        val shape = RoundedCornerShape(6.dp)
-                        Box(
+                        EpubBlockText(
+                            text = block.text,
+                            heading = heading,
+                            fontScale = fontScale,
+                            ink = ink,
+                            selectionColor = MaterialTheme.colorScheme.primary.toArgb(),
+                            highlights = blockHighlights,
+                            onCreateHighlight = { start, end ->
+                                createHighlight(start, end, blockIndex, block, chapter.spineIndex)
+                            },
+                            onTapHighlight = { editHighlight = it },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = if (heading > 0) 22.dp else 20.dp)
-                                .clip(shape)
-                                .then(
-                                    if (existing != null) {
-                                        Modifier.background(
-                                            highlightColor(existing.color).copy(alpha = 0.35f),
-                                            shape,
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .pointerInput(chapterIndex, blockIndex) {
-                                    detectTapGestures(onLongPress = {
-                                        pendingBlock = PendingEpubBlock(chapterIndex, blockIndex, block.text)
-                                    })
-                                },
-                        ) {
-                            Text(
-                                block.text,
-                                style = style,
-                                textAlign = TextAlign.Start,
-                                modifier = Modifier.padding(
-                                    horizontal = if (existing != null) 8.dp else 0.dp,
-                                    vertical = if (existing != null) 6.dp else 0.dp,
-                                ),
-                            )
-                        }
+                                .padding(bottom = if (heading > 0) 22.dp else 20.dp),
+                        )
                     }
                 }
                 TextButton(
@@ -327,82 +349,184 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
         }
     }
 
-    pendingBlock?.let { pending ->
-        val docChapter = doc.chapters.getOrNull(pending.chapterIndex)
-        val block = docChapter?.blocks?.getOrNull(pending.blockIndex)
-        if (docChapter != null && block != null) {
-            val existing = highlights.firstOrNull {
-                it.chapter == pending.chapterIndex && it.block == pending.blockIndex
-            }
-            val deleteAction: (() -> Unit)? = existing?.let { highlight ->
-                {
-                    pendingBlock = null
+    editHighlight?.let { target ->
+        val targetBlock = doc.chapters.getOrNull(chapterIndex)?.blocks?.getOrNull(target.block ?: -1)
+        HighlightColorDialog(
+            preview = target.text.ifBlank { targetBlock?.text },
+            currentColor = target.color,
+            onPick = { colorName ->
+                editHighlight = null
+                if (target.color != colorName) {
                     scope.launch {
-                        runCatching { Api.deleteHighlight(highlight.id) }
-                            .onSuccess { highlights = highlights.filterNot { it.id == highlight.id } }
+                        runCatching { Api.updateHighlightColor(target.id, colorName) }
+                            .onSuccess { updated ->
+                                highlights = highlights.map { if (it.id == updated.id) updated else it }
+                            }
                             .onFailure { error ->
                                 Toast.makeText(
                                     context,
-                                    error.message ?: "could not delete the highlight",
+                                    error.message ?: "could not update the highlight",
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             }
                     }
                 }
-            }
-            HighlightColorDialog(
-                preview = pending.text,
-                currentColor = existing?.color,
-                onPick = { colorName ->
-                    pendingBlock = null
-                    if (existing != null) {
-                        if (existing.color != colorName) {
-                            scope.launch {
-                                runCatching { Api.updateHighlightColor(existing.id, colorName) }
-                                    .onSuccess { updated ->
-                                        highlights = highlights.map { if (it.id == updated.id) updated else it }
-                                    }
-                                    .onFailure { error ->
-                                        Toast.makeText(
-                                            context,
-                                            error.message ?: "could not update the highlight",
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    }
-                            }
+            },
+            onDismiss = { editHighlight = null },
+            onDelete = {
+                editHighlight = null
+                scope.launch {
+                    runCatching { Api.deleteHighlight(target.id) }
+                        .onSuccess { highlights = highlights.filterNot { it.id == target.id } }
+                        .onFailure { error ->
+                            Toast.makeText(
+                                context,
+                                error.message ?: "could not delete the highlight",
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         }
-                    } else {
-                        val docPath = block.domPath.ifBlank { "/4" }
-                        val spine = "/6/${2 * (docChapter.spineIndex + 1)}"
-                        val cfi = "epubcfi($spine!$docPath/1:0,$spine!$docPath/1:${block.text.length.coerceAtLeast(1)})"
-                        val anchor = JSONObject()
-                            .put("cfi", cfi)
-                            .put("chapter", pending.chapterIndex)
-                            .put("block", pending.blockIndex)
-                        scope.launch {
-                            runCatching {
-                                Api.createHighlight(book.id, anchor, block.text.take(2000), colorName)
-                            }
-                                .onSuccess { created -> highlights = highlights + created }
-                                .onFailure { error ->
-                                    Toast.makeText(
-                                        context,
-                                        error.message ?: "could not save the highlight",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                        }
-                    }
-                },
-                onDismiss = { pendingBlock = null },
-                onDelete = deleteAction,
-            )
-        }
+                }
+            },
+        )
     }
+
 }
 
-private data class PendingEpubBlock(
-    val chapterIndex: Int,
-    val blockIndex: Int,
-    val text: String,
-)
+@Composable
+private fun EpubBlockText(
+    text: String,
+    heading: Int,
+    fontScale: Float,
+    ink: androidx.compose.ui.graphics.Color,
+    selectionColor: Int,
+    highlights: List<Highlight>,
+    onCreateHighlight: (Int, Int) -> Unit,
+    onTapHighlight: (Highlight) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentHighlights by rememberUpdatedState(highlights)
+    val currentOnCreate by rememberUpdatedState(onCreateHighlight)
+    val currentOnTap by rememberUpdatedState(onTapHighlight)
+    val key = remember(text, heading, fontScale, ink, highlights) {
+        buildString {
+            append(text.hashCode()).append('|').append(heading).append('|').append(fontScale)
+            append('|').append(ink).append('|')
+            highlights.forEach {
+                append(it.id).append(':').append(it.color).append(':')
+                    .append(it.startOffset).append('-').append(it.endOffset).append(';')
+            }
+        }
+    }
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            val textView = TextView(ctx)
+            var downTime = 0L
+            var downX = 0f
+            var downY = 0f
+            textView.setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downTime = event.eventTime
+                        downX = event.x
+                        downY = event.y
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        val dt = event.eventTime - downTime
+                        val dx = event.x - downX
+                        val dy = event.y - downY
+                        if (dt < 250 && dx * dx + dy * dy < 24 * 24) {
+                            val tv = view as TextView
+                            val layout = tv.layout
+                            if (layout != null) {
+                                val x = event.x - tv.totalPaddingLeft + tv.scrollX
+                                val y = event.y - tv.totalPaddingTop + tv.scrollY
+                                val line = layout.getLineForVertical(y.coerceAtLeast(0f).toInt())
+                                val offset = layout.getOffsetForHorizontal(line, x)
+                                val hit = currentHighlights.firstOrNull { h ->
+                                    val s0 = h.startOffset ?: 0
+                                    val e0 = h.endOffset ?: text.length
+                                    offset in s0 until e0
+                                }
+                                if (hit != null) currentOnTap(hit)
+                            }
+                        }
+                    }
+                }
+                false
+            }
+            textView.customSelectionActionModeCallback = object : ActionMode.Callback {
+                override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                    menu.add(0, 1, 0, "Highlight")
+                    menu.add(0, 2, 0, android.R.string.copy)
+                    menu.add(0, 3, 0, android.R.string.selectAll)
+                    return true
+                }
+
+                override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
+
+                override fun onActionItemClicked(mode: ActionMode, item: android.view.MenuItem): Boolean {
+                    val tv = textView
+                    val start = tv.selectionStart
+                    val end = tv.selectionEnd
+                    return when (item.itemId) {
+                        1 -> {
+                            if (start >= 0 && end > start) currentOnCreate(start, end)
+                            mode.finish()
+                            true
+                        }
+                        2 -> {
+                            if (start >= 0 && end > start) {
+                                val clipboard = tv.context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText(null, tv.text.subSequence(start, end)))
+                            }
+                            mode.finish()
+                            true
+                        }
+                        3 -> {
+                            android.text.Selection.setSelection(tv.text as android.text.Spannable, 0, tv.text.length)
+                            true
+                        }
+                        else -> false
+                    }
+                }
+
+                override fun onDestroyActionMode(mode: ActionMode) = Unit
+            }
+            textView
+        },
+        update = { view ->
+            if (view.tag != key) {
+                view.tag = key
+                view.typeface = if (heading > 0) {
+                    Typeface.create(Typeface.SERIF, Typeface.BOLD)
+                } else {
+                    Typeface.SERIF
+                }
+                val sizeSp = if (heading > 0) {
+                    (27f - heading * 2f).coerceAtLeast(18f) * fontScale
+                } else {
+                    19f * fontScale
+                }
+                view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+                view.setTextColor(ink.toArgb())
+                view.highlightColor = selectionColor
+                view.setLineSpacing(0f, if (heading > 0) 1.15f else 1.35f)
+                view.setTextIsSelectable(true)
+                val builder = SpannableStringBuilder(text)
+                highlights.forEach { h ->
+                    val s0 = (h.startOffset ?: 0).coerceIn(0, text.length)
+                    val e0 = (h.endOffset ?: text.length).coerceIn(s0, text.length)
+                    if (e0 > s0) {
+                        builder.setSpan(
+                            BackgroundColorSpan(highlightColor(h.color).copy(alpha = 0.45f).toArgb()),
+                            s0, e0, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                        )
+                    }
+                }
+                view.text = builder
+            }
+        },
+    )
+}
+

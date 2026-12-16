@@ -188,6 +188,8 @@ object Api {
             chapter = anchor?.optInt("chapter")?.takeIf { anchor.has("chapter") },
             block = anchor?.optInt("block")?.takeIf { anchor.has("block") },
             cfi = anchor?.optString("cfi")?.ifBlank { null },
+            startOffset = anchor?.optInt("start")?.takeIf { anchor.has("start") },
+            endOffset = anchor?.optInt("end")?.takeIf { anchor.has("end") },
         )
     }
 
