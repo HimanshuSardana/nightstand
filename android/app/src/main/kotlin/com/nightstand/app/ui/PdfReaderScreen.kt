@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,11 +38,18 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -67,12 +76,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
 import com.nightstand.app.data.Highlight
 import com.nightstand.app.data.PdfDirection
 import com.nightstand.app.data.PdfDocumentData
+import com.nightstand.app.data.PdfWord
 import com.nightstand.app.data.ServerConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -172,13 +183,42 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
     var dragPage by remember { mutableStateOf<Float?>(null) }
     var zoomedPage by remember { mutableStateOf<Int?>(null) }
     var highlights by remember(book.id) { mutableStateOf<List<Highlight>>(emptyList()) }
-    var pendingHighlight by remember { mutableStateOf<PendingPdfHighlight?>(null) }
+    var editHighlight by remember { mutableStateOf<Highlight?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val direction = ServerConfig.pdfDirection
 
     LaunchedEffect(book.id) {
         runCatching { Api.listHighlights(book.id) }.onSuccess { highlights = it }
+    }
+
+    fun createPdfHighlight(pageIndex: Int, rects: List<List<Float>>, text: String) {
+        val rectsJson = JSONArray()
+        rects.forEach { r -> rectsJson.put(JSONArray(r.map { it.toDouble() })) }
+        val anchor = JSONObject().put("page", pageIndex + 1).put("rects", rectsJson)
+        scope.launch {
+            runCatching { Api.createHighlight(book.id, anchor, text.take(2000), ServerConfig.highlightColorName) }
+                .onSuccess { created -> highlights = highlights + created }
+                .onFailure { error ->
+                    Toast.makeText(context, error.message ?: "could not save the highlight", Toast.LENGTH_SHORT).show()
+                }
+        }
+    }
+
+    fun createWordsHighlight(pageIndex: Int, words: List<PdfWord>) {
+        if (words.isEmpty()) return
+        val merged = mutableListOf<List<Float>>()
+        var curL = words[0].left; var curT = words[0].top; var curR = words[0].right; var curB = words[0].bottom
+        for (w in words.drop(1)) {
+            if (kotlin.math.abs(w.top - curT) < 0.004f) {
+                curR = maxOf(curR, w.right); curB = maxOf(curB, w.bottom); curT = minOf(curT, w.top)
+            } else {
+                merged.add(listOf(curL, curT, curR - curL, curB - curT))
+                curL = w.left; curT = w.top; curR = w.right; curB = w.bottom
+            }
+        }
+        merged.add(listOf(curL, curT, curR - curL, curB - curT))
+        createPdfHighlight(pageIndex, merged, words.joinToString(" ") { it.text })
     }
 
     val initialPage = ((book.progress.page ?: 1) - 1).coerceIn(0, pdf.pageCount - 1)
@@ -215,7 +255,15 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
                         pdf = pdf,
                         pageIndex = pageIndex,
                         highlights = highlights.filter { it.page == pageIndex + 1 && it.rects.isNotEmpty() },
-                        onHighlight = { rect -> pendingHighlight = PendingPdfHighlight(pageIndex, rect) },
+                        onHighlightWords = { selected -> createWordsHighlight(pageIndex, selected) },
+                        onHighlightRect = { rect ->
+                            createPdfHighlight(
+                                pageIndex,
+                                listOf(listOf(rect.left, rect.top, rect.width, rect.height)),
+                                "",
+                            )
+                        },
+                        onTapHighlight = { editHighlight = it },
                         onZoomed = { zoomed -> zoomedPage = if (zoomed) pageIndex else null },
                     )
                 }
@@ -230,7 +278,15 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
                         pdf = pdf,
                         pageIndex = pageIndex,
                         highlights = highlights.filter { it.page == pageIndex + 1 && it.rects.isNotEmpty() },
-                        onHighlight = { rect -> pendingHighlight = PendingPdfHighlight(pageIndex, rect) },
+                        onHighlightWords = { selected -> createWordsHighlight(pageIndex, selected) },
+                        onHighlightRect = { rect ->
+                            createPdfHighlight(
+                                pageIndex,
+                                listOf(listOf(rect.left, rect.top, rect.width, rect.height)),
+                                "",
+                            )
+                        },
+                        onTapHighlight = { editHighlight = it },
                         onZoomed = { zoomed -> zoomedPage = if (zoomed) pageIndex else null },
                     )
                 }
@@ -351,52 +407,47 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
         }
     }
 
-    pendingHighlight?.let { pending ->
+    editHighlight?.let { target ->
         HighlightColorDialog(
-            preview = "Page ${pending.pageIndex + 1} selection",
+            preview = target.text.ifBlank { null },
+            currentColor = target.color,
             onPick = { colorName ->
-                val rect = pending.rect
-                val anchor = JSONObject()
-                    .put("page", pending.pageIndex + 1)
-                    .put(
-                        "rects",
-                        JSONArray().put(
-                            JSONArray(
-                                listOf(
-                                    rect.left.toDouble(),
-                                    rect.top.toDouble(),
-                                    rect.width.toDouble(),
-                                    rect.height.toDouble(),
-                                ),
-                            ),
-                        ),
-                    )
-                pendingHighlight = null
+                editHighlight = null
+                if (target.color != colorName) {
+                    scope.launch {
+                        runCatching { Api.updateHighlightColor(target.id, colorName) }
+                            .onSuccess { updated ->
+                                highlights = highlights.map { if (it.id == updated.id) updated else it }
+                            }
+                            .onFailure { error ->
+                                Toast.makeText(context, error.message ?: "could not update the highlight", Toast.LENGTH_SHORT).show()
+                            }
+                    }
+                }
+            },
+            onDismiss = { editHighlight = null },
+            onDelete = {
+                editHighlight = null
                 scope.launch {
-                    runCatching { Api.createHighlight(book.id, anchor, "", colorName) }
-                        .onSuccess { created -> highlights = highlights + created }
+                    runCatching { Api.deleteHighlight(target.id) }
+                        .onSuccess { highlights = highlights.filterNot { it.id == target.id } }
                         .onFailure { error ->
-                            Toast.makeText(
-                                context,
-                                error.message ?: "could not save the highlight",
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                            Toast.makeText(context, error.message ?: "could not delete the highlight", Toast.LENGTH_SHORT).show()
                         }
                 }
             },
-            onDismiss = { pendingHighlight = null },
         )
     }
 }
-
-private data class PendingPdfHighlight(val pageIndex: Int, val rect: Rect)
 
 @Composable
 private fun PdfPageView(
     pdf: NativePdf,
     pageIndex: Int,
     highlights: List<Highlight>,
-    onHighlight: (Rect) -> Unit,
+    onHighlightWords: (List<PdfWord>) -> Unit,
+    onHighlightRect: (Rect) -> Unit,
+    onTapHighlight: (Highlight) -> Unit,
     onZoomed: (Boolean) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -405,11 +456,21 @@ private fun PdfPageView(
         val bitmap by produceState<Bitmap?>(null, pageIndex, widthPx, pdf) {
             value = runCatching { pdf.render(pageIndex, widthPx) }.getOrNull()
         }
+        val words by produceState<List<PdfWord>>(emptyList(), pageIndex, pdf) {
+            value = withContext(Dispatchers.IO) {
+                runCatching { pdf.documentData?.wordsForPage(pageIndex) }.getOrNull().orEmpty()
+            }
+        }
         val page = bitmap
         var scale by remember(pageIndex) { mutableFloatStateOf(1f) }
         var offset by remember(pageIndex) { mutableStateOf(Offset.Zero) }
         var selection by remember(pageIndex) { mutableStateOf<Rect?>(null) }
+        var wordAnchor by remember(pageIndex) { mutableStateOf<Int?>(null) }
+        var wordHead by remember(pageIndex) { mutableStateOf<Int?>(null) }
+        var pendingRect by remember(pageIndex) { mutableStateOf<Rect?>(null) }
+        var showToolbar by remember(pageIndex) { mutableStateOf(false) }
         val accent = MaterialTheme.colorScheme.primary
+        val defaultFill = highlightColor(ServerConfig.highlightColorName).copy(alpha = 0.45f)
 
         if (page == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -424,6 +485,37 @@ private fun PdfPageView(
         val fitsByHeight = containerW / containerH > ratio
         val pageW = (if (fitsByHeight) containerH * ratio else containerW).dp
         val pageH = (if (fitsByHeight) containerH else containerW / ratio).dp
+
+        fun wordAt(pos: Offset, nodeW: Float, nodeH: Float): Int? {
+            if (words.isEmpty() || nodeW <= 0f || nodeH <= 0f) return null
+            val fx = pos.x / nodeW
+            val fy = pos.y / nodeH
+            val direct = words.indexOfFirst { w ->
+                fx >= w.left - 0.004f && fx <= w.right + 0.004f &&
+                    fy >= w.top - 0.006f && fy <= w.bottom + 0.006f
+            }
+            if (direct >= 0) return direct
+            var best = -1
+            var bestDist = Float.MAX_VALUE
+            words.forEachIndexed { index, w ->
+                val dx = fx - (w.left + w.right) / 2f
+                val dy = fy - (w.top + w.bottom) / 2f
+                val dist = dx * dx + dy * dy * 4f
+                if (dist < bestDist) {
+                    bestDist = dist
+                    best = index
+                }
+            }
+            return best.takeIf { it >= 0 }
+        }
+
+        val selectedWords: List<PdfWord> = if (wordAnchor != null && wordHead != null && words.isNotEmpty()) {
+            val lo = minOf(wordAnchor!!, wordHead!!).coerceIn(0, words.lastIndex)
+            val hi = maxOf(wordAnchor!!, wordHead!!).coerceIn(0, words.lastIndex)
+            words.subList(lo, hi + 1)
+        } else {
+            emptyList()
+        }
 
         Box(
             modifier = Modifier
@@ -460,41 +552,97 @@ private fun PdfPageView(
                         } while (event.changes.any { it.pressed })
                     }
                 }
-                .pointerInput(pageIndex, pageW, pageH) {
+                .pointerInput(pageIndex, pageW, pageH, words) {
                     val nodeSize = size
                     detectDragGesturesAfterLongPress(
                         onDragStart = { start ->
-                            selection = Rect(start.x, start.y, start.x, start.y)
+                            showToolbar = false
+                            pendingRect = null
+                            if (words.isNotEmpty()) {
+                                val idx = wordAt(start, nodeSize.width.toFloat(), nodeSize.height.toFloat())
+                                wordAnchor = idx
+                                wordHead = idx
+                                selection = null
+                            } else {
+                                wordAnchor = null
+                                wordHead = null
+                                selection = Rect(start.x, start.y, start.x, start.y)
+                            }
                         },
                         onDrag = { change, _ ->
                             change.consume()
-                            selection?.let { current ->
-                                val point = change.position
-                                selection = Rect(
-                                    minOf(current.left, point.x),
-                                    minOf(current.top, point.y),
-                                    maxOf(current.right, point.x),
-                                    maxOf(current.bottom, point.y),
-                                )
+                            if (words.isNotEmpty()) {
+                                wordHead = wordAt(change.position, nodeSize.width.toFloat(), nodeSize.height.toFloat())
+                                    ?: wordHead
+                            } else {
+                                selection?.let { current ->
+                                    val point = change.position
+                                    selection = Rect(
+                                        minOf(current.left, point.x),
+                                        minOf(current.top, point.y),
+                                        maxOf(current.right, point.x),
+                                        maxOf(current.bottom, point.y),
+                                    )
+                                }
                             }
                         },
                         onDragEnd = {
-                            val current = selection
-                            selection = null
-                            if (current != null && nodeSize.width > 0 && nodeSize.height > 0) {
-                                if (current.width > 8f && current.height > 8f) {
+                            if (words.isNotEmpty()) {
+                                if (wordAnchor != null && wordHead != null) {
+                                    showToolbar = true
+                                } else {
+                                    wordAnchor = null
+                                    wordHead = null
+                                }
+                            } else {
+                                val current = selection
+                                selection = null
+                                if (current != null && nodeSize.width > 0 && nodeSize.height > 0 &&
+                                    current.width > 8f && current.height > 8f
+                                ) {
                                     val x = (current.left / nodeSize.width).coerceIn(0f, 1f)
                                     val y = (current.top / nodeSize.height).coerceIn(0f, 1f)
                                     val width = (current.width / nodeSize.width).coerceIn(0f, 1f - x)
                                     val height = (current.height / nodeSize.height).coerceIn(0f, 1f - y)
                                     if (width > 0.005f && height > 0.005f) {
-                                        onHighlight(Rect(x, y, x + width, y + height))
+                                        pendingRect = Rect(x, y, x + width, y + height)
+                                        showToolbar = true
                                     }
                                 }
                             }
                         },
-                        onDragCancel = { selection = null },
+                        onDragCancel = {
+                            selection = null
+                            wordAnchor = null
+                            wordHead = null
+                            pendingRect = null
+                            showToolbar = false
+                        },
                     )
+                }
+                .pointerInput(pageIndex, pageW, pageH, highlights) {
+                    val nodeSize = size
+                    detectTapGestures(onTap = { pos ->
+                        if (nodeSize.width > 0 && nodeSize.height > 0) {
+                            val fx = pos.x / nodeSize.width
+                            val fy = pos.y / nodeSize.height
+                            val hit = highlights.firstOrNull { h ->
+                                h.rects.any { r ->
+                                    r.size == 4 &&
+                                        fx >= r[0] - 0.004f && fx <= r[0] + r[2] + 0.004f &&
+                                        fy >= r[1] - 0.006f && fy <= r[1] + r[3] + 0.006f
+                                }
+                            }
+                            if (hit != null) {
+                                onTapHighlight(hit)
+                            } else if (showToolbar) {
+                                showToolbar = false
+                                wordAnchor = null
+                                wordHead = null
+                                pendingRect = null
+                            }
+                        }
+                    })
                 },
             contentAlignment = Alignment.Center,
         ) {
@@ -517,6 +665,16 @@ private fun PdfPageView(
                         }
                     }
                 }
+                selectedWords.forEach { word ->
+                    drawRect(
+                        color = defaultFill,
+                        topLeft = Offset(word.left * size.width, word.top * size.height),
+                        size = Size(
+                            (word.right - word.left) * size.width,
+                            (word.bottom - word.top) * size.height,
+                        ),
+                    )
+                }
                 selection?.let { rect ->
                     drawRect(
                         color = accent.copy(alpha = 0.25f),
@@ -529,6 +687,63 @@ private fun PdfPageView(
                         size = rect.size,
                         style = Stroke(width = 2f),
                     )
+                }
+            }
+            if (showToolbar && (selectedWords.isNotEmpty() || pendingRect != null)) {
+                val boundsLeft = if (selectedWords.isNotEmpty()) selectedWords.minOf { it.left } else pendingRect!!.left
+                val boundsTop = if (selectedWords.isNotEmpty()) selectedWords.minOf { it.top } else pendingRect!!.top
+                val boundsRight = if (selectedWords.isNotEmpty()) selectedWords.maxOf { it.right } else pendingRect!!.right
+                val boundsBottom = if (selectedWords.isNotEmpty()) selectedWords.maxOf { it.bottom } else pendingRect!!.bottom
+                val density = LocalDensity.current
+                val toolbarW = 170.dp
+                val centerX = ((boundsLeft + boundsRight) / 2f * pageW.value).coerceIn(
+                    toolbarW.value / 2f + 4f,
+                    (pageW.value - toolbarW.value / 2f - 4f).coerceAtLeast(toolbarW.value / 2f + 4f),
+                )
+                val desiredY = boundsTop * pageH.value
+                val y = if (desiredY > 56f) desiredY - 52f else boundsBottom * pageH.value + 8f
+                val xPx = with(density) { (centerX - toolbarW.value / 2f).dp.roundToPx() }
+                val yPx = with(density) { y.dp.roundToPx() }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset { IntOffset(xPx, yPx) }
+                        .width(toolbarW),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = {
+                                if (selectedWords.isNotEmpty()) {
+                                    onHighlightWords(selectedWords)
+                                } else {
+                                    pendingRect?.let { onHighlightRect(it) }
+                                }
+                                wordAnchor = null
+                                wordHead = null
+                                pendingRect = null
+                                showToolbar = false
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Filled.FormatColorFill, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Highlight")
+                        }
+                        IconButton(
+                            onClick = {
+                                wordAnchor = null
+                                wordHead = null
+                                pendingRect = null
+                                showToolbar = false
+                            },
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = "Dismiss")
+                        }
+                    }
                 }
             }
         }
