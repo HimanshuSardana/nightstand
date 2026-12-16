@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,13 +44,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nightstand.app.data.Book
-import com.nightstand.app.data.ServerConfig
 
 private sealed interface Route {
     data object Home : Route
     data class Reader(val book: Book) : Route
     data class MangaSeries(val id: String) : Route
     data class MangaChapter(val chapterId: String, val seriesId: String) : Route
+    data object AddBook : Route
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,7 +58,6 @@ private sealed interface Route {
 fun NightstandApp() {
     var route by remember { mutableStateOf<Route>(Route.Home) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var settingsOpen by remember { mutableStateOf(false) }
     var shelfReload by remember { mutableIntStateOf(0) }
     var shelfQuery by rememberSaveable { mutableStateOf("") }
 
@@ -91,21 +92,40 @@ fun NightstandApp() {
             seriesId = current.seriesId,
             onBack = { route = Route.MangaSeries(current.seriesId) },
         )
+        Route.AddBook -> Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Add a book") },
+                    navigationIcon = {
+                        IconButton(onClick = { route = Route.Home }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                        }
+                    },
+                )
+            },
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                AddScreen(
+                    onBookAdded = {
+                        shelfReload++
+                        tab = 0
+                        route = Route.Home
+                    },
+                )
+            }
+        }
         Route.Home -> Scaffold(
             topBar = {
                 TopAppBar(
                     title = {
-                        if (tab == 0) {
-                            ShelfSearchField(
+                        when (tab) {
+                            0 -> ShelfSearchField(
                                 value = shelfQuery,
                                 onValueChange = { shelfQuery = it },
                                 modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
                             )
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { settingsOpen = true }) {
-                            Icon(Icons.Filled.Settings, contentDescription = "Server settings")
+                            1 -> Text("Manga")
+                            else -> Text("Settings")
                         }
                     },
                 )
@@ -116,7 +136,7 @@ fun NightstandApp() {
                         selected = tab == 0,
                         onClick = { tab = 0 },
                         icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                        label = { Text("Shelf") },
+                        label = { Text("Books") },
                     )
                     NavigationBarItem(
                         selected = tab == 1,
@@ -127,8 +147,17 @@ fun NightstandApp() {
                     NavigationBarItem(
                         selected = tab == 2,
                         onClick = { tab = 2 },
+                        icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                        label = { Text("Settings") },
+                    )
+                }
+            },
+            floatingActionButton = {
+                if (tab == 0) {
+                    ExtendedFloatingActionButton(
+                        onClick = { route = Route.AddBook },
                         icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                        label = { Text("Add") },
+                        text = { Text("Add a book") },
                     )
                 }
             },
@@ -137,25 +166,16 @@ fun NightstandApp() {
                 when (tab) {
                     0 -> ShelfScreen(
                         onOpenBook = { route = Route.Reader(it) },
-                        onAddBook = { tab = 2 },
+                        onAddBook = { route = Route.AddBook },
                         reloadKey = shelfReload,
                         query = shelfQuery,
                         onQueryChange = { shelfQuery = it },
                     )
                     1 -> MangaScreen(onOpenSeries = { route = Route.MangaSeries(it) })
-                    else -> AddScreen(
-                        onBookAdded = {
-                            shelfReload++
-                            tab = 0
-                        },
-                    )
+                    else -> SettingsTab()
                 }
             }
         }
-    }
-
-    if (settingsOpen) {
-        ServerSettingsDialog(onDismiss = { settingsOpen = false })
     }
 }
 
@@ -195,7 +215,7 @@ private fun ShelfSearchField(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {
                         Text(
-                            "Search the shelf",
+                            "Search books",
                             style = MaterialTheme.typography.bodyMedium,
                             color = muted,
                             maxLines = 1,

@@ -335,36 +335,44 @@ object Api {
     }
 }
 
+enum class PdfDirection(val label: String, val description: String, val key: String) {
+    Horizontal("Left to right", "Swipe between PDF pages horizontally", "horizontal"),
+    Vertical("Top to bottom", "Scroll PDF pages vertically", "vertical"),
+}
+
 object ServerConfig {
     private lateinit var prefs: SharedPreferences
 
     var baseUrl by mutableStateOf("http://127.0.0.1:8000")
         private set
-    var readerUrl by mutableStateOf("http://127.0.0.1:3000")
+    var dynamicColor by mutableStateOf(true)
+        private set
+    var pdfDirection by mutableStateOf(PdfDirection.Horizontal)
         private set
 
     fun init(context: android.content.Context) {
         prefs = context.getSharedPreferences("nightstand", android.content.Context.MODE_PRIVATE)
         baseUrl = prefs.getString("base_url", null) ?: "http://127.0.0.1:8000"
-        readerUrl = prefs.getString("reader_url", null) ?: deriveReaderUrl(baseUrl)
+        dynamicColor = prefs.getBoolean("dynamic_color", true)
+        val directionKey = prefs.getString("pdf_direction", PdfDirection.Horizontal.key)
+        pdfDirection = PdfDirection.entries.firstOrNull { it.key == directionKey } ?: PdfDirection.Horizontal
         Api.updateBaseUrl(baseUrl)
     }
 
-    fun deriveReaderUrl(base: String): String {
-        val trimmed = base.trimEnd('/')
-        return if (Regex(":\\d+$").containsMatchIn(trimmed)) {
-            trimmed.replace(Regex(":\\d+$"), ":3000")
-        } else {
-            trimmed + ":3000"
-        }
+    fun saveServer(base: String) {
+        val cleanBase = base.trim().trimEnd('/')
+        prefs.edit().putString("base_url", cleanBase).apply()
+        baseUrl = cleanBase
+        Api.updateBaseUrl(cleanBase)
     }
 
-    fun save(base: String, reader: String) {
-        val cleanBase = base.trim().trimEnd('/')
-        val cleanReader = reader.trim().trimEnd('/').ifBlank { deriveReaderUrl(cleanBase) }
-        prefs.edit().putString("base_url", cleanBase).putString("reader_url", cleanReader).apply()
-        baseUrl = cleanBase
-        readerUrl = cleanReader
-        Api.updateBaseUrl(cleanBase)
+    fun updateDynamicColor(enabled: Boolean) {
+        prefs.edit().putBoolean("dynamic_color", enabled).apply()
+        dynamicColor = enabled
+    }
+
+    fun updatePdfDirection(direction: PdfDirection) {
+        prefs.edit().putString("pdf_direction", direction.key).apply()
+        pdfDirection = direction
     }
 }
