@@ -14,7 +14,7 @@ class MainActivity : ComponentActivity() {
         ServerConfig.init(applicationContext)
         enableEdgeToEdge()
         setContent {
-            NightstandTheme {
+            NightstandTheme(dynamicColor = ServerConfig.dynamicColor) {
                 NightstandApp()
             }
         }
