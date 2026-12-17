@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
@@ -95,40 +96,13 @@ import com.nightstand.app.data.normalizeFeedUrl
 import kotlinx.coroutines.launch
 
 @Composable
-fun RssScreen(onOpenArticle: (RssPost) -> Unit, addTick: Int = 0) {
+fun RssScreen(onOpenFeed: (RssFeed) -> Unit, addTick: Int = 0) {
     val feeds = RssStore.feeds
-    var selectedUrl by rememberSaveable { mutableStateOf<String?>(null) }
-    var posts by remember { mutableStateOf<List<RssPost>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
     var showAdd by remember { mutableStateOf(false) }
     LaunchedEffect(addTick) {
         if (addTick > 0) showAdd = true
     }
-    var refreshKey by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
-
-    LaunchedEffect(feeds) {
-        if (selectedUrl == null || feeds.none { it.url == selectedUrl }) {
-            selectedUrl = feeds.firstOrNull()?.url
-        }
-    }
-
-    LaunchedEffect(selectedUrl, refreshKey) {
-        val url = selectedUrl ?: return@LaunchedEffect
-        loading = true
-        failure = null
-        try {
-            val (title, fetched) = RssApi.fetchFeed(url)
-            val feedTitle = feeds.firstOrNull { it.url == url }?.title?.ifBlank { title ?: url } ?: (title ?: url)
-            if (!title.isNullOrBlank()) RssStore.rename(url, title)
-            posts = fetched.map { it.copy(feedTitle = feedTitle, scrapeFull = feeds.firstOrNull { f -> f.url == url }?.scrapeFull ?: false) }
-        } catch (e: Exception) {
-            failure = e.message ?: "could not load this feed"
-        } finally {
-            loading = false
-        }
-    }
 
     Column(Modifier.fillMaxSize()) {
         if (feeds.isEmpty()) {
@@ -157,81 +131,59 @@ fun RssScreen(onOpenArticle: (RssPost) -> Unit, addTick: Int = 0) {
                 )
             }
         } else {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            LazyColumn(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxSize(),
             ) {
                 items(feeds, key = { it.url }) { feed ->
-                    FilterChip(
-                        selected = selectedUrl == feed.url,
-                        onClick = { selectedUrl = feed.url },
-                        label = { Text(feed.title.ifBlank { feed.url }, maxLines = 1) },
-                        trailingIcon = {
-                            IconButton(
-                                onClick = {
-                                    RssStore.remove(feed.url)
-                                    if (selectedUrl == feed.url) {
-                                        selectedUrl = null
-                                        posts = emptyList()
-                                    }
-                                },
-                                modifier = Modifier.size(20.dp),
-                            ) {
-                                Icon(Icons.Filled.Close, contentDescription = "Remove feed", modifier = Modifier.size(16.dp))
-                            }
-                        },
-                    )
-                }
-            }
-
-            when {
-                loading && posts.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
-                }
-                failure != null && posts.isEmpty() -> Column(
-                    modifier = Modifier.fillMaxSize().padding(32.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        "This feed could not be loaded",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(failure ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                    Spacer(Modifier.height(16.dp))
-                    OutlinedButton(onClick = { refreshKey++ }) { Text("Try again") }
-                }
-                posts.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        if (loading) "Loading posts…" else "No posts in this feed yet.",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                else -> PullToRefreshBox(
-                    isRefreshing = loading,
-                    onRefresh = { refreshKey++ },
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    if (failure != null) {
-                        item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onOpenFeed(feed) }
+                            .padding(vertical = 10.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp)),
+                        ) {
+                            Icon(
+                                Icons.Filled.RssFeed,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
                             Text(
-                                failure ?: "",
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall,
+                                feed.title.ifBlank { feed.url },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                feed.url,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(onClick = { RssStore.remove(feed.url) }) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = "Remove feed",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
-                    items(posts, key = { it.link.ifBlank { it.title } }) { post ->
-                        PostCard(post, onClick = { onOpenArticle(post) })
-                    }
-                }
                 }
             }
         }
@@ -284,7 +236,6 @@ fun RssScreen(onOpenArticle: (RssPost) -> Unit, addTick: Int = 0) {
                             try {
                                 val (title, _) = RssApi.fetchFeed(url)
                                 RssStore.add(RssFeed(url, title ?: url, scrapeFull))
-                                selectedUrl = url
                                 showAdd = false
                             } catch (e: Exception) {
                                 addError = e.message ?: "could not load that feed"
@@ -301,7 +252,7 @@ fun RssScreen(onOpenArticle: (RssPost) -> Unit, addTick: Int = 0) {
 }
 
 @Composable
-private fun PostCard(post: RssPost, onClick: () -> Unit) {
+internal fun PostCard(post: RssPost, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.Top,
         modifier = Modifier

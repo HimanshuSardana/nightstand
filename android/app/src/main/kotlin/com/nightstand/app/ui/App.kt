@@ -4,6 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -82,6 +86,13 @@ private sealed interface Route {
     data object AddBook : Route
     data class Paper(val file: File, val title: String) : Route
     data class RssArticle(val post: RssPost) : Route
+    data class FeedPosts(val url: String) : Route
+}
+
+private fun routeDepth(route: Route): Int = when (route) {
+    is Route.MangaChapter -> 2
+    is Route.Reader, is Route.MangaSeries, is Route.RssArticle, is Route.FeedPosts, is Route.Paper, Route.AddBook -> 1
+    Route.Home -> 0
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -120,7 +131,26 @@ fun NightstandApp() {
         }
     }
 
-    when (val current = route) {
+    AnimatedContent(
+        targetState = route,
+        transitionSpec = {
+            val easeOut = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+            val forward = routeDepth(targetState) >= routeDepth(initialState)
+            val enter = if (forward) {
+                slideInHorizontally(tween(300, easing = easeOut)) { it } + fadeIn(tween(240, easing = easeOut))
+            } else {
+                slideInHorizontally(tween(300, easing = easeOut)) { -it / 4 } + fadeIn(tween(240, easing = easeOut))
+            }
+            val exit = if (forward) {
+                slideOutHorizontally(tween(300, easing = easeOut)) { -it / 4 } + fadeOut(tween(200))
+            } else {
+                slideOutHorizontally(tween(300, easing = easeOut)) { it } + fadeOut(tween(200))
+            }
+            enter.togetherWith(exit)
+        },
+        label = "route",
+    ) { current ->
+    when (current) {
         is Route.Reader -> ReaderScreen(
             book = current.book,
             onBack = {
@@ -139,6 +169,11 @@ fun NightstandApp() {
             chapterId = current.chapterId,
             seriesId = current.seriesId,
             onBack = { route = Route.MangaSeries(current.seriesId) },
+        )
+        is Route.FeedPosts -> FeedPostsScreen(
+            feedUrl = current.url,
+            onBack = { route = Route.Home },
+            onOpenArticle = { route = Route.RssArticle(it) },
         )
         is Route.RssArticle -> RssArticleScreen(
             post = current.post,
@@ -367,11 +402,12 @@ fun NightstandApp() {
                         onQueryChange = { papersQuery = it },
                         submitTick = papersSubmitTick,
                     )
-                    3 -> RssScreen(onOpenArticle = { route = Route.RssArticle(it) }, addTick = rssAddTick)
+                    3 -> RssScreen(onOpenFeed = { route = Route.FeedPosts(it.url) }, addTick = rssAddTick)
                     else -> SettingsTab()
                 }
             }
         }
+    }
     }
 }
 
