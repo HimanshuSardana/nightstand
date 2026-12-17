@@ -14,6 +14,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -67,6 +69,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import com.nightstand.app.data.Book
 import com.nightstand.app.data.RssPost
 import java.io.File
@@ -89,6 +92,14 @@ fun NightstandApp() {
     var shelfReload by remember { mutableIntStateOf(0) }
     var shelfQuery by rememberSaveable { mutableStateOf("") }
     var shelfSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var mangaSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var mangaQuery by rememberSaveable { mutableStateOf("") }
+    var mangaSubmitTick by rememberSaveable { mutableIntStateOf(0) }
+    var papersSearchOpen by rememberSaveable { mutableStateOf(false) }
+    var papersQuery by rememberSaveable { mutableStateOf("") }
+    var papersSubmitTick by rememberSaveable { mutableIntStateOf(0) }
+    val mangaPagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
+    val appScope = androidx.compose.runtime.rememberCoroutineScope()
 
     BackHandler(enabled = route == Route.Home && tab == 0 && shelfSearchOpen) {
         shelfQuery = ""
@@ -199,8 +210,43 @@ fun NightstandApp() {
                                     }
                                 }
                             }
-                            1 -> Text("Manga")
-                            2 -> Text("Papers")
+                            1 -> if (mangaSearchOpen) {
+                                ShelfSearchField(
+                                    value = mangaQuery,
+                                    onValueChange = { mangaQuery = it },
+                                    placeholder = "Search manga",
+                                    onClose = {
+                                        mangaQuery = ""
+                                        mangaSearchOpen = false
+                                    },
+                                    onSubmit = {
+                                        mangaSubmitTick++
+                                        mangaSearchOpen = false
+                                        appScope.launch { mangaPagerState.animateScrollToPage(3) }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
+                                )
+                            } else {
+                                Text("Manga")
+                            }
+                            2 -> if (papersSearchOpen) {
+                                ShelfSearchField(
+                                    value = papersQuery,
+                                    onValueChange = { papersQuery = it },
+                                    placeholder = "Search papers",
+                                    onClose = {
+                                        papersQuery = ""
+                                        papersSearchOpen = false
+                                    },
+                                    onSubmit = {
+                                        papersSubmitTick++
+                                        papersSearchOpen = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
+                                )
+                            } else {
+                                Text("Papers")
+                            }
                             3 -> Text("RSS")
                             else -> Text("Settings")
                         }
@@ -228,6 +274,30 @@ fun NightstandApp() {
                                 }
                             }
                         }
+                        if (tab == 1) {
+                            val prog by animateFloatAsState(
+                                targetValue = if (mangaSearchOpen) 1f else 0f,
+                                animationSpec = tween(durationMillis = if (mangaSearchOpen) 240 else 140, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+                                label = "mangaSearchProgress",
+                            )
+                            Box(Modifier.width((48f * (1f - prog)).dp).alpha(1f - prog)) {
+                                IconButton(onClick = { mangaSearchOpen = true }, enabled = !mangaSearchOpen) {
+                                    Icon(Icons.Filled.Search, contentDescription = "Search manga")
+                                }
+                            }
+                        }
+                        if (tab == 2) {
+                            val prog by animateFloatAsState(
+                                targetValue = if (papersSearchOpen) 1f else 0f,
+                                animationSpec = tween(durationMillis = if (papersSearchOpen) 240 else 140, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+                                label = "papersSearchProgress",
+                            )
+                            Box(Modifier.width((48f * (1f - prog)).dp).alpha(1f - prog)) {
+                                IconButton(onClick = { papersSearchOpen = true }, enabled = !papersSearchOpen) {
+                                    Icon(Icons.Filled.Search, contentDescription = "Search papers")
+                                }
+                            }
+                        }
                     },
                 )
             },
@@ -235,7 +305,19 @@ fun NightstandApp() {
                 NightstandNavigationBar(tab = tab, onTabChange = { tab = it })
             },
             floatingActionButton = {
-                if (tab == 0) {
+                if (tab == 1) {
+                    ExtendedFloatingActionButton(
+                        onClick = { mangaSearchOpen = true },
+                        icon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        text = { Text("Search manga") },
+                    )
+                } else if (tab == 2) {
+                    ExtendedFloatingActionButton(
+                        onClick = { papersSearchOpen = true },
+                        icon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        text = { Text("Search papers") },
+                    )
+                } else if (tab == 0) {
                     ExtendedFloatingActionButton(
                         onClick = { route = Route.AddBook },
                         icon = { Icon(Icons.Filled.Add, contentDescription = null) },
@@ -254,8 +336,19 @@ fun NightstandApp() {
                         query = shelfQuery,
                         onQueryChange = { shelfQuery = it },
                     )
-                    1 -> MangaScreen(onOpenSeries = { route = Route.MangaSeries(it) })
-                    2 -> PapersScreen(onOpenPdf = { file, title -> route = Route.Paper(file, title) })
+                    1 -> MangaScreen(
+                        onOpenSeries = { route = Route.MangaSeries(it) },
+                        pagerState = mangaPagerState,
+                        query = mangaQuery,
+                        onQueryChange = { mangaQuery = it },
+                        submitTick = mangaSubmitTick,
+                    )
+                    2 -> PapersScreen(
+                        onOpenPdf = { file, title -> route = Route.Paper(file, title) },
+                        query = papersQuery,
+                        onQueryChange = { papersQuery = it },
+                        submitTick = papersSubmitTick,
+                    )
                     3 -> RssScreen(onOpenArticle = { route = Route.RssArticle(it) })
                     else -> SettingsTab()
                 }
@@ -357,7 +450,9 @@ private fun ShelfSearchField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    placeholder: String = "Search books",
     onClose: (() -> Unit)? = null,
+    onSubmit: (() -> Unit)? = null,
 ) {
     val container = MaterialTheme.colorScheme.surfaceContainerHighest
     val ink = MaterialTheme.colorScheme.onSurface
@@ -376,6 +471,12 @@ private fun ShelfSearchField(
         singleLine = true,
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = ink),
         cursorBrush = SolidColor(ink),
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+            imeAction = androidx.compose.ui.text.input.ImeAction.Search,
+        ),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+            onSearch = { onSubmit?.invoke() },
+        ),
         modifier = modifier.height(46.dp).then(if (onClose != null) Modifier.focusRequester(focusRequester) else Modifier),
         decorationBox = { inner ->
             Row(
@@ -396,7 +497,7 @@ private fun ShelfSearchField(
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {
                         Text(
-                            "Search books",
+                            placeholder,
                             style = MaterialTheme.typography.bodyMedium,
                             color = muted,
                             maxLines = 1,
@@ -404,6 +505,19 @@ private fun ShelfSearchField(
                         )
                     }
                     inner()
+                }
+                if (onSubmit != null) {
+                    IconButton(
+                        onClick = onSubmit,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Search,
+                            contentDescription = "Submit search",
+                            tint = muted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
                 if (onClose != null) {
                     IconButton(
