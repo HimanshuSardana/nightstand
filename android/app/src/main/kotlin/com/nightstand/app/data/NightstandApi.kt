@@ -18,7 +18,7 @@ class ApiException(message: String) : Exception(message)
 
 object Api {
     @Volatile
-    private var baseUrl: String = "http://127.0.0.1:8000"
+    private var baseUrl: String = ""
 
     fun updateBaseUrl(url: String) {
         baseUrl = url.trimEnd('/')
@@ -42,6 +42,7 @@ object Api {
         body: Body? = null,
         contentType: String = "application/json",
     ): String = withContext(Dispatchers.IO) {
+        if (baseUrl.isBlank()) throw ApiException("No server address set")
         val conn = url(path).openConnection() as HttpURLConnection
         conn.requestMethod = method
         conn.connectTimeout = 10_000
@@ -383,7 +384,13 @@ enum class PdfDirection(val label: String, val description: String, val key: Str
 object ServerConfig {
     private lateinit var prefs: SharedPreferences
 
-    var baseUrl by mutableStateOf("http://127.0.0.1:8000")
+    // Debug builds talk to the dev machine through `adb reverse`; release
+    // builds have no such tunnel, so they start unset and the user sets
+    // their server address in Settings.
+    private val defaultBaseUrl: String =
+        if (com.nightstand.app.BuildConfig.DEBUG) "http://127.0.0.1:8000" else ""
+
+    var baseUrl by mutableStateOf(defaultBaseUrl)
         private set
     var dynamicColor by mutableStateOf(true)
         private set
@@ -402,7 +409,7 @@ object ServerConfig {
 
     fun init(context: android.content.Context) {
         prefs = context.getSharedPreferences("nightstand", android.content.Context.MODE_PRIVATE)
-        baseUrl = prefs.getString("base_url", null) ?: "http://127.0.0.1:8000"
+        baseUrl = prefs.getString("base_url", null) ?: defaultBaseUrl
         dynamicColor = prefs.getBoolean("dynamic_color", true)
         val directionKey = prefs.getString("pdf_direction", PdfDirection.Horizontal.key)
         pdfDirection = PdfDirection.entries.firstOrNull { it.key == directionKey } ?: PdfDirection.Horizontal

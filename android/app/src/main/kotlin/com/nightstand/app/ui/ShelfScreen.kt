@@ -66,6 +66,7 @@ import java.io.File
 fun ShelfScreen(
     onOpenBook: (Book) -> Unit,
     onAddBook: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     reloadKey: Int = 0,
     query: String = "",
     onQueryChange: (String) -> Unit = {},
@@ -99,12 +100,23 @@ fun ShelfScreen(
         .sortedByDescending { it.progress.updatedAt.orEmpty() }
 
     when {
-        books == null && failure != null -> CenteredMessage(
-            title = "The shelf could not be read",
-            body = failure ?: "",
-            action = "Try again",
-            onAction = { scope.launch { load() } },
-        )
+        books == null && failure != null -> {
+            val noServer = ServerConfig.baseUrl.isBlank() ||
+                ServerConfig.baseUrl.contains("127.0.0.1") ||
+                ServerConfig.baseUrl.contains("localhost")
+            CenteredMessage(
+                title = if (noServer) "No server reachable" else "The shelf could not be read",
+                body = if (noServer) {
+                    "The app is pointing at this phone (${ServerConfig.baseUrl.ifBlank { "no address set" }}). Set your Nightstand server's address in Settings."
+                } else {
+                    failure ?: ""
+                },
+                action = if (noServer) "Open Settings" else "Try again",
+                onAction = {
+                    if (noServer) onOpenSettings() else scope.launch { load() }
+                },
+            )
+        }
         books == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }

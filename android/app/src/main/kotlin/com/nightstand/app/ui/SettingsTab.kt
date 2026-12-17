@@ -162,7 +162,7 @@ fun SettingsTab() {
             SettingsRow(
                 icon = Icons.Filled.Dns,
                 title = "API URL",
-                value = ServerConfig.baseUrl.removePrefix("http://").removePrefix("https://"),
+                value = ServerConfig.baseUrl.removePrefix("http://").removePrefix("https://").ifBlank { "Not set" },
                 onClick = {
                     scratchBase = ServerConfig.baseUrl
                     showServer = true

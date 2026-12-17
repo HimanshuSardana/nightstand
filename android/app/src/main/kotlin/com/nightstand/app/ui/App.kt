@@ -231,6 +231,7 @@ fun NightstandApp() {
                 when (tab) {
                     0 -> ShelfScreen(
                         onOpenBook = { route = Route.Reader(it) },
+                        onOpenSettings = { tab = 2 },
                         onAddBook = { route = Route.AddBook },
                         reloadKey = shelfReload,
                         query = shelfQuery,
