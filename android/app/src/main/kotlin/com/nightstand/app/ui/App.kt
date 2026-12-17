@@ -266,7 +266,8 @@ fun NightstandApp() {
 
 // Stock NavigationBarItem animates its indicator with the FastSpatial
 // spring (stiffness 1400, damping 0.9), which settles in ~150ms and
-// reads as a pop. Drive the pill here with a softer spring instead.
+// reads as a pop. Drive the pill here with the expressive default
+// spatial spring (stiffness 380, damping 0.8) instead.
 @Composable
 private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
     val items = listOf(
@@ -290,7 +291,7 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
                 val progress by animateFloatAsState(
                     targetValue = if (selected) 1f else 0f,
                     animationSpec = if (selected) {
-                        spring<Float>(dampingRatio = 0.95f, stiffness = 260f)
+                        spring<Float>(dampingRatio = 0.8f, stiffness = 380f)
                     } else {
                         tween(durationMillis = 120)
                     },

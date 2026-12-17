@@ -2,6 +2,9 @@ package com.nightstand.app.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.font.Font
@@ -29,7 +32,7 @@ fun NightstandTheme(
         darkTheme -> darkColorScheme()
         else -> lightColorScheme()
     }
-    MaterialTheme(colorScheme = colorScheme, typography = NightstandTypography, content = content)
+    MaterialTheme(colorScheme = colorScheme, shapes = NightstandShapes, typography = NightstandTypography, content = content)
 }
 
 private val DmSans = FontFamily(
@@ -43,10 +46,10 @@ private val NightstandTypography: Typography = Typography().run {
         displayLarge = displayLarge.copy(fontFamily = DmSans),
         displayMedium = displayMedium.copy(fontFamily = DmSans),
         displaySmall = displaySmall.copy(fontFamily = DmSans),
-        headlineLarge = headlineLarge.copy(fontFamily = DmSans),
-        headlineMedium = headlineMedium.copy(fontFamily = DmSans),
-        headlineSmall = headlineSmall.copy(fontFamily = DmSans),
-        titleLarge = titleLarge.copy(fontFamily = DmSans),
+        headlineLarge = headlineLarge.copy(fontFamily = DmSans, fontWeight = FontWeight.SemiBold),
+        headlineMedium = headlineMedium.copy(fontFamily = DmSans, fontWeight = FontWeight.SemiBold),
+        headlineSmall = headlineSmall.copy(fontFamily = DmSans, fontWeight = FontWeight.SemiBold),
+        titleLarge = titleLarge.copy(fontFamily = DmSans, fontWeight = FontWeight.SemiBold),
         titleMedium = titleMedium.copy(fontFamily = DmSans),
         titleSmall = titleSmall.copy(fontFamily = DmSans),
         bodyLarge = bodyLarge.copy(fontFamily = DmSans),
@@ -57,3 +60,15 @@ private val NightstandTypography: Typography = Typography().run {
         labelSmall = labelSmall.copy(fontFamily = DmSans),
     )
 }
+
+
+// Material 3 Expressive shape scale: rounder than the default (4/8/12/16/28).
+// MaterialExpressiveTheme itself is internal in the CMP material3 build,
+// so expressive tokens are applied through the public MaterialTheme params.
+private val NightstandShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(32.dp),
+)
