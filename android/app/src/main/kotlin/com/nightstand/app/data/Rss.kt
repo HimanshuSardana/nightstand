@@ -6,6 +6,7 @@ import android.util.Xml
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -88,6 +89,8 @@ object RssApi {
         try {
             if (conn.responseCode !in 200..299) throw ApiException("feed answered ${conn.responseCode}")
             conn.inputStream.use { input -> parse(input, url) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: ApiException) {
             throw e
         } catch (e: Exception) {
