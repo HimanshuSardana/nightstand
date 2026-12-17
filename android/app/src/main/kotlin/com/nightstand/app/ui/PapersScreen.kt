@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,11 +61,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
-fun PapersScreen(onOpenPdf: (file: File, title: String) -> Unit) {
+fun PapersScreen(
+    onOpenPdf: (file: File, title: String) -> Unit,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    submitTick: Int,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
-    var query by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf<List<ArxivPaper>?>(null) }
     var loading by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -85,6 +90,10 @@ fun PapersScreen(onOpenPdf: (file: File, title: String) -> Unit) {
                 loading = false
             }
         }
+    }
+
+    LaunchedEffect(submitTick) {
+        if (submitTick > 0 && query.isNotBlank()) runSearch()
     }
 
     fun openPaper(paper: ArxivPaper) {
@@ -109,58 +118,6 @@ fun PapersScreen(onOpenPdf: (file: File, title: String) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            BasicTextField(
-                value = query,
-                onValueChange = { query = it },
-                singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                    color = MaterialTheme.colorScheme.onSurface,
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { runSearch() }),
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-                decorationBox = { inner ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                MaterialTheme.colorScheme.surfaceContainerHighest,
-                                RoundedCornerShape(50),
-                            )
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.surfaceContainerHighest,
-                                RoundedCornerShape(50),
-                            )
-                            .padding(horizontal = 16.dp),
-                    ) {
-                        Icon(
-                            Icons.Filled.Search,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                            if (query.isEmpty()) {
-                                Text(
-                                    "Search arXiv",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            inner()
-                        }
-                        IconButton(onClick = { runSearch() }, enabled = !loading) {
-                            Icon(Icons.Filled.Search, contentDescription = "Search arXiv")
-                        }
-                    }
-                },
-            )
-        }
         when {
             loading -> MangaSkeleton(LibraryLayout.List)
             failure != null && results == null -> Column(

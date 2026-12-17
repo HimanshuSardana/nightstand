@@ -77,8 +77,13 @@ private enum class MangaTab(val label: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MangaScreen(onOpenSeries: (String) -> Unit) {
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { MangaTab.entries.size })
+fun MangaScreen(
+    onOpenSeries: (String) -> Unit,
+    pagerState: androidx.compose.foundation.pager.PagerState,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    submitTick: Int,
+) {
     val tab = MangaTab.entries[pagerState.currentPage]
     var followed by remember { mutableStateOf<List<MangaSeries>?>(null) }
     var browse by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
@@ -87,13 +92,11 @@ fun MangaScreen(onOpenSeries: (String) -> Unit) {
     var loading by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
-    var query by rememberSaveable { mutableStateOf("") }
     var appliedQuery by rememberSaveable { mutableStateOf("") }
     var searchNonce by remember { mutableIntStateOf(0) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var busyId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    val keyboard = LocalSoftwareKeyboardController.current
 
     suspend fun loadFollowed() {
         loading = true
@@ -118,6 +121,13 @@ fun MangaScreen(onOpenSeries: (String) -> Unit) {
         hasNext = result.hasNext
         page = nextPage
         failure = null
+    }
+
+    LaunchedEffect(submitTick) {
+        if (submitTick > 0) {
+            appliedQuery = query.trim()
+            searchNonce++
+        }
     }
 
     LaunchedEffect(tab, refreshKey, searchNonce, appliedQuery) {
@@ -194,35 +204,7 @@ Column(Modifier.fillMaxSize()) {
                     onRefresh = { refreshKey++ },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-            if (tab == MangaTab.Search) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        placeholder = { Text("Search manga") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = {
-                            appliedQuery = query.trim()
-                            searchNonce++
-                            keyboard?.hide()
-                        }),
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = {
-                        appliedQuery = query.trim()
-                        searchNonce++
-                        keyboard?.hide()
-                    }) {
-                        Icon(Icons.Filled.Search, contentDescription = "Search")
-                    }
-                }
-            }
-
-            when {
+        when {
                 loading && (if (tab == MangaTab.Following) followed == null else browse.isEmpty()) ->
                     MangaSkeleton(ServerConfig.mangaLayout)
 
