@@ -72,7 +72,6 @@ private enum class MangaTab(val label: String) {
     Following("Following"),
     Popular("Popular"),
     Latest("Latest"),
-    Search("Search"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,9 +79,10 @@ private enum class MangaTab(val label: String) {
 fun MangaScreen(
     onOpenSeries: (String) -> Unit,
     pagerState: androidx.compose.foundation.pager.PagerState,
-    query: String,
-    onQueryChange: (String) -> Unit,
-    submitTick: Int,
+    libraryQuery: String,
+    remoteOpen: Boolean,
+    remoteQuery: String,
+    remoteTick: Int,
 ) {
     val tab = MangaTab.entries[pagerState.currentPage]
     var followed by remember { mutableStateOf<List<MangaSeries>?>(null) }
@@ -92,8 +92,6 @@ fun MangaScreen(
     var loading by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
-    var appliedQuery by rememberSaveable { mutableStateOf("") }
-    var searchNonce by remember { mutableIntStateOf(0) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var busyId by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -114,7 +112,6 @@ fun MangaScreen(
         val result = when (tab) {
             MangaTab.Popular -> Api.mangaPopular(nextPage)
             MangaTab.Latest -> Api.mangaLatest(nextPage)
-            MangaTab.Search -> Api.mangaSearch(appliedQuery, nextPage)
             MangaTab.Following -> return
         }
         browse = if (reset) result.items else browse + result.items
@@ -123,27 +120,24 @@ fun MangaScreen(
         failure = null
     }
 
-    LaunchedEffect(submitTick) {
-        if (submitTick > 0) {
-            appliedQuery = query.trim()
-            searchNonce++
+    var remoteResults by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
+    var remoteLoading by remember { mutableStateOf(false) }
+    var remoteRetry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(remoteTick, remoteRetry, remoteOpen) {
+        if (remoteOpen && remoteTick > 0 && remoteQuery.isNotBlank()) {
+            remoteLoading = true
+            failure = null
+            runCatching { Api.mangaSearch(remoteQuery.trim()) }
+                .onSuccess { remoteResults = it.items }
+                .onFailure { failure = it.message ?: "the search failed" }
+            remoteLoading = false
         }
     }
 
-    LaunchedEffect(tab, refreshKey, searchNonce, appliedQuery) {
+    LaunchedEffect(tab, refreshKey) {
         failure = null
         when (tab) {
             MangaTab.Following -> if (followed == null || refreshKey > 0) loadFollowed()
-            MangaTab.Search -> {
-                if (appliedQuery.isBlank()) {
-                    browse = emptyList()
-                    hasNext = false
-                } else {
-                    loading = true
-                    runCatching { loadBrowse(true) }.onFailure { failure = it.message ?: "search failed" }
-                    loading = false
-                }
-            }
             else -> {
                 loading = true
                 runCatching { loadBrowse(true) }.onFailure { failure = it.message ?: "could not load manga" }
@@ -152,7 +146,22 @@ fun MangaScreen(
         }
     }
 
-    fun follow(item: BrowseItem) {
+    fun openBrowse(item: BrowseItem) {
+        if (busyId != null) return
+        busyId = item.id
+        scope.launch {
+            try {
+                val series = Api.openSeries(item.id)
+                onOpenSeries(series.id)
+            } catch (e: Exception) {
+                failure = e.message ?: "could not open this series"
+            } finally {
+                busyId = null
+            }
+        }
+    }
+
+    fun followRemote(item: BrowseItem) {
         if (busyId != null) return
         busyId = item.id
         scope.launch {
@@ -165,6 +174,50 @@ fun MangaScreen(
                 busyId = null
             }
         }
+    }
+
+    if (remoteOpen) {
+        Column(Modifier.fillMaxSize()) {
+            when {
+                remoteLoading && remoteResults.isEmpty() -> MangaSkeleton(LibraryLayout.List)
+                failure != null && remoteResults.isEmpty() -> Column(
+                    modifier = Modifier.fillMaxSize().padding(32.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        "The search failed",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(failure ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedButton(onClick = { remoteRetry++ }) { Text("Try again") }
+                }
+                remoteResults.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (remoteTick == 0) "Search for a manga to add it to your library" else "No results for that search.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    lazyItems(remoteResults, key = { it.id }) { item ->
+                        MangaRow(
+                            title = item.title,
+                            imageUrl = item.thumbnailUrl,
+                            busy = busyId == item.id,
+                            onClick = { followRemote(item) },
+                        )
+                    }
+                }
+            }
+        }
+        return
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -229,7 +282,11 @@ Column(Modifier.fillMaxSize()) {
                 }
 
                 tab == MangaTab.Following -> {
-                    val list = followed.orEmpty()
+                    val list = followed.orEmpty().filter { series ->
+                        libraryQuery.isBlank() ||
+                            series.title.contains(libraryQuery, ignoreCase = true) ||
+                            (series.author?.contains(libraryQuery, ignoreCase = true) == true)
+                    }
                     if (list.isEmpty()) {
                         Column(
                             modifier = Modifier.fillMaxSize().padding(32.dp),
@@ -288,16 +345,6 @@ Column(Modifier.fillMaxSize()) {
                     }
                 }
 
-                tab == MangaTab.Search && appliedQuery.isBlank() -> Box(
-                    Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        "Search Weeb Central",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
                 else -> if (ServerConfig.mangaLayout == LibraryLayout.List) {
                     LazyColumn(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -309,7 +356,7 @@ Column(Modifier.fillMaxSize()) {
                                 title = item.title,
                                 imageUrl = item.thumbnailUrl,
                                 busy = busyId == item.id,
-                                onClick = { follow(item) },
+                                onClick = { openBrowse(item) },
                             )
                         }
                         if (hasNext) {
@@ -346,7 +393,7 @@ Column(Modifier.fillMaxSize()) {
                             title = item.title,
                             imageUrl = item.thumbnailUrl,
                             busy = busyId == item.id,
-                            onClick = { follow(item) },
+                            onClick = { openBrowse(item) },
                         )
                     }
                     if (hasNext) {
