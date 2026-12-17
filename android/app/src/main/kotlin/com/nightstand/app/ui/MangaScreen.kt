@@ -337,7 +337,6 @@ Column(Modifier.fillMaxSize()) {
                                 MangaCard(
                                     title = series.title,
                                     imageUrl = series.coverUrl,
-                                    subtitle = if (series.chapterCount > 0) "${series.chapterCount} ch" else null,
                                     onClick = { onOpenSeries(series.id) },
                                 )
                             }
