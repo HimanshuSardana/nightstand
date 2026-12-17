@@ -75,6 +75,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
     val accent = MaterialTheme.colorScheme.primary
     val loader = remember { SandboxedPdfLoader(context.applicationContext) }
     val scope = rememberCoroutineScope()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     var data by remember(chapterId) { mutableStateOf<ChapterPage?>(null) }
     var fetchError by remember(chapterId) { mutableStateOf<String?>(null) }
@@ -269,20 +270,45 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                     PdfView(ctx).apply {
                         pdfViewRef = this
                         verticalPageSpacing = 0
+                        var longPressJob: kotlinx.coroutines.Job? = null
+                        var longFired = false
                         setOnTouchListener { _, event ->
                             when (event.actionMasked) {
                                 android.view.MotionEvent.ACTION_DOWN -> {
                                     downTime = event.eventTime
                                     downX = event.x
                                     downY = event.y
+                                    longFired = false
+                                    longPressJob?.cancel()
+                                    longPressJob = scope.launch {
+                                        delay(450)
+                                        longFired = true
+                                        haptic.performHapticFeedback(
+                                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress,
+                                        )
+                                        sheetPage = currentPage
+                                        showChrome = false
+                                    }
+                                    false
+                                }
+                                android.view.MotionEvent.ACTION_MOVE -> {
+                                    val dx = event.x - downX
+                                    val dy = event.y - downY
+                                    if (dx * dx + dy * dy >= 24 * 24) {
+                                        longPressJob?.cancel()
+                                        longPressJob = null
+                                    }
                                     false
                                 }
                                 android.view.MotionEvent.ACTION_UP -> {
+                                    longPressJob?.cancel()
+                                    longPressJob = null
                                     val dt = event.eventTime - downTime
                                     val dx = event.x - downX
                                     val dy = event.y - downY
                                     val moved2 = dx * dx + dy * dy
                                     when {
+                                        longFired -> Unit
                                         dt >= 450 && moved2 < 24 * 24 -> {
                                             sheetPage = currentPage
                                             showChrome = false
@@ -291,6 +317,11 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                                             if (sheetPage != null) sheetPage = null else showChrome = !showChrome
                                         }
                                     }
+                                    false
+                                }
+                                android.view.MotionEvent.ACTION_CANCEL -> {
+                                    longPressJob?.cancel()
+                                    longPressJob = null
                                     false
                                 }
                                 else -> false
