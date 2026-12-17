@@ -328,6 +328,11 @@ object Api {
     suspend fun getSeries(id: String, refresh: Boolean = false): MangaSeries =
         parseSeries(JSONObject(get("/api/manga/series/${enc(id)}" + if (refresh) "?refresh=1" else "")))
 
+    suspend fun openSeries(sourceId: String): MangaSeries {
+        val body = JSONObject().put("sourceId", sourceId).put("follow", false)
+        return parseSeries(JSONObject(send("POST", "/api/manga/series", body)))
+    }
+
     suspend fun followSeries(sourceId: String): MangaSeries {
         val body = JSONObject().put("sourceId", sourceId).put("follow", true)
         return parseSeries(JSONObject(send("POST", "/api/manga/series", body)))

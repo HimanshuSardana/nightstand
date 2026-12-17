@@ -94,11 +94,13 @@ fun NightstandApp() {
     var shelfSearchOpen by rememberSaveable { mutableStateOf(false) }
     var mangaSearchOpen by rememberSaveable { mutableStateOf(false) }
     var mangaQuery by rememberSaveable { mutableStateOf("") }
-    var mangaSubmitTick by rememberSaveable { mutableIntStateOf(0) }
+    var mangaRemoteOpen by rememberSaveable { mutableStateOf(false) }
+    var mangaRemoteQuery by rememberSaveable { mutableStateOf("") }
+    var mangaRemoteTick by rememberSaveable { mutableIntStateOf(0) }
     var papersSearchOpen by rememberSaveable { mutableStateOf(false) }
     var papersQuery by rememberSaveable { mutableStateOf("") }
     var papersSubmitTick by rememberSaveable { mutableIntStateOf(0) }
-    val mangaPagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
+    val mangaPagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val appScope = androidx.compose.runtime.rememberCoroutineScope()
 
     BackHandler(enabled = route == Route.Home && tab == 0 && shelfSearchOpen) {
@@ -210,19 +212,23 @@ fun NightstandApp() {
                                     }
                                 }
                             }
-                            1 -> if (mangaSearchOpen) {
+                            1 -> if (mangaRemoteOpen) {
+                                ShelfSearchField(
+                                    value = mangaRemoteQuery,
+                                    onValueChange = { mangaRemoteQuery = it },
+                                    placeholder = "Search manga to add",
+                                    onClose = { mangaRemoteOpen = false },
+                                    onSubmit = { mangaRemoteTick++ },
+                                    modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
+                                )
+                            } else if (mangaSearchOpen) {
                                 ShelfSearchField(
                                     value = mangaQuery,
                                     onValueChange = { mangaQuery = it },
-                                    placeholder = "Search manga",
+                                    placeholder = "Search my manga",
                                     onClose = {
                                         mangaQuery = ""
                                         mangaSearchOpen = false
-                                    },
-                                    onSubmit = {
-                                        mangaSubmitTick++
-                                        mangaSearchOpen = false
-                                        appScope.launch { mangaPagerState.animateScrollToPage(3) }
                                     },
                                     modifier = Modifier.fillMaxWidth().padding(end = 4.dp),
                                 )
@@ -274,7 +280,7 @@ fun NightstandApp() {
                                 }
                             }
                         }
-                        if (tab == 1) {
+                        if (tab == 1 && !mangaRemoteOpen) {
                             val prog by animateFloatAsState(
                                 targetValue = if (mangaSearchOpen) 1f else 0f,
                                 animationSpec = tween(durationMillis = if (mangaSearchOpen) 240 else 140, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
@@ -307,9 +313,13 @@ fun NightstandApp() {
             floatingActionButton = {
                 if (tab == 1) {
                     ExtendedFloatingActionButton(
-                        onClick = { mangaSearchOpen = true },
-                        icon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                        text = { Text("Search manga") },
+                        onClick = {
+                            mangaSearchOpen = false
+                            mangaQuery = ""
+                            mangaRemoteOpen = true
+                        },
+                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                        text = { Text("Add manga") },
                     )
                 } else if (tab == 2) {
                     ExtendedFloatingActionButton(
@@ -339,9 +349,10 @@ fun NightstandApp() {
                     1 -> MangaScreen(
                         onOpenSeries = { route = Route.MangaSeries(it) },
                         pagerState = mangaPagerState,
-                        query = mangaQuery,
-                        onQueryChange = { mangaQuery = it },
-                        submitTick = mangaSubmitTick,
+                        libraryQuery = mangaQuery,
+                        remoteOpen = mangaRemoteOpen,
+                        remoteQuery = mangaRemoteQuery,
+                        remoteTick = mangaRemoteTick,
                     )
                     2 -> PapersScreen(
                         onOpenPdf = { file, title -> route = Route.Paper(file, title) },

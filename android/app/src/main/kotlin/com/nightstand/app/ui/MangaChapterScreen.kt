@@ -43,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -187,7 +188,30 @@ fun MangaChapterScreen(chapterId: String, seriesId: String, onBack: () -> Unit) 
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().background(Color(0xFF0B0A08)),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF0B0A08))
+                        .pointerInput(chapterId) {
+                            awaitEachGesture {
+                                var prevDist = 0f
+                                do {
+                                    val event = awaitPointerEvent()
+                                    val pressed = event.changes.filter { it.pressed }
+                                    if (pressed.size >= 2) {
+                                        val dist = (pressed[0].position - pressed[1].position).getDistance()
+                                        if (prevDist > 0f && dist > 0f) {
+                                            val next = (chapterScale * (dist / prevDist)).coerceIn(1f, 5f)
+                                            chapterScale = next
+                                            if (next <= 1.01f) chapterOffset = Offset.Zero
+                                        }
+                                        prevDist = dist
+                                        event.changes.forEach { it.consume() }
+                                    } else {
+                                        prevDist = 0f
+                                    }
+                                } while (event.changes.any { it.pressed })
+                            }
+                        },
                 ) {
                     itemsIndexed(urls) { _, url ->
                         MangaPageImage(
@@ -262,6 +286,8 @@ private fun MangaPageImage(
     onTapToggle: () -> Unit,
 ) {
     var aspect by remember(url) { mutableFloatStateOf(0f) }
+    val currentScaleState = rememberUpdatedState(scale)
+    val currentOffsetState = rememberUpdatedState(offset)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val viewportWPx = with(LocalDensity.current) { maxWidth.roundToPx() }.toFloat()
         val pageWidthDp = maxWidth
@@ -305,7 +331,7 @@ private fun MangaPageImage(
                                 val event = awaitPointerEvent()
                                 lastEvent = event
                                 val pressed = event.changes.count { it.pressed }
-                                if (pressed >= 2 || currentScale > 1.01f) {
+                                if (pressed == 1 && currentScale > 1.01f) {
                                     handledZoom = true
                                     val zoom = event.calculateZoom()
                                     val pan = event.calculatePan()
