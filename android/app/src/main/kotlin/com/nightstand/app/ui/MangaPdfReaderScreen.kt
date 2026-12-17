@@ -374,10 +374,10 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                                         longPressJob = null
                                     }
                                     if (!longFired && urls.isNotEmpty() && currentPage >= urls.lastIndex &&
-                                        dy > 0 && dy > kotlin.math.abs(dx)
+                                        dy < 0 && -dy > kotlin.math.abs(dx)
                                     ) {
-                                        pullOffsetPx = dy
-                                        val armedNow = dy >= pullThresholdPx
+                                        pullOffsetPx = -dy
+                                        val armedNow = -dy >= pullThresholdPx
                                         if (armedNow && !pullArmed) {
                                             haptic.performHapticFeedback(
                                                 androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
@@ -539,7 +539,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
             val maxPullPx = with(LocalDensity.current) { 72.dp.roundToPx() }.toFloat()
             val visualPx = (pullOffsetPx * 0.45f).coerceAtMost(maxPullPx)
             val rotation by animateFloatAsState(
-                targetValue = if (pullArmed) 180f else 0f,
+                targetValue = if (pullArmed) 0f else 180f,
                 animationSpec = spring<Float>(dampingRatio = 0.8f, stiffness = 380f),
                 label = "pullArrowRotation",
             )

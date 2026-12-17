@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
@@ -62,11 +63,12 @@ private fun SkeletonBox(modifier: Modifier = Modifier, alpha: Float) {
 fun BooksSkeleton(layout: LibraryLayout) {
     val alpha = skeletonAlpha()
     if (layout == LibraryLayout.List) {
+      Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             userScrollEnabled = false,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.responsiveListWidth(),
         ) {
             lazyItems((0 until 8).toList()) {
                 Row(
@@ -84,9 +86,10 @@ fun BooksSkeleton(layout: LibraryLayout) {
                 }
             }
         }
+      }
     } else {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+            columns = GridCells.Fixed(responsiveGridColumns()),
             contentPadding = PaddingValues(12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -115,11 +118,12 @@ fun BooksSkeleton(layout: LibraryLayout) {
 fun MangaSkeleton(layout: LibraryLayout) {
     val alpha = skeletonAlpha()
     if (layout == LibraryLayout.List) {
+      Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             userScrollEnabled = false,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.responsiveListWidth(),
         ) {
             lazyItems((0 until 8).toList()) {
                 Row(
@@ -135,9 +139,10 @@ fun MangaSkeleton(layout: LibraryLayout) {
                 }
             }
         }
+      }
     } else {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+            columns = GridCells.Fixed(responsiveGridColumns()),
             contentPadding = PaddingValues(12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),

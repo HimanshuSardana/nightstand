@@ -138,10 +138,11 @@ fun ShelfScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
             if (ServerConfig.booksLayout == LibraryLayout.List) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.responsiveListWidth(),
             ) {
                 if (failure != null) {
                     item {
@@ -169,8 +170,9 @@ fun ShelfScreen(
                     )
                 }
             }
+            }
         } else LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+            columns = GridCells.Fixed(responsiveGridColumns()),
             contentPadding = PaddingValues(12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
