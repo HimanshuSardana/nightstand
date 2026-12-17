@@ -78,6 +78,21 @@ fun PapersScreen(
     var failure by remember { mutableStateOf<String?>(null) }
     val downloading = remember { mutableStateMapOf<String, Float?>() }
 
+    LaunchedEffect(Unit) {
+        val missing = PapersStore.entries.filter { it.title == it.id }.map { it.id }
+        if (missing.isNotEmpty()) {
+            val papers = runCatching { ArxivApi.fetchByIds(missing) }.getOrDefault(emptyMap())
+            papers.values.forEach { paper ->
+                PapersStore.updateMeta(
+                    paper.id,
+                    paper.title,
+                    paper.authors.take(3).joinToString(", "),
+                    paper.published,
+                )
+            }
+        }
+    }
+
     fun runSearch() {
         val q = query.trim()
         if (q.isBlank()) return
