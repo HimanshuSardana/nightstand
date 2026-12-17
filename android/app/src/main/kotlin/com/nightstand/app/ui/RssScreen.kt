@@ -33,6 +33,19 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.draw.clip
+import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import com.nightstand.app.data.ArticleBlock
+import com.nightstand.app.data.ArticleFetcher
+import com.nightstand.app.data.InlineRun
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,6 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -95,7 +109,7 @@ fun RssScreen(onOpenArticle: (RssPost) -> Unit) {
             val (title, fetched) = RssApi.fetchFeed(url)
             val feedTitle = feeds.firstOrNull { it.url == url }?.title?.ifBlank { title ?: url } ?: (title ?: url)
             if (!title.isNullOrBlank()) RssStore.rename(url, title)
-            posts = fetched.map { it.copy(feedTitle = feedTitle) }
+            posts = fetched.map { it.copy(feedTitle = feedTitle, scrapeFull = feeds.firstOrNull { f -> f.url == url }?.scrapeFull ?: false) }
         } catch (e: Exception) {
             failure = e.message ?: "could not load this feed"
         } finally {
@@ -226,6 +240,7 @@ fun RssScreen(onOpenArticle: (RssPost) -> Unit) {
 
     if (showAdd) {
         var urlText by remember { mutableStateOf("") }
+        var scrapeFull by remember { mutableStateOf(false) }
         var adding by remember { mutableStateOf(false) }
         var addError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
@@ -246,6 +261,18 @@ fun RssScreen(onOpenArticle: (RssPost) -> Unit) {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Scrape full articles", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "Fetch each post's full content to read in the app",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = scrapeFull, onCheckedChange = { scrapeFull = it }, enabled = !adding)
+                    }
                 }
             },
             confirmButton = {
@@ -257,7 +284,7 @@ fun RssScreen(onOpenArticle: (RssPost) -> Unit) {
                         scope.launch {
                             try {
                                 val (title, _) = RssApi.fetchFeed(url)
-                                RssStore.add(RssFeed(url, title ?: url))
+                                RssStore.add(RssFeed(url, title ?: url, scrapeFull))
                                 selectedUrl = url
                                 showAdd = false
                             } catch (e: Exception) {
@@ -323,6 +350,15 @@ fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
     val context = LocalContext.current
     BackHandler { onBack() }
     val theme = currentReaderTheme()
+    var articleBlocks by remember(post.link) { mutableStateOf<List<ArticleBlock>?>(null) }
+    var loadingArticle by remember(post.link) { mutableStateOf(false) }
+    LaunchedEffect(post.link, post.scrapeFull) {
+        if (post.scrapeFull && post.link.isNotBlank()) {
+            loadingArticle = true
+            articleBlocks = runCatching { ArticleFetcher.fetchArticle(post.link) }.getOrNull()
+            loadingArticle = false
+        }
+    }
     Column(
         Modifier
             .fillMaxSize()
@@ -385,16 +421,33 @@ fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
                 ),
             )
             Spacer(Modifier.height(16.dp))
-            Text(
-                post.description.ifBlank { "No article text is included in this feed. Open the original to read it." },
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontFamily = FontFamily.Serif,
-                    fontSize = 19.sp,
-                    lineHeight = 31.sp,
-                    color = theme.ink.copy(alpha = 0.92f),
-                ),
-                textAlign = TextAlign.Start,
-            )
+            val blocks = articleBlocks
+            if (blocks != null && blocks.isNotEmpty()) {
+                ArticleContent(blocks, theme)
+            } else {
+                if (loadingArticle) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "Loading full article…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = theme.muted,
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+                Text(
+                    post.description.ifBlank { "No article text is included in this feed. Open the original to read it." },
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 19.sp,
+                        lineHeight = 31.sp,
+                        color = theme.ink.copy(alpha = 0.92f),
+                    ),
+                    textAlign = TextAlign.Start,
+                )
+            }
             Spacer(Modifier.height(32.dp))
             if (post.link.isNotBlank()) {
                 Button(
@@ -412,5 +465,162 @@ fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+
+@Composable
+private fun ArticleContent(blocks: List<ArticleBlock>, theme: ReaderTheme) {
+    androidx.compose.foundation.text.selection.SelectionContainer {
+        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            blocks.forEach { block ->
+                when (block) {
+                    is ArticleBlock.Heading -> {
+                        val size = when (block.level) {
+                            1 -> 28.sp
+                            2 -> 24.sp
+                            3 -> 21.sp
+                            else -> 19.sp
+                        }
+                        Text(
+                            block.text,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = size,
+                                lineHeight = (size.value * 1.3f).sp,
+                                color = theme.ink,
+                            ),
+                        )
+                    }
+                    is ArticleBlock.Paragraph -> {
+                        Text(
+                            annotatedRuns(block.runs),
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 19.sp,
+                                lineHeight = 31.sp,
+                                color = theme.ink.copy(alpha = 0.92f),
+                            ),
+                        )
+                    }
+                    is ArticleBlock.Quote -> {
+                        Row {
+                            Box(
+                                Modifier
+                                    .width(3.dp)
+                                    .height(48.dp)
+                                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Text(
+                                annotatedRuns(block.runs),
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontFamily = FontFamily.Serif,
+                                    fontStyle = FontStyle.Italic,
+                                    fontSize = 19.sp,
+                                    lineHeight = 30.sp,
+                                    color = theme.ink.copy(alpha = 0.8f),
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    is ArticleBlock.CodeBlock -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                block.code,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                modifier = Modifier
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(14.dp),
+                            )
+                        }
+                    }
+                    is ArticleBlock.Image -> {
+                        Column {
+                            AsyncImage(
+                                model = block.url,
+                                contentDescription = block.alt,
+                                contentScale = ContentScale.FillWidth,
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)),
+                            )
+                            if (block.alt.isNotBlank()) {
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    block.alt,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = theme.muted,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                    is ArticleBlock.ListItem -> {
+                        Row {
+                            Text(
+                                if (block.ordered) "•" else "•",
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 19.sp,
+                                    color = theme.ink.copy(alpha = 0.92f),
+                                ),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                annotatedRuns(block.runs),
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontFamily = FontFamily.Serif,
+                                    fontSize = 19.sp,
+                                    lineHeight = 30.sp,
+                                    color = theme.ink.copy(alpha = 0.92f),
+                                ),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun annotatedRuns(runs: List<InlineRun>) = buildAnnotatedString {
+    val primary = MaterialTheme.colorScheme.primary
+    val codeBg = MaterialTheme.colorScheme.surfaceContainerHighest
+    runs.forEach { run ->
+        val style = SpanStyle(
+            fontWeight = if (run.bold) FontWeight.Bold else null,
+            fontStyle = if (run.italic) FontStyle.Italic else null,
+            fontFamily = if (run.code) FontFamily.Monospace else null,
+            background = if (run.code) codeBg else androidx.compose.ui.graphics.Color.Unspecified,
+        )
+        pushStyle(style)
+        if (run.linkUrl != null) {
+            pushLink(
+                LinkAnnotation.Url(
+                    url = run.linkUrl,
+                    styles = TextLinkStyles(
+                        style = SpanStyle(color = primary, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline),
+                    ),
+                ),
+            )
+            append(run.text)
+            pop()
+        } else {
+            append(run.text)
+        }
+        pop()
     }
 }

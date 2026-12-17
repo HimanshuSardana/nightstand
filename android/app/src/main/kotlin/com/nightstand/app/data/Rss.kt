@@ -20,6 +20,7 @@ import java.util.Locale
 data class RssFeed(
     val url: String,
     val title: String,
+    val scrapeFull: Boolean = false,
 )
 
 data class RssPost(
@@ -29,6 +30,7 @@ data class RssPost(
     val dateText: String,
     val author: String,
     val feedTitle: String,
+    val scrapeFull: Boolean = false,
 )
 
 /**
@@ -48,14 +50,14 @@ object RssStore {
             val arr = JSONArray(raw)
             List(arr.length()) {
                 val o = arr.getJSONObject(it)
-                RssFeed(o.optString("url"), o.optString("title"))
+                RssFeed(o.optString("url"), o.optString("title"), o.optBoolean("scrape", false))
             }.filter { it.url.isNotBlank() }
         }.getOrDefault(emptyList())
     }
 
     private fun persist() {
         val arr = JSONArray()
-        feeds.forEach { arr.put(JSONObject().put("url", it.url).put("title", it.title)) }
+        feeds.forEach { arr.put(JSONObject().put("url", it.url).put("title", it.title).put("scrape", it.scrapeFull)) }
         prefs.edit().putString("feeds", arr.toString()).apply()
     }
 
