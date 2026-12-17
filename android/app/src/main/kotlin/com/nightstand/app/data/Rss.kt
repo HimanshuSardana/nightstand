@@ -111,7 +111,9 @@ object RssApi {
         var curAuthor = ""
         val posts = mutableListOf<RssPost>()
         var event = parser.eventType
+        var guard = 0
         while (event != XmlPullParser.END_DOCUMENT) {
+            if (++guard > 400_000) break
             if (event == XmlPullParser.START_TAG) {
                 field = parser.name.substringAfter(':').lowercase()
                 when (field) {
@@ -129,8 +131,9 @@ object RssApi {
                 }
             } else if (event == XmlPullParser.TEXT) {
                 val text = parser.text?.trim().orEmpty()
-                if (text.isEmpty()) continue
-                if (!inItem) {
+                if (text.isEmpty()) {
+                    field = field
+                } else if (!inItem) {
                     if (field == "title" && !sawChannelTitle) {
                         feedTitle = text.replace(Regex("\\s+"), " ")
                         sawChannelTitle = true
