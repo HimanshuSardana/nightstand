@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 
 package com.nightstand.app.ui
 
@@ -78,6 +78,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -88,6 +89,7 @@ import coil3.BitmapImage
 import coil3.ImageLoader
 import coil3.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
@@ -398,42 +400,35 @@ fun MangaChapterScreen(chapterId: String, seriesId: String, onBack: () -> Unit) 
             }
         }
 
-        AnimatedVisibility(
-            visible = toolbarPage != null,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = fadeIn() + slideInVertically(
-                initialOffsetY = { it },
-                animationSpec = spring<IntOffset>(dampingRatio = 0.8f, stiffness = 380f),
-            ),
-            exit = fadeOut() + slideOutVertically(
-                targetOffsetY = { it },
-                animationSpec = spring<IntOffset>(dampingRatio = 0.9f, stiffness = 500f),
-            ),
-        ) {
-            val index = toolbarPage ?: 0
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shape = RoundedCornerShape(28.dp),
-                shadowElevation = 6.dp,
-                tonalElevation = 3.dp,
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
+        if (toolbarPage != null) {
+            val index = toolbarPage!!
+            ModalBottomSheet(
+                onDismissRequest = { toolbarPage = null },
+                containerColor = MaterialTheme.colorScheme.surface,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
                 ) {
-                    MangaToolbarAction(
+                    Text(
+                        "Page ${index + 1}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    )
+                    MangaSheetAction(
                         icon = { tint -> Icon(Icons.Filled.Download, "Save image", tint = tint) },
-                        label = "Save",
+                        title = "Save image",
+                        subtitle = "Pictures/Nightstand",
                         enabled = !actionBusy,
                         onClick = { savePage(index) },
                     )
-                    VerticalDivider(Modifier.height(36.dp).padding(horizontal = 6.dp))
-                    MangaToolbarAction(
+                    MangaSheetAction(
                         icon = { tint -> Icon(Icons.Filled.Share, "Share image", tint = tint) },
-                        label = "Share",
+                        title = "Share image",
+                        subtitle = null,
                         enabled = !actionBusy,
                         onClick = { sharePage(index) },
                     )
@@ -445,27 +440,33 @@ fun MangaChapterScreen(chapterId: String, seriesId: String, onBack: () -> Unit) 
 }
 
 @Composable
-private fun MangaToolbarAction(
+private fun MangaSheetAction(
     icon: @Composable (Color) -> Unit,
-    label: String,
+    title: String,
+    subtitle: String?,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
     val tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .width(84.dp)
+            .fillMaxWidth()
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(horizontal = 24.dp, vertical = 14.dp),
     ) {
         icon(tint)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = tint,
-        )
+        Spacer(Modifier.width(20.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = tint)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -525,20 +526,33 @@ private fun MangaPageImage(
                             var currentScale = scale
                             var currentOffset = offset
                             var lastEvent: androidx.compose.ui.input.pointer.PointerEvent? = null
-                            do {
-                                val event = awaitPointerEvent()
-                                lastEvent = event
-                                val pressed = event.changes.count { it.pressed }
-                                if (pressed == 1 && !longFired && currentScale <= 1.01f) {
-                                    val change = event.changes.first { it.pressed }
-                                    if (change.uptimeMillis - downTime >= 450 &&
-                                        (change.position - downPos).getDistance() < 24f
-                                    ) {
+                            var maxMoved = 0f
+                            var lastTime = downTime
+                            var trackingLongPress = true
+                            while (true) {
+                                val event = if (trackingLongPress && !longFired && currentScale <= 1.01f) {
+                                    val remaining = 450L - (lastTime - downTime)
+                                    if (remaining <= 0L) null else withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                                } else {
+                                    awaitPointerEvent()
+                                }
+                                if (event == null) {
+                                    if (!longFired && currentScale <= 1.01f && maxMoved < 24f) {
                                         longFired = true
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         onLongPress()
                                     }
+                                    trackingLongPress = false
+                                    continue
                                 }
+                                lastEvent = event
+                                val pressedChange = event.changes.firstOrNull { it.pressed }
+                                if (pressedChange != null) {
+                                    lastTime = pressedChange.uptimeMillis
+                                    maxMoved = maxOf(maxMoved, (pressedChange.position - downPos).getDistance())
+                                    if (maxMoved >= 24f) trackingLongPress = false
+                                }
+                                val pressed = event.changes.count { it.pressed }
                                 if (pressed == 1 && currentScale > 1.01f) {
                                     handledZoom = true
                                     val zoom = event.calculateZoom()
@@ -557,7 +571,8 @@ private fun MangaPageImage(
                                         if (change.pressed) change.consume()
                                     }
                                 }
-                            } while (event.changes.any { it.pressed })
+                                if (event.changes.none { it.pressed }) break
+                            }
                             val finalEvent = lastEvent
                             if (!handledZoom && finalEvent != null) {
                                 val upEvent = finalEvent.changes.firstOrNull { !it.pressed } ?: finalEvent.changes.firstOrNull()
