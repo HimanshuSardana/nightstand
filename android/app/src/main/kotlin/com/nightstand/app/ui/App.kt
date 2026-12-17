@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -66,6 +67,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nightstand.app.data.Book
+import java.io.File
 
 private sealed interface Route {
     data object Home : Route
@@ -73,6 +75,7 @@ private sealed interface Route {
     data class MangaSeries(val id: String) : Route
     data class MangaChapter(val chapterId: String, val seriesId: String) : Route
     data object AddBook : Route
+    data class Paper(val file: File, val title: String) : Route
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -119,6 +122,11 @@ fun NightstandApp() {
             chapterId = current.chapterId,
             seriesId = current.seriesId,
             onBack = { route = Route.MangaSeries(current.seriesId) },
+        )
+        is Route.Paper -> PaperReaderScreen(
+            file = current.file,
+            title = current.title,
+            onBack = { route = Route.Home },
         )
         Route.AddBook -> Scaffold(
             topBar = {
@@ -185,6 +193,7 @@ fun NightstandApp() {
                                 }
                             }
                             1 -> Text("Manga")
+                            2 -> Text("Papers")
                             else -> Text("Settings")
                         }
                     },
@@ -231,13 +240,14 @@ fun NightstandApp() {
                 when (tab) {
                     0 -> ShelfScreen(
                         onOpenBook = { route = Route.Reader(it) },
-                        onOpenSettings = { tab = 2 },
+                        onOpenSettings = { tab = 3 },
                         onAddBook = { route = Route.AddBook },
                         reloadKey = shelfReload,
                         query = shelfQuery,
                         onQueryChange = { shelfQuery = it },
                     )
                     1 -> MangaScreen(onOpenSeries = { route = Route.MangaSeries(it) })
+                    2 -> PapersScreen(onOpenPdf = { file, title -> route = Route.Paper(file, title) })
                     else -> SettingsTab()
                 }
             }
@@ -253,7 +263,8 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
     val items = listOf(
         Triple(0, "Books", Icons.Filled.Home),
         Triple(1, "Manga", Icons.AutoMirrored.Filled.MenuBook),
-        Triple(2, "Settings", Icons.Filled.Settings),
+        Triple(2, "Papers", Icons.Filled.Science),
+        Triple(3, "Settings", Icons.Filled.Settings),
     )
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(
