@@ -34,6 +34,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,6 +76,7 @@ fun ShelfScreen(
     var books by remember { mutableStateOf<List<Book>?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<Book?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
     var selectedBook by remember { mutableStateOf<Book?>(null) }
     var editingBook by remember { mutableStateOf<Book?>(null) }
     val scope = rememberCoroutineScope()
@@ -124,7 +126,18 @@ fun ShelfScreen(
             action = "Add a book",
             onAction = onAddBook,
         )
-        else -> if (ServerConfig.booksLayout == LibraryLayout.List) {
+        else -> PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                scope.launch {
+                    refreshing = true
+                    load()
+                    refreshing = false
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            if (ServerConfig.booksLayout == LibraryLayout.List) {
             LazyColumn(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -187,6 +200,7 @@ fun ShelfScreen(
                     onClick = { onOpenBook(book) },
                     onLongClick = { selectedBook = book },
                 )
+            }
             }
         }
     }

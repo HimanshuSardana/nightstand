@@ -62,6 +62,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -225,7 +226,12 @@ fun RssScreen(onOpenArticle: (RssPost) -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                else -> LazyColumn(
+                else -> PullToRefreshBox(
+                    isRefreshing = loading,
+                    onRefresh = { refreshKey++ },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize(),
@@ -242,6 +248,7 @@ fun RssScreen(onOpenArticle: (RssPost) -> Unit) {
                     items(posts, key = { it.link.ifBlank { it.title } }) { post ->
                         PostCard(post, onClick = { onOpenArticle(post) })
                     }
+                }
                 }
             }
         }
