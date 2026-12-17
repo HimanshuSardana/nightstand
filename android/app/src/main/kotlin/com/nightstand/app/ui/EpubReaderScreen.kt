@@ -196,6 +196,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
     var ttsStarted by remember(book.id) { mutableStateOf(false) }
     var ttsEnded by remember(book.id) { mutableStateOf(false) }
     var ttsBlockIndex by remember(book.id) { mutableIntStateOf(-1) }
+    val ttsWordColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f).toArgb()
     var ttsWordRange by remember(book.id) { mutableStateOf<IntRange?>(null) }
     val blockTops = remember(book.id) { mutableMapOf<Int, Float>() }
     val currentChapterIndex by rememberUpdatedState(chapterIndex)
@@ -361,6 +362,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                         }
                         EpubBlockText(
                             wordRange = if (blockIndex == ttsBlockIndex) ttsWordRange else null,
+                            ttsWordColor = ttsWordColor,
                             text = block.text,
                             heading = heading,
                             fontScale = fontScale,
@@ -514,6 +516,7 @@ private fun EpubBlockText(
     onTapHighlight: (Highlight) -> Unit,
     onToggleChrome: () -> Unit = {},
     wordRange: IntRange? = null,
+    ttsWordColor: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val currentHighlights by rememberUpdatedState(highlights)
@@ -643,23 +646,28 @@ private fun EpubBlockText(
                 }
                 view.text = builder
                 view.setTag(R.id.nightstand_tts_range, null)
+                view.setTag(R.id.nightstand_tts_span, null)
             }
             val tagged = view.getTag(R.id.nightstand_tts_range) as? IntRange
             if (tagged != wordRange) {
                 view.setTag(R.id.nightstand_tts_range, wordRange)
                 val spannable = view.text as? Spannable
-                if (spannable != null && spannable.isNotEmpty()) {
-                    if (wordRange != null &&
-                        wordRange.first >= 0 && wordRange.first < spannable.length
-                    ) {
-                        android.text.Selection.setSelection(
-                            spannable,
+                val previousSpan = view.getTag(R.id.nightstand_tts_span) as? BackgroundColorSpan
+                if (spannable != null) {
+                    if (previousSpan != null) spannable.removeSpan(previousSpan)
+                    if (wordRange != null && wordRange.first >= 0 && wordRange.first < spannable.length) {
+                        val span = BackgroundColorSpan(ttsWordColor)
+                        spannable.setSpan(
+                            span,
                             wordRange.first,
                             wordRange.last.coerceIn(wordRange.first, spannable.length),
+                            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
                         )
-                    } else if (wordRange == null) {
-                        android.text.Selection.setSelection(spannable, 0, 0)
+                        view.setTag(R.id.nightstand_tts_span, span)
+                    } else {
+                        view.setTag(R.id.nightstand_tts_span, null)
                     }
+                    view.invalidate()
                 }
             }
         },
