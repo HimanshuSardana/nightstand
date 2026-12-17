@@ -229,7 +229,8 @@ object ArticleFetcher {
             emit(stack.removeLast())
         }
         flushLoose()
-        return blocks
+        return promoteDisplayMath(blocks)
+
     }
 
     private fun extractTex(fragment: String): String? {
@@ -282,6 +283,68 @@ object ArticleFetcher {
             work = work.substring(0, start.range.first) + replacement + work.substring(end + 1)
         }
         return work to texList
+    }
+
+private val mathDelimiterRegex = Regex(
+        """\\\[(.*?)\\\]|\\\((.*?)\\\)|\$\$(.*?)\$\$|\$([^$\n]+?)\$""",
+        RegexOption.DOT_MATCHES_ALL,
+    )
+
+    // Splits raw TeX delimiters left as plain text by the source site into math runs.
+    private fun splitDelimiters(runs: List<InlineRun>): List<InlineRun> {
+        val out = mutableListOf<InlineRun>()
+        for (run in runs) {
+            if (run.math) {
+                out.add(run)
+                continue
+            }
+            var last = 0
+            var matched = false
+            for (m in mathDelimiterRegex.findAll(run.text)) {
+                val tex = m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }?.trim().orEmpty()
+                if (tex.isEmpty()) continue
+                val isSingleDollar = m.value.startsWith("$") && !m.value.startsWith("$$")
+                if (isSingleDollar && (tex.first().isWhitespace() || tex.last().isWhitespace())) continue
+                if (m.range.first > last) {
+                    out.add(run.copy(text = run.text.substring(last, m.range.first)))
+                }
+                out.add(InlineRun(text = tex, math = true, linkUrl = run.linkUrl))
+                last = m.range.last + 1
+                matched = true
+            }
+            if (last < run.text.length) {
+                out.add(run.copy(text = run.text.substring(last)))
+            }
+            if (!matched) out.add(run)
+        }
+        return out.filter { it.text.isNotEmpty() }
+    }
+
+private fun promoteDisplayMath(blocks: List<ArticleBlock>): List<ArticleBlock> = blocks.map { block ->
+        if (block is ArticleBlock.Paragraph) {
+            val plain = block.runs.joinToString("") { it.text }.trim()
+            val displayTex = when {
+                plain.startsWith("\\[") && plain.endsWith("\\]") -> plain.removePrefix("\\[").removeSuffix("\\]")
+                plain.startsWith("$$") && plain.endsWith("$$") -> plain.removePrefix("$$").removeSuffix("$$")
+                else -> null
+            }?.trim()
+            if (!displayTex.isNullOrBlank()) {
+                ArticleBlock.Math(displayTex, display = true)
+            } else {
+                block
+            }
+        } else {
+            block
+        }
+    }
+
+    fun fallbackBlocks(description: String): List<ArticleBlock> {
+        val paragraphs = description
+            .split(Regex("\n\n+"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { ArticleBlock.Paragraph(splitDelimiters(listOf(InlineRun(it)))) }
+        return promoteDisplayMath(paragraphs)
     }
 
     private fun resolveUrl(baseUrl: String, src: String): String =
@@ -368,7 +431,7 @@ object ArticleFetcher {
         }
         if (segs.isEmpty()) {
             val plain = listOf(InlineRun(text))
-            if (mathTexList.isEmpty()) return plain
+            if (mathTexList.isEmpty()) return splitDelimiters(plain)
             // fall through token splitting below by treating plain as runs
             val collapsed0 = plain
             val out0 = mutableListOf<InlineRun>()
@@ -383,7 +446,7 @@ object ArticleFetcher {
                 }
                 if (last0 < run.text.length) out0.add(run.copy(text = run.text.substring(last0)))
             }
-            return out0.filter { it.text.isNotEmpty() }
+            return splitDelimiters(out0.filter { it.text.isNotEmpty() })
         }
         val runs = mutableListOf<InlineRun>()
         val points = (listOf(0, text.length) + segs.flatMap { listOf(it.start, it.end) }).distinct().sorted()
@@ -402,7 +465,7 @@ object ArticleFetcher {
                 ),
             )
         }
-        return runs.map { it.copy(text = it.text.replace(Regex("[ \\t\\r\\n]+"), " ")) }
-            .filter { it.text.isNotEmpty() }
+        return splitDelimiters(runs.map { it.copy(text = it.text.replace(Regex("[ \\t\\r\\n]+"), " ")) }
+            .filter { it.text.isNotEmpty() })
     }
 }

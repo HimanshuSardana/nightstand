@@ -390,16 +390,25 @@ fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
                     }
                     Spacer(Modifier.height(16.dp))
                 }
-                Text(
-                    post.description.ifBlank { "No article text is included in this feed. Open the original to read it." },
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontFamily = if (ServerConfig.rssSerif) FontFamily.Serif else MaterialTheme.typography.bodyLarge.fontFamily,
-                        fontSize = (19 * ServerConfig.rssFontScale).sp,
-                        lineHeight = (31 * ServerConfig.rssFontScale * ServerConfig.rssLineScale).sp,
-                        color = theme.ink.copy(alpha = 0.92f),
-                    ),
-                    textAlign = TextAlign.Start,
-                )
+                if (post.description.isNotBlank()) {
+                    ArticleContent(
+                        blocks = com.nightstand.app.data.ArticleFetcher.fallbackBlocks(post.description),
+                        theme = theme,
+                        scale = ServerConfig.rssFontScale,
+                        serif = ServerConfig.rssSerif,
+                    )
+                } else {
+                    Text(
+                        "No article text is included in this feed. Open the original to read it.",
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontFamily = if (ServerConfig.rssSerif) FontFamily.Serif else MaterialTheme.typography.bodyLarge.fontFamily,
+                            fontSize = (19 * ServerConfig.rssFontScale * ServerConfig.rssLineScale).sp,
+                            lineHeight = (31 * ServerConfig.rssFontScale * ServerConfig.rssLineScale).sp,
+                            color = theme.ink.copy(alpha = 0.92f),
+                        ),
+                        textAlign = TextAlign.Start,
+                    )
+                }
             }
             Spacer(Modifier.height(32.dp))
             if (post.link.isNotBlank()) {
@@ -651,12 +660,12 @@ private fun RichText(
 
 @Composable
 private fun MathWebView(tex: String, display: Boolean, inkHex: String, modifier: Modifier = Modifier) {
-    var heightDp by remember(tex, display) { mutableStateOf(if (display) 72.dp else 28.dp) }
+    var heightDp by remember(tex, display) { mutableStateOf(if (display) (56 + tex.length * 2).dp.coerceIn(64.dp, 220.dp) else 28.dp) }
     val html = remember(tex, display, inkHex) {
         val escaped = org.json.JSONObject.quote(tex)
         """<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-<style>body{margin:0;background:transparent;color:$inkHex;font-size:19px;text-align:${if (display) "center" else "left"}}.katex{color:$inkHex}</style>
+<style>body{margin:0;background:transparent;color:$inkHex;font-size:19px;text-align:${if (display) "center" else "left"}}.katex{color:$inkHex}.katex-display{overflow-x:auto;overflow-y:hidden;padding:0.2em 0}</style>
 </head><body><span id="t">$escaped</span>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script>try{katex.render($escaped,document.getElementById('t'),{displayMode:$display,throwOnError:false});}catch(e){}</script>
@@ -671,13 +680,21 @@ private fun MathWebView(tex: String, display: Boolean, inkHex: String, modifier:
                 isHorizontalScrollBarEnabled = false
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String) {
-                        view.evaluateJavascript("document.body ? document.body.scrollHeight : 0") { result ->
-                            val px = result?.toFloatOrNull() ?: 0f
-                            if (px > 0f) {
-                                val dp = px / resources.displayMetrics.density
-                                heightDp = dp.dp.coerceIn(24.dp, 360.dp)
+                        fun measure() {
+                            view.evaluateJavascript("(document.getElementById('t')?.getBoundingClientRect()?.height ?: document.body?.scrollHeight ?: 0)") { result ->
+                                val px = result?.toFloatOrNull() ?: 0f
+                                if (px > 0f) {
+                                    val dp = px / resources.displayMetrics.density
+                                    heightDp = dp.dp.coerceIn(24.dp, 360.dp)
+                                }
                             }
                         }
+                        measure()
+                        view.postDelayed({ measure() }, 300)
+                        view.postDelayed({ measure() }, 700)
+                        view.postDelayed({ measure() }, 1200)
+                        view.postDelayed({ measure() }, 2000)
+                        view.postDelayed({ measure() }, 3000)
                     }
                 }
                 loadDataWithBaseURL("https://cdn.jsdelivr.net/", html, "text/html", "UTF-8", null)
