@@ -4,6 +4,7 @@ package com.nightstand.app.ui
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -162,10 +163,6 @@ fun MangaChapterScreen(chapterId: String, seriesId: String, onBack: () -> Unit) 
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initial)
     var showChrome by remember { mutableStateOf(true) }
     var dragPosition by remember { mutableStateOf<Float?>(null) }
-    var chapterScale by remember(chapterId) { mutableFloatStateOf(1f) }
-    var chapterOffset by remember(chapterId) { mutableStateOf(Offset.Zero) }
-    var lastTapTime by remember(chapterId) { mutableLongStateOf(0L) }
-    var lastTapPos by remember(chapterId) { mutableStateOf(Offset.Zero) }
     val scope = rememberCoroutineScope()
     val firstVisible = listState.firstVisibleItemIndex
     val context = LocalContext.current
@@ -315,43 +312,10 @@ fun MangaChapterScreen(chapterId: String, seriesId: String, onBack: () -> Unit) 
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color(0xFF0B0A08))
-                        .pointerInput(chapterId) {
-                            awaitEachGesture {
-                                var prevDist = 0f
-                                do {
-                                    val event = awaitPointerEvent()
-                                    val pressed = event.changes.filter { it.pressed }
-                                    if (pressed.size >= 2) {
-                                        val dist = (pressed[0].position - pressed[1].position).getDistance()
-                                        if (prevDist > 0f && dist > 0f) {
-                                            val next = (chapterScale * (dist / prevDist)).coerceIn(1f, 5f)
-                                            chapterScale = next
-                                            if (next <= 1.01f) chapterOffset = Offset.Zero
-                                        }
-                                        prevDist = dist
-                                        event.changes.forEach { it.consume() }
-                                    } else {
-                                        prevDist = 0f
-                                    }
-                                } while (event.changes.any { it.pressed })
-                            }
-                        },
                 ) {
                     itemsIndexed(urls) { index, url ->
                         MangaPageImage(
                             url = url,
-                            scale = chapterScale,
-                            offset = chapterOffset,
-                            onScaleChange = { newScale, newOffset ->
-                                chapterScale = newScale
-                                chapterOffset = newOffset
-                            },
-                            lastTapTime = lastTapTime,
-                            lastTapPos = lastTapPos,
-                            onTapStateChange = { t, pos ->
-                                lastTapTime = t
-                                lastTapPos = pos
-                            },
                             onTapToggle = {
                                 if (toolbarPage != null) toolbarPage = null else showChrome = !showChrome
                             },
@@ -473,29 +437,26 @@ private fun MangaSheetAction(
 @Composable
 private fun MangaPageImage(
     url: String,
-    scale: Float,
-    offset: Offset,
-    onScaleChange: (Float, Offset) -> Unit,
-    lastTapTime: Long,
-    lastTapPos: Offset,
-    onTapStateChange: (Long, Offset) -> Unit,
     onTapToggle: () -> Unit,
     onLongPress: () -> Unit,
 ) {
     var aspect by remember(url) { mutableFloatStateOf(0f) }
+    var pageScale by remember(url) { mutableFloatStateOf(1f) }
+    var offsetX by remember(url) { mutableFloatStateOf(0f) }
+    var lastTapTime by remember(url) { mutableLongStateOf(0L) }
+    var lastTapPos by remember(url) { mutableStateOf(Offset.Zero) }
     val haptic = LocalHapticFeedback.current
-    val currentScaleState = rememberUpdatedState(scale)
-    val currentOffsetState = rememberUpdatedState(offset)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val viewportWPx = with(LocalDensity.current) { maxWidth.roundToPx() }.toFloat()
         val pageWidthDp = maxWidth
         val baseHeight = if (aspect > 0f) maxWidth / aspect else 520.dp
+        fun maxOffsetX(scale: Float) = ((viewportWPx * scale - viewportWPx) / 2f).coerceAtLeast(0f)
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(baseHeight * scale)
+                .height(baseHeight * pageScale)
                 .clipToBounds(),
-            contentAlignment = Alignment.Center,
+            contentAlignment = Alignment.TopCenter,
         ) {
             AsyncImage(
                 model = url,
@@ -510,12 +471,9 @@ private fun MangaPageImage(
                     }
                 },
                 modifier = Modifier
-                    .width(pageWidthDp * scale)
-                    .height(baseHeight * scale)
-                    .graphicsLayer {
-                        translationX = offset.x
-                        translationY = offset.y
-                    }
+                    .width(pageWidthDp * pageScale)
+                    .height(baseHeight * pageScale)
+                    .graphicsLayer { translationX = offsetX }
                     .pointerInput(url) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -523,12 +481,18 @@ private fun MangaPageImage(
                             val downPos = down.position
                             var handledZoom = false
                             var longFired = false
-                            var currentScale = scale
-                            var currentOffset = offset
+                            var currentScale = pageScale
+                            var currentOffsetX = offsetX
                             var lastEvent: androidx.compose.ui.input.pointer.PointerEvent? = null
                             var maxMoved = 0f
                             var lastTime = downTime
                             var trackingLongPress = true
+                            fun applyZoom(newScale: Float, newOffsetX: Float) {
+                                currentScale = newScale
+                                currentOffsetX = newOffsetX
+                                pageScale = newScale
+                                offsetX = newOffsetX
+                            }
                             while (true) {
                                 val event = if (trackingLongPress && !longFired && currentScale <= 1.01f) {
                                     val remaining = 450L - (lastTime - downTime)
@@ -553,22 +517,37 @@ private fun MangaPageImage(
                                     if (maxMoved >= 24f) trackingLongPress = false
                                 }
                                 val pressed = event.changes.count { it.pressed }
-                                if (pressed == 1 && currentScale > 1.01f) {
-                                    handledZoom = true
-                                    val zoom = event.calculateZoom()
-                                    val pan = event.calculatePan()
-                                    val nextScale = (currentScale * zoom).coerceIn(1f, 5f)
-                                    currentScale = nextScale
-                                    val candidate = if (nextScale <= 1.01f) Offset.Zero else currentOffset + pan
-                                    val maxX = ((size.width - viewportWPx) / 2f).coerceAtLeast(0f)
-                                    val maxY = (size.height * (1f - 1f / nextScale) / 2f).coerceAtLeast(0f)
-                                    currentOffset = Offset(
-                                        candidate.x.coerceIn(-maxX, maxX),
-                                        candidate.y.coerceIn(-maxY, maxY),
-                                    )
-                                    onScaleChange(currentScale, currentOffset)
-                                    event.changes.forEach { change ->
-                                        if (change.pressed) change.consume()
+                                when {
+                                    pressed >= 2 -> {
+                                        handledZoom = true
+                                        trackingLongPress = false
+                                        val zoom = event.calculateZoom()
+                                        val centroid = event.calculateCentroid()
+                                        val newScale = (currentScale * zoom).coerceIn(1f, 5f)
+                                        val focalRelX = centroid.x - size.width / 2f
+                                        val pointX = (focalRelX - currentOffsetX) / currentScale
+                                        val newOffsetX = if (newScale <= 1.01f) {
+                                            0f
+                                        } else {
+                                            (focalRelX - pointX * newScale)
+                                                .coerceIn(-maxOffsetX(newScale), maxOffsetX(newScale))
+                                        }
+                                        applyZoom(newScale, newOffsetX)
+                                        event.changes.forEach { it.consume() }
+                                    }
+                                    pressed == 1 && currentScale > 1.01f -> {
+                                        val pan = event.calculatePan()
+                                        if (kotlin.math.abs(pan.x) >= kotlin.math.abs(pan.y)) {
+                                            handledZoom = true
+                                            val maxX = maxOffsetX(currentScale)
+                                            applyZoom(
+                                                currentScale,
+                                                (currentOffsetX + pan.x).coerceIn(-maxX, maxX),
+                                            )
+                                            event.changes.forEach { change ->
+                                                if (change.pressed) change.consume()
+                                            }
+                                        }
                                     }
                                 }
                                 if (event.changes.none { it.pressed }) break
@@ -588,23 +567,22 @@ private fun MangaPageImage(
                                             (upEvent.position - lastTapPos).getDistance() < 64f
                                         if (isDouble) {
                                             if (currentScale > 1.01f) {
-                                                onScaleChange(1f, Offset.Zero)
+                                                applyZoom(1f, 0f)
                                             } else {
                                                 val target = 2.5f
-                                                val maxX = ((size.width * target - viewportWPx) / 2f).coerceAtLeast(0f)
-                                                val maxY = (size.height * (target - 1f) / 2f).coerceAtLeast(0f)
-                                                onScaleChange(
+                                                val focalRelX = upEvent.position.x - size.width / 2f
+                                                val maxX = maxOffsetX(target)
+                                                applyZoom(
                                                     target,
-                                                    Offset(
-                                                        (-(upEvent.position.x - size.width / 2f) * (target - 1f)).coerceIn(-maxX, maxX),
-                                                        (-(upEvent.position.y - size.height / 2f) * (target - 1f)).coerceIn(-maxY, maxY),
-                                                    ),
+                                                    (-focalRelX * (target - 1f)).coerceIn(-maxX, maxX),
                                                 )
                                             }
-                                            onTapStateChange(0L, upEvent.position)
+                                            lastTapTime = 0L
+                                            lastTapPos = upEvent.position
                                         } else {
                                             onTapToggle()
-                                            onTapStateChange(now, upEvent.position)
+                                            lastTapTime = now
+                                            lastTapPos = upEvent.position
                                         }
                                         finalEvent.changes.forEach { it.consume() }
                                     }
