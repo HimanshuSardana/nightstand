@@ -1,6 +1,7 @@
 package com.nightstand.app.data
 
 import android.util.Xml
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
@@ -35,6 +36,8 @@ object ArxivApi {
         try {
             if (conn.responseCode !in 200..299) throw ApiException("arXiv answered ${conn.responseCode}")
             conn.inputStream.use { input -> parseFeed(input) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: ApiException) {
             throw e
         } catch (e: Exception) {
@@ -159,6 +162,9 @@ object ArxivApi {
                     tmp.delete()
                 }
                 dest
+            } catch (e: CancellationException) {
+                tmp.delete()
+                throw e
             } catch (e: ApiException) {
                 tmp.delete()
                 throw e
