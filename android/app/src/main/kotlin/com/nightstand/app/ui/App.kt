@@ -165,7 +165,7 @@ fun NightstandApp() {
                 route = Route.MangaChapter(chapterId, seriesId)
             },
         )
-        is Route.MangaChapter -> MangaChapterScreen(
+        is Route.MangaChapter -> MangaPdfReaderScreen(
             chapterId = current.chapterId,
             seriesId = current.seriesId,
             onBack = { route = Route.MangaSeries(current.seriesId) },

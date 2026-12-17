@@ -1,0 +1,489 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
+
+package com.nightstand.app.ui
+
+import android.content.ContentValues
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
+import androidx.pdf.ExperimentalPdfApi
+import androidx.pdf.PdfDocument
+import androidx.pdf.SandboxedPdfLoader
+import androidx.pdf.view.PdfView
+import com.nightstand.app.data.Api
+import com.nightstand.app.data.ChapterPage
+import com.nightstand.app.data.MangaPdfBuilder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalPdfApi::class)
+@Composable
+fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val theme = ReaderTheme.Night
+    val accent = MaterialTheme.colorScheme.primary
+    val loader = remember { SandboxedPdfLoader(context.applicationContext) }
+    val scope = rememberCoroutineScope()
+
+    var data by remember(chapterId) { mutableStateOf<ChapterPage?>(null) }
+    var fetchError by remember(chapterId) { mutableStateOf<String?>(null) }
+    var retryKey by remember(chapterId) { mutableIntStateOf(0) }
+    var buildError by remember(chapterId) { mutableStateOf<String?>(null) }
+    var buildDone by remember(chapterId) { mutableIntStateOf(0) }
+    var buildTotal by remember(chapterId) { mutableIntStateOf(0) }
+
+    var pdfFile by remember(chapterId) { mutableStateOf<File?>(null) }
+    var document by remember(chapterId) { mutableStateOf<PdfDocument?>(null) }
+    var pageCount by remember(chapterId) { mutableIntStateOf(0) }
+    var currentPage by remember(chapterId) { mutableIntStateOf(0) }
+    var pendingPage by remember(chapterId) { mutableStateOf<Int?>(null) }
+    var pdfViewRef by remember(chapterId) { mutableStateOf<PdfView?>(null) }
+    var showChrome by remember(chapterId) { mutableStateOf(true) }
+    var dragPage by remember(chapterId) { mutableStateOf<Float?>(null) }
+    var sheetPage by remember(chapterId) { mutableStateOf<Int?>(null) }
+    var actionBusy by remember(chapterId) { mutableStateOf(false) }
+
+    LaunchedEffect(chapterId, retryKey) {
+        try {
+            data = Api.getChapter(chapterId)
+            fetchError = null
+        } catch (e: Exception) {
+            fetchError = e.message ?: "could not load this chapter"
+        }
+    }
+
+    val chapterData = data
+    val urls = chapterData?.pages?.mapNotNull { Api.absolute(it) } ?: emptyList()
+    val number = chapterData?.let {
+        val n = it.chapter.number
+        if (n % 1.0 == 0.0) n.toInt().toString() else n.toString()
+    } ?: ""
+
+    LaunchedEffect(chapterId, retryKey, chapterData) {
+        if (chapterData == null || urls.isEmpty()) return@LaunchedEffect
+        buildError = null
+        buildTotal = urls.size
+        if (pendingPage == null) {
+            pendingPage = chapterData.chapter.lastPageRead.coerceIn(0, urls.lastIndex)
+        }
+        try {
+            val final = MangaPdfBuilder.build(
+                context = context,
+                chapterId = chapterId,
+                urls = urls,
+                onProgress = { done, total ->
+                    buildDone = done
+                    buildTotal = total
+                },
+                onSnapshot = { snapshot ->
+                    if (pdfFile == null) pdfFile = snapshot
+                },
+            )
+            if (pdfFile != final) {
+                pendingPage = currentPage
+                pdfFile = final
+            }
+        } catch (e: Exception) {
+            if (pdfFile == null) buildError = e.message ?: "could not prepare this chapter"
+        }
+    }
+
+    LaunchedEffect(pdfFile) {
+        val file = pdfFile ?: return@LaunchedEffect
+        try {
+            val pfd = withContext(Dispatchers.IO) {
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            }
+            val doc = loader.openDocument(Uri.fromFile(file), pfd)
+            document = doc
+            pageCount = doc.pageCount
+        } catch (e: Exception) {
+            if (pdfFile == file) {
+                document = null
+                pageCount = 0
+                if (buildError == null) buildError = e.message ?: "this chapter could not be opened"
+            }
+        }
+    }
+    DisposableEffect(chapterId) {
+        onDispose { document?.close() }
+    }
+
+    LaunchedEffect(document, pendingPage) {
+        val target = pendingPage ?: return@LaunchedEffect
+        if (document != null && pageCount > 0) {
+            runCatching { pdfViewRef?.scrollToPage(target.coerceIn(0, pageCount - 1)) }
+            pendingPage = null
+        }
+    }
+
+    LaunchedEffect(currentPage, urls.size) {
+        if (urls.isEmpty()) return@LaunchedEffect
+        delay(600)
+        runCatching { Api.saveChapterProgress(chapterId, currentPage, urls.size) }
+        if (currentPage >= urls.size - 1) {
+            runCatching { Api.setChapterRead(chapterId, true) }
+        }
+    }
+
+    fun pageFileName(index: Int): String {
+        val safeSeries = chapterData?.series?.title?.replace(Regex("[^A-Za-z0-9]+"), "-")
+            ?.trim('-')?.take(40) ?: "manga"
+        return "Nightstand-$safeSeries-ch$number-p${index + 1}.jpg"
+    }
+
+    fun savePageBitmap(index: Int) {
+        val file = pdfFile ?: return
+        if (actionBusy) return
+        actionBusy = true
+        scope.launch {
+            try {
+                val bitmap = renderMangaPage(file, index)
+                if (bitmap == null) {
+                    Toast.makeText(context, "Could not render this page", Toast.LENGTH_SHORT).show()
+                } else {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, pageFileName(index))
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                        put(
+                            MediaStore.Images.Media.RELATIVE_PATH,
+                            Environment.DIRECTORY_PICTURES + "/Nightstand",
+                        )
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val uri = context.contentResolver.insert(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        values,
+                    ) ?: throw IllegalStateException("insert failed")
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                    }
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    context.contentResolver.update(uri, values, null, null)
+                    Toast.makeText(context, "Saved to Pictures/Nightstand", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, e.message ?: "Save failed", Toast.LENGTH_SHORT).show()
+            } finally {
+                actionBusy = false
+                sheetPage = null
+            }
+        }
+    }
+
+    fun sharePageBitmap(index: Int) {
+        val file = pdfFile ?: return
+        if (actionBusy) return
+        actionBusy = true
+        scope.launch {
+            try {
+                val bitmap = renderMangaPage(file, index)
+                if (bitmap == null) {
+                    Toast.makeText(context, "Could not render this page", Toast.LENGTH_SHORT).show()
+                } else {
+                    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+                    val outFile = File(dir, pageFileName(index))
+                    FileOutputStream(outFile).use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                    }
+                    val uri = FileProvider.getUriForFile(
+                        context,
+                        context.packageName + ".fileprovider",
+                        outFile,
+                    )
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/jpeg"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Share page"))
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, e.message ?: "Share failed", Toast.LENGTH_SHORT).show()
+            } finally {
+                actionBusy = false
+                sheetPage = null
+            }
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(theme.background)) {
+        if (pdfFile != null) {
+            AndroidView(
+                factory = { ctx ->
+                    var downTime = 0L
+                    var downX = 0f
+                    var downY = 0f
+                    PdfView(ctx).apply {
+                        pdfViewRef = this
+                        verticalPageSpacing = 0
+                        setOnTouchListener { _, event ->
+                            when (event.actionMasked) {
+                                android.view.MotionEvent.ACTION_DOWN -> {
+                                    downTime = event.eventTime
+                                    downX = event.x
+                                    downY = event.y
+                                    false
+                                }
+                                android.view.MotionEvent.ACTION_UP -> {
+                                    val dt = event.eventTime - downTime
+                                    val dx = event.x - downX
+                                    val dy = event.y - downY
+                                    val moved2 = dx * dx + dy * dy
+                                    when {
+                                        dt >= 450 && moved2 < 24 * 24 -> {
+                                            sheetPage = currentPage
+                                            showChrome = false
+                                        }
+                                        dt < 250 && moved2 < 24 * 24 -> {
+                                            if (sheetPage != null) sheetPage = null else showChrome = !showChrome
+                                        }
+                                    }
+                                    false
+                                }
+                                else -> false
+                            }
+                        }
+                        addOnViewportChangedListener(
+                            object : PdfView.OnViewportChangedListener {
+                                override fun onViewportChanged(
+                                    firstVisiblePage: Int,
+                                    visiblePagesCount: Int,
+                                    visiblePageRects: android.util.SparseArray<android.graphics.RectF>,
+                                    zoom: Float,
+                                ) {
+                                    currentPage = firstVisiblePage
+                                }
+                            },
+                        )
+                    }
+                },
+                update = { view ->
+                    if (view.pdfDocument !== document) {
+                        view.pdfDocument = document
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        when {
+            buildError != null && pdfFile == null -> {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                ) {
+                    Text("This chapter could not be loaded", color = theme.ink, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.height(6.dp))
+                    Text(buildError ?: "", color = theme.muted, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedButton(onClick = {
+                        buildError = null
+                        retryKey++
+                    }) { Text("Try again") }
+                }
+            }
+            pdfFile == null -> {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                ) {
+                    LoadingIndicator(Modifier.size(56.dp), color = accent)
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        if (fetchError != null) fetchError!!
+                        else if (buildTotal > 0) "Preparing chapter… $buildDone / $buildTotal pages"
+                        else "Loading chapter…",
+                        color = theme.muted,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (fetchError != null) {
+                        Spacer(Modifier.height(16.dp))
+                        OutlinedButton(onClick = { retryKey++ }) { Text("Try again") }
+                    }
+                }
+            }
+        }
+
+        val totalForSlider = pageCount.coerceAtLeast(1)
+        val shownPage = dragPage?.roundToInt()?.coerceIn(0, totalForSlider - 1)
+            ?: currentPage.coerceIn(0, totalForSlider - 1)
+        val overall = if (urls.isNotEmpty()) (shownPage + 1).toFloat() / urls.size else 0f
+        val sliderPosition = if (totalForSlider > 1) shownPage.toFloat() / (totalForSlider - 1) else 0f
+
+        Box(Modifier.align(Alignment.TopCenter)) {
+            SlideDownOnVisible(showChrome && pdfFile != null) {
+                ReaderTopBar(
+                    title = chapterData?.series?.title ?: "",
+                    subtitle = "Ch. $number · ${shownPage + 1} / ${urls.size.coerceAtLeast(pageCount)}",
+                    overall = overall.coerceIn(0f, 1f),
+                    theme = theme,
+                    onBack = onBack,
+                    onContents = null,
+                )
+            }
+        }
+        Box(Modifier.align(Alignment.BottomCenter)) {
+            SlideUpOnVisible(showChrome && pdfFile != null) {
+                ReaderBottomBar(
+                    label = String.format(Locale.US, "%.2f%% (Page %d / %d)", overall * 100, shownPage + 1, urls.size.coerceAtLeast(pageCount)),
+                    position = sliderPosition,
+                    theme = theme,
+                    onPositionChange = { dragPage = it * (totalForSlider - 1) },
+                    onPositionChangeFinished = {
+                        val target = dragPage?.roundToInt()?.coerceIn(0, totalForSlider - 1) ?: currentPage
+                        dragPage = null
+                        scope.launch { runCatching { pdfViewRef?.scrollToPage(target) } }
+                    },
+                )
+            }
+        }
+
+        if (sheetPage != null) {
+            val index = sheetPage!!
+            ModalBottomSheet(
+                onDismissRequest = { sheetPage = null },
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
+                ) {
+                    Text(
+                        "Page ${index + 1}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                    )
+                    MangaSheetAction(
+                        icon = { tint -> androidx.compose.material3.Icon(Icons.Filled.Download, "Save image", tint = tint) },
+                        title = "Save image",
+                        subtitle = "Pictures/Nightstand",
+                        enabled = !actionBusy,
+                        onClick = { savePageBitmap(index) },
+                    )
+                    MangaSheetAction(
+                        icon = { tint -> androidx.compose.material3.Icon(Icons.Filled.Share, "Share image", tint = tint) },
+                        title = "Share image",
+                        subtitle = null,
+                        enabled = !actionBusy,
+                        onClick = { sharePageBitmap(index) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MangaSheetAction(
+    icon: @Composable (Color) -> Unit,
+    title: String,
+    subtitle: String?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+    ) {
+        icon(tint)
+        Spacer(Modifier.width(20.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = tint)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+private suspend fun renderMangaPage(file: File, page: Int): Bitmap? = withContext(Dispatchers.IO) {
+    try {
+        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                if (page !in 0 until renderer.pageCount) return@withContext null
+                renderer.openPage(page).use { pg ->
+                    val maxDim = 2000
+                    val scale = minOf(1f, maxDim.toFloat() / maxOf(pg.width, pg.height))
+                    val w = (pg.width * scale).toInt().coerceAtLeast(1)
+                    val h = (pg.height * scale).toInt().coerceAtLeast(1)
+                    val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    bitmap.eraseColor(android.graphics.Color.WHITE)
+                    pg.render(bitmap, Rect(0, 0, w, h), null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    bitmap
+                }
+            }
+        }
+    } catch (e: Exception) {
+        null
+    }
+}

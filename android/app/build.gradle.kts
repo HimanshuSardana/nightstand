@@ -70,6 +70,7 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation("androidx.pdf:pdf-viewer:1.0.0-alpha18")
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.pdf:pdf-compose:1.0.0-alpha18")
     implementation("androidx.pdf:pdf-document-service:1.0.0-alpha18")
 }
