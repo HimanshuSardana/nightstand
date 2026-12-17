@@ -87,6 +87,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
     var buildTotal by remember(chapterId) { mutableIntStateOf(0) }
 
     var pdfFile by remember(chapterId) { mutableStateOf<File?>(null) }
+    var pdfVersion by remember(chapterId) { mutableIntStateOf(0) }
     var document by remember(chapterId) { mutableStateOf<PdfDocument?>(null) }
     var pageCount by remember(chapterId) { mutableIntStateOf(0) }
     var currentPage by remember(chapterId) { mutableIntStateOf(0) }
@@ -130,7 +131,13 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                     buildTotal = total
                 },
                 onSnapshot = { snapshot ->
-                    if (pdfFile == null) pdfFile = snapshot
+                    val nearFrontier = pageCount > 0 && currentPage >= pageCount - 2
+                    if (pdfFile == null) {
+                        pdfFile = snapshot
+                    } else if (nearFrontier) {
+                        pendingPage = currentPage
+                        pdfVersion++
+                    }
                 },
             )
             if (pdfFile != final) {
@@ -142,8 +149,9 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
         }
     }
 
-    LaunchedEffect(pdfFile) {
+    LaunchedEffect(pdfFile, pdfVersion) {
         val file = pdfFile ?: return@LaunchedEffect
+        val previous = document
         try {
             val pfd = withContext(Dispatchers.IO) {
                 ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -151,16 +159,15 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
             val doc = loader.openDocument(Uri.fromFile(file), pfd)
             document = doc
             pageCount = doc.pageCount
+            if (previous != null && previous !== doc) runCatching { previous.close() }
         } catch (e: Exception) {
             if (pdfFile == file) {
-                document = null
-                pageCount = 0
                 if (buildError == null) buildError = e.message ?: "this chapter could not be opened"
             }
         }
     }
     DisposableEffect(chapterId) {
-        onDispose { document?.close() }
+        onDispose { runCatching { document?.close() } }
     }
 
     LaunchedEffect(document, pendingPage) {

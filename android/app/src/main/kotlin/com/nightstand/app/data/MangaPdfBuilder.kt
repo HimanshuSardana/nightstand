@@ -96,8 +96,11 @@ class MangaPdfWriter(private val sourceFile: File) {
         raf.channel.force(false)
         val length = raf.length()
         dest.parentFile?.mkdirs()
-        if (dest.exists()) dest.delete()
-        dest.outputStream().use { out ->
+        // Write to a sibling temp file and rename over dest so a reader opening
+        // dest always sees a complete snapshot, never a half-copied one.
+        val tmp = File(dest.parentFile, dest.name + ".tmp")
+        if (tmp.exists()) tmp.delete()
+        tmp.outputStream().use { out ->
             val ch = out.channel
             var pos = 0L
             while (pos < length) {
@@ -107,9 +110,13 @@ class MangaPdfWriter(private val sourceFile: File) {
             }
         }
         raf.seek(raf.length())
-        RandomAccessFile(dest, "rw").use { target ->
+        RandomAccessFile(tmp, "rw").use { target ->
             target.seek(target.length())
             appendTrailer(target)
+        }
+        if (!tmp.renameTo(dest)) {
+            dest.delete()
+            tmp.renameTo(dest)
         }
         return dest
     }
@@ -180,7 +187,7 @@ object MangaPdfBuilder {
                 }.toByteArray()
                 writer.addPage(bytes, bitmap.width, bitmap.height)
                 onProgress(index + 1, urls.size)
-                if (index == 2 && urls.size > 3) {
+                if (index >= 2 && index % 2 == 0 && urls.size > 3) {
                     onSnapshot(writer.snapshotTo(chapterSnapshot(context, chapterId)))
                 }
             }
