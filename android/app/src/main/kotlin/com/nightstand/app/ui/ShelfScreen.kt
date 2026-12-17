@@ -117,9 +117,7 @@ fun ShelfScreen(
                 },
             )
         }
-        books == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
+        books == null -> BooksSkeleton(ServerConfig.booksLayout)
         books!!.isEmpty() -> CenteredMessage(
             title = "Nothing on the shelf yet",
             body = "Tap Add a book and it appears here, with the page you left it on.",
