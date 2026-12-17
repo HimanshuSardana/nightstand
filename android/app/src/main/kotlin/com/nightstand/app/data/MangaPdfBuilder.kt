@@ -1,0 +1,197 @@
+package com.nightstand.app.data
+
+import android.content.Context
+import android.graphics.Bitmap
+import coil3.BitmapImage
+import coil3.ImageLoader
+import coil3.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.RandomAccessFile
+import kotlin.coroutines.coroutineContext
+
+// Minimal streaming PDF writer for JPEG image pages. Objects are appended as
+// pages arrive; a snapshot copy can be finalized (xref/trailer appended to the
+// copy) while the temp file keeps growing, so the reader can open the chapter
+// after the first pages instead of waiting for the full download.
+class MangaPdfWriter(private val sourceFile: File) {
+    private val file: File = sourceFile
+    // Object 1 = Pages, 2 = Catalog; page triples follow.
+    private val offsets = mutableListOf<Long>()
+    private var nextObj = 3
+    private val pageIds = mutableListOf<Int>()
+    private val raf: RandomAccessFile = run {
+        file.parentFile?.mkdirs()
+        if (file.exists()) file.delete()
+        RandomAccessFile(file, "rw")
+    }
+
+    init {
+        raf.write("%PDF-1.4\n%".toByteArray(Charsets.US_ASCII))
+        raf.write(byteArrayOf(0xE2.toByte(), 0xE3.toByte(), 0xCF.toByte(), 0xD3.toByte()))
+        raf.write("\n".toByteArray(Charsets.US_ASCII))
+        offsets.add(0L) // obj 1 placeholder
+        offsets.add(0L) // obj 2 placeholder
+    }
+
+    private fun writeObj(body: String, stream: ByteArray? = null): Int {
+        val id = nextObj++
+        offsets.add(raf.filePointer)
+        val header = "$id 0 obj\n$body\n"
+        raf.write(header.toByteArray(Charsets.US_ASCII))
+        if (stream != null) {
+            raf.write("stream\n".toByteArray(Charsets.US_ASCII))
+            raf.write(stream)
+            raf.write("\nendstream\n".toByteArray(Charsets.US_ASCII))
+        }
+        raf.write("endobj\n".toByteArray(Charsets.US_ASCII))
+        return id
+    }
+
+    fun addPage(jpeg: ByteArray, width: Int, height: Int) {
+        val imageId = writeObj(
+            "<< /Type /XObject /Subtype /Image /Width $width /Height $height " +
+                "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.size} >>",
+            jpeg,
+        )
+        val content = "q $width 0 0 $height 0 0 cm /Im0 Do Q\n"
+        val contentId = writeObj(
+            "<< /Length ${content.length} >>",
+            content.toByteArray(Charsets.US_ASCII),
+        )
+        val pageId = writeObj(
+            "<< /Type /Page /Parent 1 0 R /MediaBox [0 0 $width $height] " +
+                "/Contents $contentId 0 R /Resources << /XObject << /Im0 $imageId 0 R >> >> >>",
+        )
+        pageIds.add(pageId)
+    }
+
+    val pageCount: Int get() = pageIds.size
+
+    private fun appendTrailer(target: RandomAccessFile) {
+        val allOffsets = offsets.toMutableList()
+        val kids = pageIds.joinToString(" ") { "$it 0 R" }
+        allOffsets[0] = target.filePointer
+        target.write("1 0 obj\n<< /Type /Pages /Kids [$kids] /Count ${pageIds.size} >>\nendobj\n".toByteArray(Charsets.US_ASCII))
+        allOffsets[1] = target.filePointer
+        target.write("2 0 obj\n<< /Type /Catalog /Pages 1 0 R >>\nendobj\n".toByteArray(Charsets.US_ASCII))
+        val xrefOffset = target.filePointer
+        val count = allOffsets.size + 1
+        target.write("xref\n0 $count\n".toByteArray(Charsets.US_ASCII))
+        target.write("0000000000 65535 f \n".toByteArray(Charsets.US_ASCII))
+        allOffsets.forEach { off ->
+            target.write(("%010d 00000 n \n").format(off).toByteArray(Charsets.US_ASCII))
+        }
+        target.write(
+            (
+                "trailer\n<< /Size $count /Root 2 0 R >>\nstartxref\n$xrefOffset\n%%EOF\n"
+                ).toByteArray(Charsets.US_ASCII),
+        )
+    }
+
+    fun snapshotTo(dest: File): File {
+        raf.channel.force(false)
+        val length = raf.length()
+        dest.parentFile?.mkdirs()
+        if (dest.exists()) dest.delete()
+        RandomAccessFile(sourceFile, "r").use { src ->
+            src.seek(0)
+            dest.outputStream().use { out ->
+                val buf = ByteArray(64 * 1024)
+                var remaining = length
+                while (remaining > 0) {
+                    val read = src.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
+                    if (read <= 0) break
+                    out.write(buf, 0, read)
+                    remaining -= read
+                }
+            }
+        }
+        RandomAccessFile(dest, "rw").use { target ->
+            target.seek(target.length())
+            appendTrailer(target)
+        }
+        return dest
+    }
+
+    fun finishTo(finalFile: File) {
+        raf.channel.force(false)
+        val tempLength = raf.length()
+        // Write Pages/Catalog/trailer onto a copy so the temp stays prefix-clean,
+        // then swap it into place.
+        RandomAccessFile(sourceFile, "r").use { src ->
+            finalFile.parentFile?.mkdirs()
+            if (finalFile.exists()) finalFile.delete()
+            src.seek(0)
+            finalFile.outputStream().use { out ->
+                src.channel.transferTo(0, tempLength, out.channel)
+            }
+        }
+        RandomAccessFile(finalFile, "rw").use { target ->
+            target.seek(target.length())
+            appendTrailer(target)
+        }
+        close()
+    }
+
+    fun close() {
+        runCatching { raf.close() }
+    }
+}
+
+object MangaPdfBuilder {
+    fun chapterDir(context: Context): File = File(context.filesDir, "manga-pdf").apply { mkdirs() }
+    fun chapterPdf(context: Context, chapterId: String): File = File(chapterDir(context), "$chapterId.pdf")
+    fun chapterSnapshot(context: Context, chapterId: String): File = File(chapterDir(context), "$chapterId.snapshot.pdf")
+    fun chapterTemp(context: Context, chapterId: String): File = File(chapterDir(context), "$chapterId.tmp.pdf")
+
+    suspend fun build(
+        context: Context,
+        chapterId: String,
+        urls: List<String>,
+        onProgress: (done: Int, total: Int) -> Unit,
+        onSnapshot: (File) -> Unit,
+    ): File = withContext(Dispatchers.IO) {
+        val finalFile = chapterPdf(context, chapterId)
+        if (finalFile.exists() && finalFile.length() > 0) return@withContext finalFile
+        val tempFile = chapterTemp(context, chapterId)
+        val writer = MangaPdfWriter(tempFile)
+        try {
+            val loader = ImageLoader(context.applicationContext)
+            urls.forEachIndexed { index, url ->
+                coroutineContext.ensureActive()
+                val result = loader.execute(ImageRequest.Builder(context).data(url).build())
+                var bitmap = (result.image as? BitmapImage)?.bitmap
+                    ?: throw IllegalStateException("page ${index + 1} could not be loaded")
+                val maxDim = 2600
+                if (bitmap.width > maxDim || bitmap.height > maxDim) {
+                    val scale = maxDim.toFloat() / maxOf(bitmap.width, bitmap.height)
+                    bitmap = Bitmap.createScaledBitmap(
+                        bitmap,
+                        (bitmap.width * scale).toInt().coerceAtLeast(1),
+                        (bitmap.height * scale).toInt().coerceAtLeast(1),
+                        true,
+                    )
+                }
+                val bytes = ByteArrayOutputStream().also { out ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                }.toByteArray()
+                writer.addPage(bytes, bitmap.width, bitmap.height)
+                onProgress(index + 1, urls.size)
+                if (index == 2 && urls.size > 3) {
+                    onSnapshot(writer.snapshotTo(chapterSnapshot(context, chapterId)))
+                }
+            }
+            writer.finishTo(finalFile)
+            onProgress(urls.size, urls.size)
+            finalFile
+        } catch (e: Exception) {
+            writer.close()
+            tempFile.delete()
+            throw e
+        }
+    }
+}
