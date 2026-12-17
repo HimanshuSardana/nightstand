@@ -3,6 +3,7 @@
 package com.nightstand.app.ui
 
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -10,6 +11,7 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Environment
 import android.os.ParcelFileDescriptor
+import android.view.MotionEvent
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -267,7 +269,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                     var downTime = 0L
                     var downX = 0f
                     var downY = 0f
-                    PdfView(ctx).apply {
+                    MangaPdfView(ctx).apply {
                         pdfViewRef = this
                         verticalPageSpacing = 0
                         var longPressJob: kotlinx.coroutines.Job? = null
@@ -516,5 +518,40 @@ private suspend fun renderMangaPage(file: File, page: Int): Bitmap? = withContex
         }
     } catch (e: Exception) {
         null
+    }
+}
+
+// PdfView pans in document space, so while zoomed a finger drag moves the
+// content by drag/zoom on screen. Scaling single-finger touch coordinates by
+// the current zoom before PdfView sees them cancels that division, making
+// pan/fling speed match 1x. Pinch gestures (2+ pointers) pass through raw.
+private class MangaPdfView(ctx: Context) : PdfView(ctx) {
+    private var anchorX = 0f
+    private var anchorY = 0f
+    private var transforming = false
+
+    override fun onTouchEvent(event: MotionEvent?): Boolean {
+        if (event == null) return super.onTouchEvent(event)
+        val z = zoom
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                anchorX = event.x
+                anchorY = event.y
+                transforming = z > 1.01f
+            }
+            else -> if (event.pointerCount != 1) transforming = false
+        }
+        if (!transforming) return super.onTouchEvent(event)
+        val nx = anchorX + (event.x - anchorX) * z
+        val ny = anchorY + (event.y - anchorY) * z
+        val copy = MotionEvent.obtain(event.downTime, event.eventTime, event.action, nx, ny, event.metaState)
+        val result = super.onTouchEvent(copy)
+        copy.recycle()
+        if (event.actionMasked == MotionEvent.ACTION_UP ||
+            event.actionMasked == MotionEvent.ACTION_CANCEL
+        ) {
+            transforming = false
+        }
+        return result
     }
 }
