@@ -1,0 +1,126 @@
+name: Deploy backend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only one deploy at a time; queued runs still execute in order.
+concurrency:
+  group: nightstand-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and deploy to VPS
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH || '/home/himanshu/nightstand' }}
+    steps:
+      - name: Check required secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in VPS_HOST VPS_USER VPS_SSH_KEY; do
+            if [ -z "${!name:-}" ]; then
+              echo "Missing GitHub secret: $name" >&2
+              exit 1
+            fi
+          done
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build backend
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: go build -trimpath -ldflags="-s -w" -o nightstand ./backend
+
+      - name: Configure SSH
+        run: |
+          set -euo pipefail
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/nightstand_deploy"
+          chmod 600 "$HOME/.ssh/nightstand_deploy"
+          ssh-keyscan -p "$VPS_PORT" -H "$VPS_HOST" >> "$HOME/.ssh/known_hosts" 2>/dev/null
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+      - name: Upload binary
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/nightstand_deploy" -p "$VPS_PORT" -o IdentitiesOnly=yes \
+            "$VPS_USER@$VPS_HOST" "mkdir -p ${DEPLOY_PATH@Q}/data"
+          rsync -az \
+            -e "ssh -i $HOME/.ssh/nightstand_deploy -p $VPS_PORT -o IdentitiesOnly=yes" \
+            nightstand "${VPS_USER}@${VPS_HOST}:${DEPLOY_PATH}/nightstand.new"
+
+      - name: Restart backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh \
+            -o StrictHostKeyChecking=yes \
+            -p "$VPS_PORT" \
+            -i "$HOME/.ssh/nightstand_deploy" \
+            "$VPS_USER@$VPS_HOST" \
+            "export DEPLOY_PATH=${DEPLOY_PATH@Q}; bash -s" <<'REMOTE'
+          set -euo pipefail
+          : "${DEPLOY_PATH:?DEPLOY_PATH is required}"
+          cd "$DEPLOY_PATH"
+          mkdir -p data
+          chmod +x nightstand.new
+          mv -f nightstand.new nightstand
+
+          linger=$(loginctl show-user -p Linger --value 2>/dev/null || echo no)
+          if [ "$linger" = "yes" ] && systemctl --user cat nightstand >/dev/null 2>&1; then
+            systemctl --user restart nightstand
+          else
+            if [ -f nightstand.pid ]; then
+              old_pid=$(cat nightstand.pid)
+              if kill -0 "$old_pid" 2>/dev/null; then
+                kill -TERM "$old_pid" 2>/dev/null || true
+                for _ in $(seq 1 50); do
+                  kill -0 "$old_pid" 2>/dev/null || break
+                  sleep 0.2
+                done
+                kill -9 "$old_pid" 2>/dev/null || true
+              fi
+            fi
+            nohup ./nightstand -addr 127.0.0.1:8000 -data ./data >>nightstand.log 2>&1 &
+            echo $! > nightstand.pid
+          fi
+
+          for _ in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8000/api/books; then
+              echo "nightstand backend is up"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "backend did not come up; last log lines:" >&2
+          tail -20 nightstand.log >&2 || true
+          systemctl --user status nightstand --no-pager >&2 || true
+          exit 1
+          REMOTE

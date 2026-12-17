@@ -1,0 +1,16 @@
+[Unit]
+Description=Nightstand backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/himanshu/nightstand
+ExecStart=/home/himanshu/nightstand/nightstand -addr 127.0.0.1:8000 -data /home/himanshu/nightstand/data
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
