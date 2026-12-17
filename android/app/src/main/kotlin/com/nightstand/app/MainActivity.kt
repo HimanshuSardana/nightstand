@@ -6,6 +6,7 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import com.nightstand.app.data.PapersStore
 import com.nightstand.app.data.RssStore
 import com.nightstand.app.data.ServerConfig
 import com.nightstand.app.ui.NightstandApp
@@ -18,6 +19,7 @@ class MainActivity : ComponentActivity() {
         runCatching { SandboxedPdfLoader.startInitialization(applicationContext) }
         ServerConfig.init(applicationContext)
         RssStore.init(applicationContext)
+        PapersStore.init(applicationContext)
         enableEdgeToEdge()
         setContent {
             NightstandTheme(dynamicColor = ServerConfig.dynamicColor) {
