@@ -129,6 +129,22 @@ object ArxivApi {
         }
     }
 
+    suspend fun fetchByIds(ids: List<String>): Map<String, ArxivPaper> = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext emptyMap()
+        val url = URL("https://export.arxiv.org/api/query?id_list=" + ids.joinToString(",") { enc(it) })
+        val conn = url.openConnection() as HttpURLConnection
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 30_000
+        try {
+            if (conn.responseCode !in 200..299) return@withContext emptyMap()
+            conn.inputStream.use { input -> parseFeed(input).associateBy { it.id } }
+        } catch (e: Exception) {
+            emptyMap()
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     suspend fun downloadPdf(paper: ArxivPaper, dest: File, onProgress: (Float?) -> Unit): File =
         withContext(Dispatchers.IO) {
             if (dest.exists() && dest.length() > 0) return@withContext dest

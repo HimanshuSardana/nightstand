@@ -100,6 +100,13 @@ object PapersStore {
         persist()
     }
 
+    fun updateMeta(id: String, title: String, authors: String, published: String) {
+        entries = entries.map { entry ->
+            if (entry.id == id) entry.copy(title = title, authors = authors, published = published) else entry
+        }
+        persist()
+    }
+
     fun remove(id: String) {
         val removed = entries.firstOrNull { it.id == id } ?: return
         runCatching { File(papersDir, removed.fileName).delete() }
