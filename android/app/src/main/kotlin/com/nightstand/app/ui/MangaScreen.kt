@@ -218,9 +218,7 @@ fun MangaScreen(onOpenSeries: (String) -> Unit) {
 
             when {
                 loading && (if (tab == MangaTab.Following) followed == null else browse.isEmpty()) ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
-                    }
+                    MangaSkeleton(ServerConfig.mangaLayout)
 
                 failure != null -> Column(
                     modifier = Modifier.fillMaxSize().padding(32.dp),
