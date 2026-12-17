@@ -450,13 +450,13 @@ private fun MangaPageImage(
         val viewportWPx = with(LocalDensity.current) { maxWidth.roundToPx() }.toFloat()
         val pageWidthDp = maxWidth
         val baseHeight = if (aspect > 0f) maxWidth / aspect else 520.dp
-        fun maxOffsetX(scale: Float) = ((viewportWPx * scale - viewportWPx) / 2f).coerceAtLeast(0f)
+        fun maxShiftX(scale: Float) = (viewportWPx * scale - viewportWPx).coerceAtLeast(0f)
         Box(
             Modifier
                 .fillMaxWidth()
                 .height(baseHeight * pageScale)
                 .clipToBounds(),
-            contentAlignment = Alignment.TopCenter,
+            contentAlignment = Alignment.TopStart,
         ) {
             AsyncImage(
                 model = url,
@@ -524,13 +524,12 @@ private fun MangaPageImage(
                                         val zoom = event.calculateZoom()
                                         val centroid = event.calculateCentroid()
                                         val newScale = (currentScale * zoom).coerceIn(1f, 5f)
-                                        val focalRelX = centroid.x - size.width / 2f
-                                        val pointX = (focalRelX - currentOffsetX) / currentScale
+                                        val pointX = centroid.x / currentScale
                                         val newOffsetX = if (newScale <= 1.01f) {
                                             0f
                                         } else {
-                                            (focalRelX - pointX * newScale)
-                                                .coerceIn(-maxOffsetX(newScale), maxOffsetX(newScale))
+                                            (centroid.x + currentOffsetX - pointX * newScale)
+                                                .coerceIn(-maxShiftX(newScale), 0f)
                                         }
                                         applyZoom(newScale, newOffsetX)
                                         event.changes.forEach { it.consume() }
@@ -539,10 +538,10 @@ private fun MangaPageImage(
                                         val pan = event.calculatePan()
                                         if (kotlin.math.abs(pan.x) >= kotlin.math.abs(pan.y)) {
                                             handledZoom = true
-                                            val maxX = maxOffsetX(currentScale)
+                                            val maxX = maxShiftX(currentScale)
                                             applyZoom(
                                                 currentScale,
-                                                (currentOffsetX + pan.x).coerceIn(-maxX, maxX),
+                                                (currentOffsetX + pan.x).coerceIn(-maxX, 0f),
                                             )
                                             event.changes.forEach { change ->
                                                 if (change.pressed) change.consume()
@@ -570,11 +569,10 @@ private fun MangaPageImage(
                                                 applyZoom(1f, 0f)
                                             } else {
                                                 val target = 2.5f
-                                                val focalRelX = upEvent.position.x - size.width / 2f
-                                                val maxX = maxOffsetX(target)
+                                                val maxX = maxShiftX(target)
                                                 applyZoom(
                                                     target,
-                                                    (-focalRelX * (target - 1f)).coerceIn(-maxX, maxX),
+                                                    (-upEvent.position.x * (target - 1f)).coerceIn(-maxX, 0f),
                                                 )
                                             }
                                             lastTapTime = 0L
