@@ -272,6 +272,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                                 createHighlight(start, end, blockIndex, block, chapter.spineIndex)
                             },
                             onTapHighlight = { editHighlight = it },
+                            onToggleChrome = { showChrome = !showChrome },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = if (heading > 0) 22.dp else 20.dp),
@@ -341,6 +342,11 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                     ) {
                         Text(
                             "${index + 1}. ${item.title}",
+                            color = if (index == chapterIndex) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
                             textAlign = TextAlign.Start,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         )
@@ -404,11 +410,13 @@ private fun EpubBlockText(
     highlights: List<Highlight>,
     onCreateHighlight: (Int, Int) -> Unit,
     onTapHighlight: (Highlight) -> Unit,
+    onToggleChrome: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val currentHighlights by rememberUpdatedState(highlights)
     val currentOnCreate by rememberUpdatedState(onCreateHighlight)
     val currentOnTap by rememberUpdatedState(onTapHighlight)
+    val currentOnToggleChrome by rememberUpdatedState(onToggleChrome)
     val key = remember(text, heading, fontScale, ink, highlights) {
         buildString {
             append(text.hashCode()).append('|').append(heading).append('|').append(fontScale)
@@ -450,7 +458,11 @@ private fun EpubBlockText(
                                     val e0 = h.endOffset ?: text.length
                                     offset in s0 until e0
                                 }
-                                if (hit != null) currentOnTap(hit)
+                                if (hit != null) {
+                                    currentOnTap(hit)
+                                } else if (tv.selectionStart == tv.selectionEnd) {
+                                    currentOnToggleChrome()
+                                }
                             }
                         }
                     }
