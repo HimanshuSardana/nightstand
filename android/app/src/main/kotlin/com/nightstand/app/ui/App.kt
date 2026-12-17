@@ -169,6 +169,7 @@ fun NightstandApp() {
             chapterId = current.chapterId,
             seriesId = current.seriesId,
             onBack = { route = Route.MangaSeries(current.seriesId) },
+            onNextChapter = { route = Route.MangaChapter(it, current.seriesId) },
         )
         is Route.FeedPosts -> FeedPostsScreen(
             feedUrl = current.url,
