@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -222,21 +224,51 @@ private fun SearchTab(onBookAdded: () -> Unit) {
     var failure by remember { mutableStateOf<String?>(null) }
     var importingId by remember { mutableStateOf<String?>(null) }
     var searchNonce by remember { mutableIntStateOf(0) }
+    var page by remember { mutableIntStateOf(1) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var hasMore by remember { mutableStateOf(true) }
+    var moreFailure by remember { mutableStateOf<String?>(null) }
 
     fun runSearch() {
         val q = query.trim()
-        if (q.isBlank()) return
+        if (q.isBlank() || loadingMore) return
         loading = true
         failure = null
+        moreFailure = null
+        hasMore = true
         keyboard?.hide()
         scope.launch {
             try {
-                val (_, found) = Api.searchLibrary(q)
+                val (p, found) = Api.searchLibrary(q)
+                page = p
                 results = found
+                hasMore = found.isNotEmpty()
             } catch (e: Exception) {
                 failure = e.message ?: "the search failed"
             } finally {
                 loading = false
+            }
+        }
+    }
+
+    fun loadMore() {
+        val q = query.trim()
+        if (q.isBlank() || loading || loadingMore || !hasMore) return
+        loadingMore = true
+        moreFailure = null
+        scope.launch {
+            try {
+                val (p, found) = Api.searchLibrary(q, page + 1)
+                page = p
+                if (found.isEmpty()) {
+                    hasMore = false
+                } else {
+                    results = (results.orEmpty() + found).distinctBy { it.md5 + it.mirror }
+                }
+            } catch (e: Exception) {
+                moreFailure = e.message ?: "could not load more results"
+            } finally {
+                loadingMore = false
             }
         }
     }
@@ -324,6 +356,35 @@ private fun SearchTab(onBookAdded: () -> Unit) {
                             }
                         },
                     )
+                }
+                item(key = "load-more") {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                    ) {
+                        if (moreFailure != null) {
+                            Text(
+                                moreFailure ?: "",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        when {
+                            loadingMore -> LoadingIndicator(Modifier.size(32.dp))
+                            hasMore -> FilledTonalButton(onClick = { loadMore() }) {
+                                Text("Load more")
+                            }
+                            else -> Text(
+                                "End of results",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
                 }
             }
             }
