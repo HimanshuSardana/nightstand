@@ -406,6 +406,10 @@ object ServerConfig {
         private set
     var mangaLayout by mutableStateOf(LibraryLayout.Grid)
         private set
+    var rssFontScale by mutableFloatStateOf(1f)
+        private set
+    var rssSerif by mutableStateOf(true)
+        private set
 
     fun init(context: android.content.Context) {
         prefs = context.getSharedPreferences("nightstand", android.content.Context.MODE_PRIVATE)
@@ -420,6 +424,8 @@ object ServerConfig {
         booksLayout = LibraryLayout.entries.firstOrNull { it.key == booksKey } ?: LibraryLayout.Grid
         val mangaKey = prefs.getString("manga_layout", LibraryLayout.Grid.key)
         mangaLayout = LibraryLayout.entries.firstOrNull { it.key == mangaKey } ?: LibraryLayout.Grid
+        rssFontScale = prefs.getFloat("rss_font_scale", 1f)
+        rssSerif = prefs.getBoolean("rss_serif", true)
         Api.updateBaseUrl(baseUrl)
     }
 
@@ -448,6 +454,16 @@ object ServerConfig {
     fun updateReaderFontScale(scale: Float) {
         prefs.edit().putFloat("reader_font_scale", scale).apply()
         readerFontScale = scale
+    }
+
+    fun updateRssFontScale(scale: Float) {
+        prefs.edit().putFloat("rss_font_scale", scale).apply()
+        rssFontScale = scale
+    }
+
+    fun updateRssSerif(serif: Boolean) {
+        prefs.edit().putBoolean("rss_serif", serif).apply()
+        rssSerif = serif
     }
 
     fun updateBooksLayout(layout: LibraryLayout) {

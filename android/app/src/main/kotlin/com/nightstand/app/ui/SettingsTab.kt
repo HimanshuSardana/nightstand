@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material.icons.filled.Wallpaper
@@ -72,6 +73,8 @@ fun SettingsTab() {
     var scratchBase by remember { mutableStateOf(ServerConfig.baseUrl) }
     var showServer by remember { mutableStateOf(false) }
     var showClear by remember { mutableStateOf(false) }
+    var showRssTextSize by remember { mutableStateOf(false) }
+    var showRssFont by remember { mutableStateOf(false) }
     var clearedMessage by remember { mutableStateOf<String?>(null) }
 
     Column(
@@ -99,6 +102,21 @@ fun SettingsTab() {
                 title = "Text size",
                 value = "${(ServerConfig.readerFontScale * 17).toInt()} pt",
                 onClick = { showTextSize = true },
+            )
+        }
+
+        SettingsSection(title = "RSS reader") {
+            SettingsRow(
+                icon = Icons.Filled.TextFields,
+                title = "Text size",
+                value = "${(ServerConfig.rssFontScale * 19).toInt()} pt",
+                onClick = { showRssTextSize = true },
+            )
+            SettingsRow(
+                icon = Icons.Filled.RssFeed,
+                title = "Font",
+                value = if (ServerConfig.rssSerif) "Serif" else "Sans-serif",
+                onClick = { showRssFont = true },
             )
         }
 
@@ -351,6 +369,45 @@ fun SettingsTab() {
             dismissButton = { TextButton(onClick = { showClear = false }) { Text("Cancel") } },
         )
     }
+
+    if (showRssTextSize) {
+        AlertDialog(
+            onDismissRequest = { showRssTextSize = false },
+            title = { Text("RSS text size") },
+            text = {
+                Column {
+                    Slider(
+                        value = ServerConfig.rssFontScale,
+                        onValueChange = { ServerConfig.updateRssFontScale(it) },
+                        valueRange = 0.85f..1.45f,
+                    )
+                    Text(
+                        "${(ServerConfig.rssFontScale * 19).toInt()} pt",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showRssTextSize = false }) { Text("Done") } },
+        )
+    }
+
+    if (showRssFont) {
+        ChoiceDialog(
+            title = "RSS reader font",
+            options = listOf(
+                "Serif" to "Book-style serif for long reads",
+                "Sans-serif" to "Clean sans for feeds",
+            ),
+            selectedIndex = if (ServerConfig.rssSerif) 0 else 1,
+            onPick = {
+                ServerConfig.updateRssSerif(it == 0)
+                showRssFont = false
+            },
+            onDismiss = { showRssFont = false },
+        )
+    }
+
 }
 
 @Composable
