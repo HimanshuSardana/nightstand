@@ -88,6 +88,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
 
     var pdfFile by remember(chapterId) { mutableStateOf<File?>(null) }
     var pdfVersion by remember(chapterId) { mutableIntStateOf(0) }
+    var pendingVersion by remember(chapterId) { mutableIntStateOf(0) }
     var document by remember(chapterId) { mutableStateOf<PdfDocument?>(null) }
     var pageCount by remember(chapterId) { mutableIntStateOf(0) }
     var currentPage by remember(chapterId) { mutableIntStateOf(0) }
@@ -136,12 +137,15 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                         pdfFile = snapshot
                     } else if (nearFrontier) {
                         pendingPage = currentPage
+                        pendingVersion = pdfVersion + 1
                         pdfVersion++
                     }
                 },
             )
             if (pdfFile != final) {
                 pendingPage = currentPage
+                pendingVersion = pdfVersion + 1
+                pdfVersion++
                 pdfFile = final
             }
         } catch (e: Exception) {
@@ -151,15 +155,35 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
 
     LaunchedEffect(pdfFile, pdfVersion) {
         val file = pdfFile ?: return@LaunchedEffect
+        val myVersion = pdfVersion
         val previous = document
+        var opened: PdfDocument? = null
         try {
             val pfd = withContext(Dispatchers.IO) {
                 ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
             }
             val doc = loader.openDocument(Uri.fromFile(file), pfd)
+            opened = doc
+            // Set the document and scroll position directly on the view before
+            // publishing state, so the first frame drawn is already on the
+            // restored page (no flash of page 1 / layout shift).
+            val restoreTarget = pendingPage?.takeIf { pendingVersion == myVersion }
+            pdfViewRef?.let { view ->
+                view.pdfDocument = doc
+                if (restoreTarget != null) {
+                    view.scrollToPage(restoreTarget.coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0)))
+                }
+            }
+            if (restoreTarget != null) {
+                pendingPage = null
+                pendingVersion = -1
+            }
             document = doc
             pageCount = doc.pageCount
             if (previous != null && previous !== doc) runCatching { previous.close() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            opened?.let { if (document !== it) runCatching { it.close() } }
+            throw e
         } catch (e: Exception) {
             if (pdfFile == file) {
                 if (buildError == null) buildError = e.message ?: "this chapter could not be opened"
@@ -168,14 +192,6 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
     }
     DisposableEffect(chapterId) {
         onDispose { runCatching { document?.close() } }
-    }
-
-    LaunchedEffect(document, pendingPage) {
-        val target = pendingPage ?: return@LaunchedEffect
-        if (document != null && pageCount > 0) {
-            runCatching { pdfViewRef?.scrollToPage(target.coerceIn(0, pageCount - 1)) }
-            pendingPage = null
-        }
     }
 
     LaunchedEffect(currentPage, urls.size) {
