@@ -18,6 +18,7 @@ sealed interface ArticleBlock {
     data class Quote(val runs: List<InlineRun>) : ArticleBlock
     data class Image(val url: String, val alt: String) : ArticleBlock
     data class ListItem(val runs: List<InlineRun>, val ordered: Boolean) : ArticleBlock
+    data class Math(val tex: String, val display: Boolean) : ArticleBlock
 }
 
 data class InlineRun(
@@ -26,6 +27,7 @@ data class InlineRun(
     val italic: Boolean = false,
     val code: Boolean = false,
     val linkUrl: String? = null,
+    val math: Boolean = false,
 )
 
 object ArticleFetcher {
@@ -103,7 +105,7 @@ object ArticleFetcher {
     private fun extractBlocks(html: String, baseUrl: String): List<ArticleBlock> {
         val main = extractMainHtml(html)
         val blocks = mutableListOf<ArticleBlock>()
-        val blockTags = setOf("h1", "h2", "h3", "h4", "h5", "h6", "p", "pre", "blockquote", "li")
+        val blockTags = setOf("h1", "h2", "h3", "h4", "h5", "h6", "p", "pre", "blockquote", "li", "mjx-container")
         val stack = ArrayDeque<Frame>()
         val listStack = ArrayDeque<Boolean>()
         val loose = StringBuilder()
@@ -136,6 +138,10 @@ object ArticleFetcher {
         fun emit(frame: Frame) {
             val fragment = frame.sb.toString()
             when (frame.tag) {
+                "mjx-container" -> {
+                    val tex = extractTex(fragment)
+                    if (!tex.isNullOrBlank()) blocks.add(ArticleBlock.Math(tex, display = true))
+                }
                 "pre" -> {
                     val code = decodeEntitiesKeepWhitespace(stripTagsKeepWhitespace(fragment))
                     if (code.isNotBlank()) blocks.add(ArticleBlock.CodeBlock(code.trimEnd('\n')))
@@ -205,6 +211,10 @@ object ArticleFetcher {
                             }
                         }
                     }
+                    tag == "span" && token.contains("katex-display") && stack.isEmpty() -> {
+                        flushLoose()
+                        stack.addLast(Frame("mjx-container"))
+                    }
                     tag == "figure" -> {
                         if (stack.isEmpty()) flushLoose()
                         if (stack.isNotEmpty()) stack.last().sb.append(token)
@@ -220,6 +230,58 @@ object ArticleFetcher {
         }
         flushLoose()
         return blocks
+    }
+
+    private fun extractTex(fragment: String): String? {
+        // MathML annotation with the TeX source (MathJax and KaTeX both emit it).
+        Regex("(?is)<annotation[^>]*encoding=[\"']application/x-tex[\"'][^>]*>(.*?)</annotation>")
+            .find(fragment)?.let { return decodeEntities(stripTags(it.groupValues[1])).trim() }
+        // Legacy MathJax preview spans carry the TeX in alttext.
+        Regex("(?i)alttext=[\"']([^\"']+)[\"']").find(fragment)?.let {
+            return decodeEntities(it.groupValues[1]).replace("&quot;", "\"")
+        }
+        val text = plainText(fragment)
+        return text.ifBlank { null }
+    }
+
+    // Replaces MathJax/KaTeX containers with \u0001<idx>\u0002 tokens in the
+    // fragment; returns the tokenized fragment and the TeX sources in order.
+    private fun replaceMathContainers(fragment: String): Pair<String, List<String>> {
+        val texList = mutableListOf<String>()
+        var work = fragment
+        fun tokenFor(tex: String): String {
+            texList.add(tex)
+            return "\u0001${texList.size - 1}\u0002"
+        }
+        // MathJax mjx-container elements (no nesting of the same tag inside).
+        work = Regex("(?is)<mjx-container\b[^>]*>.*?</mjx-container>").replace(work) { m ->
+            extractTex(m.value)?.let { tokenFor(it) } ?: " "
+        }
+        // KaTeX spans nest <span>s, so walk with a depth counter.
+        val katexStart = Regex("(?i)<span\b[^>]*class=[\"'][^\"']*katex(?![-\\w])[^\"']*[\"'][^>]*>")
+        while (true) {
+            val start = katexStart.find(work) ?: break
+            var depth = 0
+            var end = -1
+            val tagRegex = Regex("(?i)</?span\b[^>]*>")
+            for (tagMatch in tagRegex.findAll(work.substring(start.range.first))) {
+                val tagText = tagMatch.value
+                if (tagText.startsWith("</")) {
+                    depth--
+                    if (depth == 0) {
+                        end = start.range.first + tagMatch.range.last
+                        break
+                    }
+                } else if (!tagText.endsWith("/>")) {
+                    depth++
+                }
+            }
+            if (end < 0) break
+            val container = work.substring(start.range.first, end + 1)
+            val replacement = extractTex(container)?.let { tokenFor(it) } ?: " "
+            work = work.substring(0, start.range.first) + replacement + work.substring(end + 1)
+        }
+        return work to texList
     }
 
     private fun resolveUrl(baseUrl: String, src: String): String =
@@ -262,7 +324,9 @@ object ArticleFetcher {
         decodeEntities(stripTags(fragment)).replace(Regex("[ \\t\\r\\n]+"), " ").trim()
 
     private fun inlineRuns(fragment: String, baseUrl: String): List<InlineRun> {
-        val withoutImages = Regex("(?is)<img\\b[^>]*>").replace(fragment, " ")
+        val (tokenized, mathTexList) = replaceMathContainers(fragment)
+        @Suppress("UNUSED_VARIABLE") val tokenizedFragment = tokenized
+        val withoutImages = Regex("(?is)<img\\b[^>]*>").replace(tokenized, " ")
         val spaced = withoutImages
             .replace(Regex("(?i)<br[^>]*>"), " ")
             .replace(Regex("(?i)</(p|div|li)>"), " ")
@@ -302,7 +366,25 @@ object ArticleFetcher {
                 }
             }
         }
-        if (segs.isEmpty()) return listOf(InlineRun(text))
+        if (segs.isEmpty()) {
+            val plain = listOf(InlineRun(text))
+            if (mathTexList.isEmpty()) return plain
+            // fall through token splitting below by treating plain as runs
+            val collapsed0 = plain
+            val out0 = mutableListOf<InlineRun>()
+            val tokenRegex0 = Regex("\\u0001(\\d+)\\u0002")
+            for (run in collapsed0) {
+                var last0 = 0
+                for (m in tokenRegex0.findAll(run.text)) {
+                    if (m.range.first > last0) out0.add(run.copy(text = run.text.substring(last0, m.range.first)))
+                    val tex0 = mathTexList.getOrNull(m.groupValues[1].toIntOrNull() ?: -1).orEmpty()
+                    if (tex0.isNotBlank()) out0.add(InlineRun(text = tex0, math = true, linkUrl = run.linkUrl))
+                    last0 = m.range.last + 1
+                }
+                if (last0 < run.text.length) out0.add(run.copy(text = run.text.substring(last0)))
+            }
+            return out0.filter { it.text.isNotEmpty() }
+        }
         val runs = mutableListOf<InlineRun>()
         val points = (listOf(0, text.length) + segs.flatMap { listOf(it.start, it.end) }).distinct().sorted()
         for (i in 0 until points.lastIndex) {
