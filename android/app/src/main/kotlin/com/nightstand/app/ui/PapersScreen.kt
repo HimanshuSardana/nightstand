@@ -2,6 +2,12 @@ package com.nightstand.app.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import com.nightstand.app.data.LibraryLayout
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,19 +27,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -108,27 +109,60 @@ fun PapersScreen(onOpenPdf: (file: File, title: String) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            OutlinedTextField(
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            BasicTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search arXiv") },
                 singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { runSearch() }),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                decorationBox = { inner ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainerHighest,
+                                RoundedCornerShape(50),
+                            )
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.surfaceContainerHighest,
+                                RoundedCornerShape(50),
+                            )
+                            .padding(horizontal = 16.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    "Search arXiv",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            inner()
+                        }
+                        IconButton(onClick = { runSearch() }, enabled = !loading) {
+                            Icon(Icons.Filled.Search, contentDescription = "Search arXiv")
+                        }
+                    }
+                },
             )
-            IconButton(onClick = { runSearch() }, enabled = !loading) {
-                Icon(Icons.Filled.Search, contentDescription = "Search arXiv")
-            }
         }
         when {
-            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
+            loading -> MangaSkeleton(LibraryLayout.List)
             failure != null && results == null -> Column(
                 modifier = Modifier.fillMaxSize().padding(32.dp),
                 verticalArrangement = Arrangement.Center,
@@ -200,62 +234,73 @@ private fun PaperCard(
     onDownload: () -> Unit,
     onOpenExternal: () -> Unit,
 ) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth(),
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onDownload)
+            .padding(vertical = 10.dp),
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.weight(1f)) {
             Text(
                 paper.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 3,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(4.dp))
             val byline = listOfNotNull(
                 paper.authors.take(3).joinToString(", ").ifBlank { null },
                 paper.published.ifBlank { null },
                 paper.categories.firstOrNull(),
                 "arXiv:${paper.id}",
             ).joinToString(" · ")
+            Spacer(Modifier.height(3.dp))
             Text(
                 byline,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (paper.summary.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     paper.summary,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 4,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = onDownload, enabled = !downloading) {
-                    if (downloading) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            downloadProgress?.let { "${(it * 100).toInt()}%" } ?: "Downloading…",
-                        )
-                    } else {
-                        Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Read PDF")
-                    }
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            if (downloading) {
+                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    downloadProgress?.let { "${(it * 100).toInt()}%" } ?: "…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                IconButton(onClick = onDownload) {
+                    Icon(
+                        Icons.Filled.Download,
+                        contentDescription = "Download and read",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
                 }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onOpenExternal, enabled = paper.absUrl.isNotBlank()) {
-                    Icon(Icons.Filled.OpenInNew, contentDescription = "Open on arXiv")
-                }
+            }
+            IconButton(onClick = onOpenExternal, enabled = paper.absUrl.isNotBlank()) {
+                Icon(
+                    Icons.Filled.OpenInNew,
+                    contentDescription = "Open on arXiv",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }
