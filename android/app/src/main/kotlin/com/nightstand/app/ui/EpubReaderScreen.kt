@@ -82,6 +82,7 @@ import com.nightstand.app.data.EpubParser
 import com.nightstand.app.data.Highlight
 import com.nightstand.app.data.ServerConfig
 import com.nightstand.app.data.TtsManager
+import com.nightstand.app.data.NarrationMediaController
 import com.nightstand.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -220,12 +221,43 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
         return blockTops.entries.filter { it.value <= y }.maxByOrNull { it.value }?.key ?: 0
     }
 
-    fun toggleTts() {
-        when {
-            ttsPlaying -> ttsManager.pause()
-            ttsEnded || !ttsStarted -> startNarration(if (ttsEnded) 0 else approxCurrentBlock())
-            else -> ttsManager.resume()
+    fun playTts() {
+        if (ttsEnded || !ttsStarted) {
+            startNarration(if (ttsEnded) 0 else approxCurrentBlock())
+        } else {
+            ttsManager.resume()
         }
+    }
+
+    fun toggleTts() {
+        if (ttsPlaying) ttsManager.pause() else playTts()
+    }
+
+    val mediaController = remember(book.id) {
+        lateinit var controller: NarrationMediaController
+        controller = NarrationMediaController(
+            context,
+            book.title,
+            onPlayRequest = { playTts() },
+            onPauseRequest = { ttsManager.pause() },
+            onStopRequest = {
+                ttsManager.stop()
+                ttsPlaying = false
+                ttsStarted = false
+                ttsEnded = true
+                ttsBlockIndex = -1
+                ttsWordRange = null
+                controller.hide()
+            },
+        )
+        controller
+    }
+
+    LaunchedEffect(ttsPlaying, chapterIndex) {
+        mediaController.setPlaying(
+            ttsPlaying,
+            "Ch. ${chapterIndex + 1} · ${doc.chapters[chapterIndex].title}",
+        )
     }
 
     LaunchedEffect(ttsManager) {
@@ -243,6 +275,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
 
             override fun onFinished() {
                 scope.launch {
+                    mediaController.hide()
                     ttsPlaying = false
                     ttsEnded = true
                     ttsBlockIndex = -1
@@ -261,6 +294,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
 
             override fun onError(message: String) {
                 scope.launch {
+                    mediaController.hide()
                     ttsPlaying = false
                     ttsEnded = true
                     ttsWordRange = null
@@ -281,7 +315,10 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
     }
 
     DisposableEffect(book.id, ttsManager) {
-        onDispose { ttsManager.shutdown() }
+        onDispose {
+            ttsManager.shutdown()
+            mediaController.release()
+        }
     }
 
     LaunchedEffect(chapterIndex, restoreNonce, doc) {
