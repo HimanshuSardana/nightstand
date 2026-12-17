@@ -1,5 +1,12 @@
 package com.nightstand.app.ui
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -130,8 +137,9 @@ fun MangaChapterScreen(chapterId: String, seriesId: String, onBack: () -> Unit) 
         page.chapter.number.toInt().toString()
     } else page.chapter.number.toString()
 
-    Column(Modifier.fillMaxSize().background(theme.background)) {
-        if (showChrome) {
+    Box(Modifier.fillMaxSize().background(theme.background)) {
+        Box(Modifier.align(Alignment.TopCenter)) {
+        SlideDownOnVisible(showChrome) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -165,8 +173,9 @@ fun MangaChapterScreen(chapterId: String, seriesId: String, onBack: () -> Unit) 
                 )
             }
         }
+        }
 
-        Box(Modifier.weight(1f)) {
+        Box(Modifier.fillMaxSize()) {
             ToggleChromeOnTap({ showChrome = !showChrome }, Modifier.fillMaxSize()) {
                 LazyColumn(
                     state = listState,
@@ -179,7 +188,8 @@ fun MangaChapterScreen(chapterId: String, seriesId: String, onBack: () -> Unit) 
             }
         }
 
-        if (showChrome) {
+        Box(Modifier.align(Alignment.BottomCenter)) {
+        SlideUpOnVisible(showChrome) {
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -216,9 +226,13 @@ fun MangaChapterScreen(chapterId: String, seriesId: String, onBack: () -> Unit) 
     }
 }
 
+        }
+
 @Composable
 private fun MangaPageImage(url: String) {
     var aspect by remember(url) { mutableFloatStateOf(0f) }
+    var scale by remember(url) { mutableFloatStateOf(1f) }
+    var offset by remember(url) { mutableStateOf(Offset.Zero) }
     val base = Modifier.fillMaxWidth()
     val sized = if (aspect > 0f) base.aspectRatio(aspect) else base.height(520.dp)
     AsyncImage(
@@ -233,6 +247,55 @@ private fun MangaPageImage(url: String) {
                 aspect = w / h
             }
         },
-        modifier = sized,
+        modifier = sized
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
+            }
+            .pointerInput(url) {
+                awaitEachGesture {
+                    do {
+                        val event = awaitPointerEvent()
+                        val pressed = event.changes.count { it.pressed }
+                        if (pressed >= 2 || scale > 1.01f) {
+                            val zoom = event.calculateZoom()
+                            val pan = event.calculatePan()
+                            val nextScale = (scale * zoom).coerceIn(1f, 5f)
+                            scale = nextScale
+                            val candidate = if (nextScale <= 1.01f) Offset.Zero else offset + pan
+                            val maxX = (size.width * (nextScale - 1f) / 2f).coerceAtLeast(0f)
+                            val maxY = (size.height * (nextScale - 1f) / 2f).coerceAtLeast(0f)
+                            offset = Offset(
+                                candidate.x.coerceIn(-maxX, maxX),
+                                candidate.y.coerceIn(-maxY, maxY),
+                            )
+                            event.changes.forEach { change ->
+                                if (change.pressed) change.consume()
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }
+            .pointerInput(url) {
+                detectTapGestures(
+                    onDoubleTap = { pos ->
+                        if (scale > 1.01f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            val target = 2.5f
+                            scale = target
+                            val maxX = (size.width * (target - 1f) / 2f).coerceAtLeast(0f)
+                            val maxY = (size.height * (target - 1f) / 2f).coerceAtLeast(0f)
+                            offset = Offset(
+                                (-(pos.x - size.width / 2f) * (target - 1f)).coerceIn(-maxX, maxX),
+                                (-(pos.y - size.height / 2f) * (target - 1f)).coerceIn(-maxY, maxY),
+                            )
+                        }
+                    },
+                )
+            },
     )
 }

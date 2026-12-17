@@ -295,8 +295,8 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
             }
         }
 
-        if (showChrome) {
-            Box(Modifier.align(Alignment.TopCenter)) {
+        Box(Modifier.align(Alignment.TopCenter)) {
+            SlideDownOnVisible(showChrome) {
                 ReaderTopBar(
                     title = book.title,
                     subtitle = chapter.title,
@@ -306,7 +306,9 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                     onContents = { showContents = true },
                 )
             }
-            Box(Modifier.align(Alignment.BottomCenter)) {
+        }
+        Box(Modifier.align(Alignment.BottomCenter)) {
+            SlideUpOnVisible(showChrome) {
                 ReaderBottomBar(
                     label = String.format(Locale.US, "%.2f%% (%.2f%%)", overall * 100, chapterFraction * 100),
                     position = dragOverall ?: overall,

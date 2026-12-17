@@ -103,12 +103,35 @@ fun PaperReaderScreen(file: File, title: String, onBack: () -> Unit) {
     val sliderPosition = if (total > 1) shownPage.toFloat() / (total - 1) else 0f
 
     Box(Modifier.fillMaxSize().background(theme.background)) {
-        ToggleChromeOnTap({ showChrome = !showChrome }, Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             AndroidView(
                 factory = { ctx ->
-                    PdfView(ctx).apply {
+                    var downTime = 0L
+                        var downX = 0f
+                        var downY = 0f
+                        PdfView(ctx).apply {
                         pdfViewRef = this
-                        addOnViewportChangedListener(
+                        setOnTouchListener { _, event ->
+                            when (event.actionMasked) {
+                                android.view.MotionEvent.ACTION_DOWN -> {
+                                    downTime = event.eventTime
+                                    downX = event.x
+                                    downY = event.y
+                                    false
+                                }
+                                android.view.MotionEvent.ACTION_UP -> {
+                                    val dt = event.eventTime - downTime
+                                    val dx = event.x - downX
+                                    val dy = event.y - downY
+                                    if (dt < 250 && dx * dx + dy * dy < 24 * 24) {
+                                        showChrome = !showChrome
+                                    }
+                                    false
+                                }
+                                else -> false
+                            }
+                        }
+                                                addOnViewportChangedListener(
                             object : PdfView.OnViewportChangedListener {
                                 override fun onViewportChanged(
                                     firstVisiblePage: Int,
@@ -137,8 +160,8 @@ fun PaperReaderScreen(file: File, title: String, onBack: () -> Unit) {
             }
         }
 
-        if (showChrome) {
-            Box(Modifier.align(Alignment.TopCenter)) {
+        Box(Modifier.align(Alignment.TopCenter)) {
+            SlideDownOnVisible(showChrome) {
                 ReaderTopBar(
                     title = title,
                     subtitle = "Page ${shownPage + 1} of $total",
@@ -148,7 +171,9 @@ fun PaperReaderScreen(file: File, title: String, onBack: () -> Unit) {
                     onContents = { showContents = true },
                 )
             }
-            Box(Modifier.align(Alignment.BottomCenter)) {
+        }
+        Box(Modifier.align(Alignment.BottomCenter)) {
+            SlideUpOnVisible(showChrome) {
                 ReaderBottomBar(
                     label = String.format(Locale.US, "%.2f%% (Page %d / %d)", overall * 100, shownPage + 1, total),
                     position = sliderPosition,
