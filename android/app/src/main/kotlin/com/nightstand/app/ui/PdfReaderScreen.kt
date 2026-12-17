@@ -111,6 +111,7 @@ import com.nightstand.app.data.PdfDocumentData
 import com.nightstand.app.data.PdfWord
 import com.nightstand.app.data.ServerConfig
 import com.nightstand.app.data.TtsManager
+import com.nightstand.app.data.NarrationMediaController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -284,12 +285,36 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
         ttsEnded = false
     }
 
+    fun playPdfTts() {
+        if (ttsEnded || !ttsStarted) startPdfNarration(currentPageForTts) else ttsManager.resume()
+    }
+
     fun togglePdfTts() {
-        when {
-            ttsPlaying -> ttsManager.pause()
-            ttsEnded || !ttsStarted -> startPdfNarration(currentPageForTts)
-            else -> ttsManager.resume()
-        }
+        if (ttsPlaying) ttsManager.pause() else playPdfTts()
+    }
+
+    val mediaController = remember(book.id) {
+        lateinit var controller: NarrationMediaController
+        controller = NarrationMediaController(
+            context,
+            book.title,
+            onPlayRequest = { playPdfTts() },
+            onPauseRequest = { ttsManager.pause() },
+            onStopRequest = {
+                ttsManager.stop()
+                ttsPlaying = false
+                ttsStarted = false
+                ttsEnded = true
+                ttsPageIndex = -1
+                ttsRect = null
+                controller.hide()
+            },
+        )
+        controller
+    }
+
+    LaunchedEffect(ttsPlaying, currentPageState) {
+        mediaController.setPlaying(ttsPlaying, "Page ${currentPageState + 1} of ${pdf.pageCount}")
     }
 
     LaunchedEffect(ttsManager) {
@@ -322,6 +347,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
 
             override fun onFinished() {
                 scope.launch {
+                    mediaController.hide()
                     ttsPlaying = false
                     ttsEnded = true
                     ttsPageIndex = -1
@@ -331,6 +357,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
 
             override fun onError(message: String) {
                 scope.launch {
+                    mediaController.hide()
                     ttsPlaying = false
                     ttsEnded = true
                     ttsRect = null
@@ -341,7 +368,10 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
     }
 
     DisposableEffect(book.id, ttsManager) {
-        onDispose { ttsManager.shutdown() }
+        onDispose {
+            ttsManager.shutdown()
+            mediaController.release()
+        }
     }
 
     LaunchedEffect(book.id) {
