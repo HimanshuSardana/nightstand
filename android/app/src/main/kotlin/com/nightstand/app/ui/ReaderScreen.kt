@@ -2,6 +2,13 @@ package com.nightstand.app.ui
 
 import android.os.Handler
 import android.os.Looper
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -336,6 +343,35 @@ internal fun ReaderBottomBar(
 @Composable
 internal fun ToggleChromeOnTap(onTap: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Box(modifier.pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }) {
+        content()
+    }
+}
+
+
+@Composable
+internal fun SlideDownOnVisible(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val easeOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(240, easing = easeOut)) +
+            slideInVertically(initialOffsetY = { -it }, animationSpec = tween(240, easing = easeOut)),
+        exit = fadeOut(tween(160)) + slideOutVertically(targetOffsetY = { -it }, animationSpec = tween(160)),
+    ) {
+        content()
+    }
+}
+
+@Composable
+internal fun SlideUpOnVisible(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val easeOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(240, easing = easeOut)) +
+            slideInVertically(initialOffsetY = { it }, animationSpec = tween(240, easing = easeOut)),
+        exit = fadeOut(tween(160)) + slideOutVertically(targetOffsetY = { it }, animationSpec = tween(160)),
+    ) {
         content()
     }
 }
