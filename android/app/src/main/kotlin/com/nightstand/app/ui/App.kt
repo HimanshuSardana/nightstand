@@ -349,6 +349,7 @@ fun NightstandApp() {
             floatingActionButton = {
                 if (tab == 1) {
                     ExtendedFloatingActionButton(
+                        shape = RoundedCornerShape(28.dp),
                         onClick = {
                             mangaSearchOpen = false
                             mangaQuery = ""
@@ -359,18 +360,21 @@ fun NightstandApp() {
                     )
                 } else if (tab == 3) {
                     ExtendedFloatingActionButton(
+                        shape = RoundedCornerShape(28.dp),
                         onClick = { rssAddTick++ },
                         icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                         text = { Text("Add feed") },
                     )
                 } else if (tab == 2) {
                     ExtendedFloatingActionButton(
+                        shape = RoundedCornerShape(28.dp),
                         onClick = { papersSearchOpen = true },
                         icon = { Icon(Icons.Filled.Search, contentDescription = null) },
                         text = { Text("Search papers") },
                     )
                 } else if (tab == 0) {
                     ExtendedFloatingActionButton(
+                        shape = RoundedCornerShape(28.dp),
                         onClick = { route = Route.AddBook },
                         icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                         text = { Text("Add a book") },

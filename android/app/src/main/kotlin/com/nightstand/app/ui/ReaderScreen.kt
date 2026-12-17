@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nightstand.app.ui
 
 import android.os.Handler
@@ -36,6 +38,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -234,9 +237,9 @@ internal fun ReaderLoading(title: String, state: DownloadState, onBack: () -> Un
                 }
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    LinearProgressIndicator(
+                    LinearWavyProgressIndicator(
                         progress = { (state as? DownloadState.Loading)?.progress ?: 0f },
-                        modifier = Modifier.fillMaxWidth(0.5f).height(3.dp),
+                        modifier = Modifier.fillMaxWidth(0.5f).height(16.dp),
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nightstand.app.ui
 
 import android.content.Intent
@@ -58,7 +60,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -380,7 +382,7 @@ fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
             } else {
                 if (loadingArticle) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        LoadingIndicator(Modifier.size(18.dp))
                         Spacer(Modifier.width(10.dp))
                         Text(
                             "Loading full article…",

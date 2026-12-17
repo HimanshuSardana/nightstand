@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nightstand.app.ui
 
 import android.graphics.Bitmap
@@ -42,7 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FormatColorFill
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -654,7 +656,7 @@ private fun PdfThumbnail(
                     modifier = Modifier.fillMaxSize().padding(2.dp),
                 )
             } else {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                LoadingIndicator(Modifier.size(18.dp))
             }
         }
         Spacer(Modifier.height(4.dp))
