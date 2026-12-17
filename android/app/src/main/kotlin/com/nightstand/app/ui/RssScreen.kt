@@ -81,6 +81,7 @@ import com.nightstand.app.data.RssApi
 import com.nightstand.app.data.RssFeed
 import com.nightstand.app.data.RssPost
 import com.nightstand.app.data.RssStore
+import com.nightstand.app.data.ServerConfig
 import com.nightstand.app.data.normalizeFeedUrl
 import kotlinx.coroutines.launch
 
@@ -423,7 +424,7 @@ fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             val blocks = articleBlocks
             if (blocks != null && blocks.isNotEmpty()) {
-                ArticleContent(blocks, theme)
+                ArticleContent(blocks, theme, ServerConfig.rssFontScale, ServerConfig.rssSerif)
             } else {
                 if (loadingArticle) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -440,9 +441,9 @@ fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
                 Text(
                     post.description.ifBlank { "No article text is included in this feed. Open the original to read it." },
                     style = MaterialTheme.typography.bodyLarge.copy(
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 19.sp,
-                        lineHeight = 31.sp,
+                        fontFamily = if (ServerConfig.rssSerif) FontFamily.Serif else MaterialTheme.typography.bodyLarge.fontFamily,
+                        fontSize = (19 * ServerConfig.rssFontScale).sp,
+                        lineHeight = (31 * ServerConfig.rssFontScale).sp,
                         color = theme.ink.copy(alpha = 0.92f),
                     ),
                     textAlign = TextAlign.Start,
@@ -470,10 +471,18 @@ fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
 
 
 @Composable
-private fun ArticleContent(blocks: List<ArticleBlock>, theme: ReaderTheme) {
+private fun ArticleContent(
+    blocks: List<ArticleBlock>,
+    theme: ReaderTheme,
+    scale: Float,
+    serif: Boolean,
+) {
+    val bodyFamily = if (serif) FontFamily.Serif else MaterialTheme.typography.bodyLarge.fontFamily
     androidx.compose.foundation.text.selection.SelectionContainer {
         Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            var orderedIndex = 0
             blocks.forEach { block ->
+                if (block !is ArticleBlock.ListItem || !block.ordered) orderedIndex = 0
                 when (block) {
                     is ArticleBlock.Heading -> {
                         val size = when (block.level) {
@@ -485,10 +494,10 @@ private fun ArticleContent(blocks: List<ArticleBlock>, theme: ReaderTheme) {
                         Text(
                             block.text,
                             style = MaterialTheme.typography.headlineSmall.copy(
-                                fontFamily = FontFamily.Serif,
+                                fontFamily = bodyFamily,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = size,
-                                lineHeight = (size.value * 1.3f).sp,
+                                fontSize = (size.value * scale).sp,
+                                lineHeight = (size.value * 1.3f * scale).sp,
                                 color = theme.ink,
                             ),
                         )
@@ -497,9 +506,9 @@ private fun ArticleContent(blocks: List<ArticleBlock>, theme: ReaderTheme) {
                         Text(
                             annotatedRuns(block.runs),
                             style = MaterialTheme.typography.bodyLarge.copy(
-                                fontFamily = FontFamily.Serif,
-                                fontSize = 19.sp,
-                                lineHeight = 31.sp,
+                                fontFamily = bodyFamily,
+                                fontSize = (19 * scale).sp,
+                                lineHeight = (31 * scale).sp,
                                 color = theme.ink.copy(alpha = 0.92f),
                             ),
                         )
@@ -516,10 +525,10 @@ private fun ArticleContent(blocks: List<ArticleBlock>, theme: ReaderTheme) {
                             Text(
                                 annotatedRuns(block.runs),
                                 style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontFamily = FontFamily.Serif,
+                                    fontFamily = bodyFamily,
                                     fontStyle = FontStyle.Italic,
-                                    fontSize = 19.sp,
-                                    lineHeight = 30.sp,
+                                    fontSize = (19 * scale).sp,
+                                    lineHeight = (30 * scale).sp,
                                     color = theme.ink.copy(alpha = 0.8f),
                                 ),
                                 modifier = Modifier.weight(1f),
@@ -569,10 +578,10 @@ private fun ArticleContent(blocks: List<ArticleBlock>, theme: ReaderTheme) {
                     is ArticleBlock.ListItem -> {
                         Row {
                             Text(
-                                if (block.ordered) "•" else "•",
+                                if (block.ordered) "${++orderedIndex}." else "•",
                                 style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontFamily = FontFamily.Serif,
-                                    fontSize = 19.sp,
+                                    fontFamily = bodyFamily,
+                                    fontSize = (19 * scale).sp,
                                     color = theme.ink.copy(alpha = 0.92f),
                                 ),
                             )
@@ -580,8 +589,8 @@ private fun ArticleContent(blocks: List<ArticleBlock>, theme: ReaderTheme) {
                             Text(
                                 annotatedRuns(block.runs),
                                 style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontFamily = FontFamily.Serif,
-                                    fontSize = 19.sp,
+                                    fontFamily = bodyFamily,
+                                    fontSize = (19 * scale).sp,
                                     lineHeight = 30.sp,
                                     color = theme.ink.copy(alpha = 0.92f),
                                 ),
