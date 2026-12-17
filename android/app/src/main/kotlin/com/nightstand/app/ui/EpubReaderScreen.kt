@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Typeface
 import android.os.Build
+import android.text.Spannable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
@@ -45,6 +46,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +66,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontFamily
@@ -77,6 +81,8 @@ import com.nightstand.app.data.EpubDocument
 import com.nightstand.app.data.EpubParser
 import com.nightstand.app.data.Highlight
 import com.nightstand.app.data.ServerConfig
+import com.nightstand.app.data.TtsManager
+import com.nightstand.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -185,6 +191,98 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
 
     val chapter = doc.chapters[chapterIndex]
 
+    val ttsManager = remember(book.id) { TtsManager(context) }
+    var ttsPlaying by remember(book.id) { mutableStateOf(false) }
+    var ttsStarted by remember(book.id) { mutableStateOf(false) }
+    var ttsEnded by remember(book.id) { mutableStateOf(false) }
+    var ttsBlockIndex by remember(book.id) { mutableIntStateOf(-1) }
+    var ttsWordRange by remember(book.id) { mutableStateOf<IntRange?>(null) }
+    val blockTops = remember(book.id) { mutableMapOf<Int, Float>() }
+    val currentChapterIndex by rememberUpdatedState(chapterIndex)
+
+    fun scrollToBlock(index: Int) {
+        val top = blockTops[index] ?: return
+        scope.launch { scrollState.animateScrollTo((top - 110f).toInt().coerceAtLeast(0)) }
+    }
+
+    fun startNarration(fromBlock: Int) {
+        val provider: suspend (Int) -> String = { idx ->
+            doc.chapters[currentChapterIndex].blocks.getOrNull(idx)?.text ?: ""
+        }
+        ttsManager.play(doc.chapters[currentChapterIndex].blocks.size, fromBlock, provider)
+        ttsStarted = true
+        ttsEnded = false
+    }
+
+    fun approxCurrentBlock(): Int {
+        val y = scrollState.value + 120f
+        return blockTops.entries.filter { it.value <= y }.maxByOrNull { it.value }?.key ?: 0
+    }
+
+    fun toggleTts() {
+        when {
+            ttsPlaying -> ttsManager.pause()
+            ttsEnded || !ttsStarted -> startNarration(if (ttsEnded) 0 else approxCurrentBlock())
+            else -> ttsManager.resume()
+        }
+    }
+
+    LaunchedEffect(ttsManager) {
+        ttsManager.onPlayingChanged = { playing -> ttsPlaying = playing }
+        ttsManager.listener = object : TtsManager.Listener {
+            override fun onWord(itemIndex: Int, start: Int, end: Int) {
+                scope.launch {
+                    if (itemIndex != ttsBlockIndex) {
+                        ttsBlockIndex = itemIndex
+                        scrollToBlock(itemIndex)
+                    }
+                    ttsWordRange = start..end
+                }
+            }
+
+            override fun onFinished() {
+                scope.launch {
+                    ttsPlaying = false
+                    ttsEnded = true
+                    ttsBlockIndex = -1
+                    ttsWordRange = null
+                    val next = currentChapterIndex + 1
+                    if (next <= doc.chapters.lastIndex) {
+                        chapterIndex = next
+                        restoreFraction = 0f
+                        restoreNonce++
+                        delay(400)
+                        ttsEnded = false
+                        startNarration(0)
+                    }
+                }
+            }
+
+            override fun onError(message: String) {
+                scope.launch {
+                    ttsPlaying = false
+                    ttsEnded = true
+                    ttsWordRange = null
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(chapterIndex) {
+        if (ttsStarted && !ttsEnded) {
+            ttsManager.stop()
+            ttsPlaying = false
+            ttsStarted = false
+        }
+        ttsBlockIndex = -1
+        ttsWordRange = null
+    }
+
+    DisposableEffect(book.id, ttsManager) {
+        onDispose { ttsManager.shutdown() }
+    }
+
     LaunchedEffect(chapterIndex, restoreNonce, doc) {
         scrollState.scrollTo(0)
         val fraction = restoreFraction
@@ -262,6 +360,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                             it.chapter == chapterIndex && it.block == blockIndex
                         }
                         EpubBlockText(
+                            wordRange = if (blockIndex == ttsBlockIndex) ttsWordRange else null,
                             text = block.text,
                             heading = heading,
                             fontScale = fontScale,
@@ -275,6 +374,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                             onToggleChrome = { showChrome = !showChrome },
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .onGloballyPositioned { blockTops[blockIndex] = it.positionInParent().y }
                                 .padding(bottom = if (heading > 0) 22.dp else 20.dp),
                         )
                     }
@@ -305,6 +405,8 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                     theme = theme,
                     onBack = onBack,
                     onContents = { showContents = true },
+                    ttsPlaying = ttsPlaying,
+                    onToggleTts = { toggleTts() },
                 )
             }
         }
@@ -411,6 +513,7 @@ private fun EpubBlockText(
     onCreateHighlight: (Int, Int) -> Unit,
     onTapHighlight: (Highlight) -> Unit,
     onToggleChrome: () -> Unit = {},
+    wordRange: IntRange? = null,
     modifier: Modifier = Modifier,
 ) {
     val currentHighlights by rememberUpdatedState(highlights)
@@ -539,6 +642,25 @@ private fun EpubBlockText(
                     }
                 }
                 view.text = builder
+                view.setTag(R.id.nightstand_tts_range, null)
+            }
+            val tagged = view.getTag(R.id.nightstand_tts_range) as? IntRange
+            if (tagged != wordRange) {
+                view.setTag(R.id.nightstand_tts_range, wordRange)
+                val spannable = view.text as? Spannable
+                if (spannable != null && spannable.isNotEmpty()) {
+                    if (wordRange != null &&
+                        wordRange.first >= 0 && wordRange.first < spannable.length
+                    ) {
+                        android.text.Selection.setSelection(
+                            spannable,
+                            wordRange.first,
+                            wordRange.last.coerceIn(wordRange.first, spannable.length),
+                        )
+                    } else if (wordRange == null) {
+                        android.text.Selection.setSelection(spannable, 0, 0)
+                    }
+                }
             }
         },
     )
