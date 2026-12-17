@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nightstand.app.ui
 
 import androidx.compose.foundation.background
@@ -6,6 +8,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,11 +32,14 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -42,6 +50,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +69,8 @@ import androidx.compose.ui.unit.dp
 import com.nightstand.app.data.LibraryLayout
 import com.nightstand.app.data.PdfDirection
 import com.nightstand.app.data.ServerConfig
+import com.nightstand.app.data.TtsManager
+import com.nightstand.app.data.TtsVoiceInfo
 import java.io.File
 
 @Composable
@@ -78,6 +90,17 @@ fun SettingsTab() {
     var showRssTheme by remember { mutableStateOf(false) }
     var showRssLine by remember { mutableStateOf(false) }
     var clearedMessage by remember { mutableStateOf<String?>(null) }
+    var showTtsVoice by remember { mutableStateOf(false) }
+    var showTtsSpeed by remember { mutableStateOf(false) }
+    val ttsManager = remember { TtsManager(context) }
+    var ttsVoices by remember { mutableStateOf<List<TtsVoiceInfo>>(emptyList()) }
+    DisposableEffect(Unit) {
+        onDispose { ttsManager.shutdown() }
+    }
+    LaunchedEffect(Unit) {
+        ttsManager.onReady = { ttsVoices = ttsManager.voices() }
+        if (ttsManager.isReady) ttsVoices = ttsManager.voices()
+    }
 
     Column(
         modifier = Modifier
@@ -104,6 +127,22 @@ fun SettingsTab() {
                 title = "Text size",
                 value = "${(ServerConfig.readerFontScale * 17).toInt()} pt",
                 onClick = { showTextSize = true },
+            )
+        }
+
+        SettingsSection(title = "Narration") {
+            SettingsRow(
+                icon = Icons.Filled.RecordVoiceOver,
+                title = "Voice",
+                value = ttsVoices.firstOrNull { it.name == ServerConfig.ttsVoiceName }?.label
+                    ?: ServerConfig.ttsVoiceName.ifBlank { "Default" },
+                onClick = { showTtsVoice = true },
+            )
+            SettingsRow(
+                icon = Icons.Filled.Speed,
+                title = "Speed",
+                value = "%.2fx".format(ServerConfig.ttsRate),
+                onClick = { showTtsSpeed = true },
             )
         }
 
@@ -457,6 +496,89 @@ fun SettingsTab() {
         )
     }
 
+    if (showTtsSpeed) {
+        AlertDialog(
+            onDismissRequest = { showTtsSpeed = false },
+            title = { Text("Narration speed") },
+            text = {
+                Column {
+                    Slider(
+                        value = ServerConfig.ttsRate,
+                        onValueChange = { rate ->
+                            ServerConfig.updateTtsRate(rate)
+                            ttsManager.applySettings()
+                        },
+                        valueRange = 0.5f..2f,
+                        steps = 29,
+                    )
+                    Text(
+                        "%.2fx".format(ServerConfig.ttsRate),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTtsSpeed = false }) { Text("Done") } },
+        )
+    }
+
+    if (showTtsVoice) {
+        AlertDialog(
+            onDismissRequest = { showTtsVoice = false },
+            title = { Text("Narration voice") },
+            text = {
+                if (ttsVoices.isEmpty() && !ttsManager.isReady) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        LoadingIndicator(Modifier.size(28.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text("Loading voices…")
+                    }
+                } else {
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+                        item(key = "default-voice") {
+                            VoiceRow(
+                                label = "Default",
+                                selected = ServerConfig.ttsVoiceName.isBlank(),
+                                onClick = {
+                                    ServerConfig.updateTtsVoice("")
+                                    ttsManager.applySettings()
+                                    showTtsVoice = false
+                                },
+                            )
+                        }
+                        items(ttsVoices, key = { it.name }) { voice ->
+                            VoiceRow(
+                                label = voice.label,
+                                selected = ServerConfig.ttsVoiceName == voice.name,
+                                onClick = {
+                                    ServerConfig.updateTtsVoice(voice.name)
+                                    ttsManager.applySettings()
+                                    showTtsVoice = false
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showTtsVoice = false }) { Text("Cancel") } },
+        )
+    }
+
+}
+
+@Composable
+private fun VoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Spacer(Modifier.width(10.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
 }
 
 @Composable

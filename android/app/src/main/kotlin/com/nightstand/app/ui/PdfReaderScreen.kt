@@ -63,6 +63,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,6 +110,7 @@ import com.nightstand.app.data.PdfDirection
 import com.nightstand.app.data.PdfDocumentData
 import com.nightstand.app.data.PdfWord
 import com.nightstand.app.data.ServerConfig
+import com.nightstand.app.data.TtsManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -239,6 +241,108 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
     var selectionBounds by remember(book.id) { mutableStateOf<List<OverlayHighlightRect>>(emptyList()) }
     val handleColor = MaterialTheme.colorScheme.primary.toArgb()
     val scope = rememberCoroutineScope()
+
+    val ttsManager = remember(book.id) { TtsManager(context) }
+    var ttsPlaying by remember(book.id) { mutableStateOf(false) }
+    var ttsStarted by remember(book.id) { mutableStateOf(false) }
+    var ttsEnded by remember(book.id) { mutableStateOf(false) }
+    var ttsPageIndex by remember(book.id) { mutableIntStateOf(-1) }
+    var ttsRect by remember(book.id) { mutableStateOf<OverlayHighlightRect?>(null) }
+    val ttsRectSnapshot = ttsRect
+    val ttsColorArgb = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f).toArgb()
+    val pageWordsCache = remember(book.id) {
+        mutableMapOf<Int, Pair<String, List<Pair<IntRange, com.nightstand.app.data.PdfWord>>>>()
+    }
+    val ttsPageSizes = remember(book.id) { mutableMapOf<Int, Pair<Float, Float>>() }
+    val currentPageForTts by rememberUpdatedState(currentPageState)
+
+    suspend fun pdfPageText(page: Int): String {
+        pageWordsCache[page]?.let { return it.first }
+        val words = withContext(Dispatchers.IO) {
+            pdf.documentData?.wordsForPage(page) ?: emptyList()
+        }
+        val sb = StringBuilder()
+        val ranges = mutableListOf<Pair<IntRange, com.nightstand.app.data.PdfWord>>()
+        for (word in words) {
+            val trimmed = word.text.trim()
+            if (trimmed.isEmpty()) continue
+            if (sb.isNotEmpty()) sb.append(' ')
+            val start = sb.length
+            sb.append(trimmed)
+            ranges += (start until sb.length) to word
+        }
+        val text = sb.toString()
+        pageWordsCache[page] = text to ranges
+        return text
+    }
+
+    fun startPdfNarration(fromPage: Int) {
+        ttsManager.play(pdf.pageCount, fromPage.coerceIn(0, (pdf.pageCount - 1).coerceAtLeast(0))) { page ->
+            pdfPageText(page)
+        }
+        ttsStarted = true
+        ttsEnded = false
+    }
+
+    fun togglePdfTts() {
+        when {
+            ttsPlaying -> ttsManager.pause()
+            ttsEnded || !ttsStarted -> startPdfNarration(currentPageForTts)
+            else -> ttsManager.resume()
+        }
+    }
+
+    LaunchedEffect(ttsManager) {
+        ttsManager.onPlayingChanged = { playing -> ttsPlaying = playing }
+        ttsManager.listener = object : TtsManager.Listener {
+            override fun onWord(itemIndex: Int, start: Int, end: Int) {
+                scope.launch {
+                    if (itemIndex != ttsPageIndex) {
+                        ttsPageIndex = itemIndex
+                        runCatching { pdfViewRef?.scrollToPage(itemIndex) }
+                    }
+                    val ranges = pageWordsCache[itemIndex]?.second ?: return@launch
+                    val match = ranges.firstOrNull { start in it.first } ?: return@launch
+                    val word = match.second
+                    val doc = documentHolder.value ?: return@launch
+                    val size = ttsPageSizes.getOrPut(itemIndex) {
+                        val info = doc.getPageInfo(itemIndex)
+                        info.width.toFloat() to info.height.toFloat()
+                    }
+                    ttsRect = OverlayHighlightRect(
+                        pageNum = itemIndex,
+                        left = word.left * size.first,
+                        top = word.top * size.second,
+                        right = word.right * size.first,
+                        bottom = word.bottom * size.second,
+                        colorArgb = ttsColorArgb,
+                    )
+                }
+            }
+
+            override fun onFinished() {
+                scope.launch {
+                    ttsPlaying = false
+                    ttsEnded = true
+                    ttsPageIndex = -1
+                    ttsRect = null
+                }
+            }
+
+            override fun onError(message: String) {
+                scope.launch {
+                    ttsPlaying = false
+                    ttsEnded = true
+                    ttsRect = null
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    DisposableEffect(book.id, ttsManager) {
+        onDispose { ttsManager.shutdown() }
+    }
 
     LaunchedEffect(book.id) {
         runCatching { Api.listHighlights(book.id) }.onSuccess { highlights = it }
@@ -461,7 +565,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
             },
             update = { view ->
                 view.pdfView = pdfViewRef
-                view.rects = overlayRects
+                view.rects = overlayRects + listOfNotNull(ttsRectSnapshot)
                 view.selectionRects = selectionBounds
                 view.handleColorArgb = handleColor
                 view.invalidate()
@@ -478,6 +582,8 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
                     theme = theme,
                     onBack = onBack,
                     onContents = { showContents = true },
+                    ttsPlaying = ttsPlaying,
+                    onToggleTts = { togglePdfTts() },
                 )
             }
         }

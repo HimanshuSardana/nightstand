@@ -417,6 +417,10 @@ object ServerConfig {
         private set
     var rssLineScale by mutableFloatStateOf(1f)
         private set
+    var ttsRate by mutableFloatStateOf(1f)
+        private set
+    var ttsVoiceName by mutableStateOf("")
+        private set
 
     fun init(context: android.content.Context) {
         prefs = context.getSharedPreferences("nightstand", android.content.Context.MODE_PRIVATE)
@@ -434,6 +438,8 @@ object ServerConfig {
         rssFontScale = prefs.getFloat("rss_font_scale", 1f)
         rssSerif = prefs.getBoolean("rss_serif", true)
         rssLineScale = prefs.getFloat("rss_line_scale", 1f)
+        ttsRate = prefs.getFloat("tts_rate", 1f)
+        ttsVoiceName = prefs.getString("tts_voice", "") ?: ""
         Api.updateBaseUrl(baseUrl)
     }
 
@@ -487,6 +493,17 @@ object ServerConfig {
     fun updateMangaLayout(layout: LibraryLayout) {
         prefs.edit().putString("manga_layout", layout.key).apply()
         mangaLayout = layout
+    }
+
+    fun updateTtsRate(rate: Float) {
+        val clean = rate.coerceIn(0.5f, 2f)
+        prefs.edit().putFloat("tts_rate", clean).apply()
+        ttsRate = clean
+    }
+
+    fun updateTtsVoice(name: String) {
+        prefs.edit().putString("tts_voice", name).apply()
+        ttsVoiceName = name
     }
 
     fun updateDefaultHighlightColor(color: String) {
