@@ -60,6 +60,37 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.content.ContentValues
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Surface
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.core.content.FileProvider
+import coil3.BitmapImage
+import coil3.ImageLoader
+import coil3.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import coil3.compose.AsyncImage
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.ChapterPage
@@ -135,6 +166,94 @@ fun MangaChapterScreen(chapterId: String, seriesId: String, onBack: () -> Unit) 
     var lastTapPos by remember(chapterId) { mutableStateOf(Offset.Zero) }
     val scope = rememberCoroutineScope()
     val firstVisible = listState.firstVisibleItemIndex
+    val context = LocalContext.current
+    val imageLoader = remember(context) { ImageLoader(context) }
+    var toolbarPage by remember(chapterId) { mutableStateOf<Int?>(null) }
+    var actionBusy by remember(chapterId) { mutableStateOf(false) }
+
+    suspend fun loadPageBitmap(index: Int): Bitmap? = withContext(Dispatchers.IO) {
+        val url = urls.getOrNull(index) ?: return@withContext null
+        val result = imageLoader.execute(ImageRequest.Builder(context).data(url).build())
+        (result.image as? BitmapImage)?.bitmap
+    }
+
+    fun pageFileName(index: Int): String {
+        val safeSeries = page.series.title.replace(Regex("[^A-Za-z0-9]+"), "-").trim('-').take(40)
+        val n = page.chapter.number
+        val number = if (n % 1.0 == 0.0) n.toInt().toString() else n.toString()
+        return "Nightstand-$safeSeries-ch$number-p${index + 1}.jpg"
+    }
+
+    fun savePage(index: Int) {
+        if (actionBusy) return
+        actionBusy = true
+        scope.launch {
+            try {
+                val bitmap = loadPageBitmap(index)
+                if (bitmap == null) {
+                    Toast.makeText(context, "Could not load this page", Toast.LENGTH_SHORT).show()
+                } else {
+                    val name = pageFileName(index)
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                        put(
+                            MediaStore.Images.Media.RELATIVE_PATH,
+                            Environment.DIRECTORY_PICTURES + "/Nightstand",
+                        )
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val uri = context.contentResolver.insert(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        values,
+                    ) ?: throw IllegalStateException("insert failed")
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                    }
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    context.contentResolver.update(uri, values, null, null)
+                    Toast.makeText(context, "Saved to Pictures/Nightstand", Toast.LENGTH_SHORT).show()
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, e.message ?: "Save failed", Toast.LENGTH_SHORT).show()
+            } finally {
+                actionBusy = false
+                toolbarPage = null
+            }
+        }
+    }
+
+    fun sharePage(index: Int) {
+        if (actionBusy) return
+        actionBusy = true
+        scope.launch {
+            try {
+                val bitmap = loadPageBitmap(index)
+                if (bitmap == null) {
+                    Toast.makeText(context, "Could not load this page", Toast.LENGTH_SHORT).show()
+                } else {
+                    val dir = File(context.cacheDir, "shared").apply { mkdirs() }
+                    val file = File(dir, pageFileName(index))
+                    FileOutputStream(file).use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                    }
+                    val uri = FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/jpeg"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(intent, "Share page"))
+                }
+            } catch (e: Exception) {
+                Toast.makeText(context, e.message ?: "Share failed", Toast.LENGTH_SHORT).show()
+            } finally {
+                actionBusy = false
+                toolbarPage = null
+            }
+        }
+    }
 
     LaunchedEffect(firstVisible, urls.size) {
         if (urls.isEmpty()) return@LaunchedEffect
@@ -216,7 +335,7 @@ fun MangaChapterScreen(chapterId: String, seriesId: String, onBack: () -> Unit) 
                             }
                         },
                 ) {
-                    itemsIndexed(urls) { _, url ->
+                    itemsIndexed(urls) { index, url ->
                         MangaPageImage(
                             url = url,
                             scale = chapterScale,
@@ -231,7 +350,13 @@ fun MangaChapterScreen(chapterId: String, seriesId: String, onBack: () -> Unit) 
                                 lastTapTime = t
                                 lastTapPos = pos
                             },
-                            onTapToggle = { showChrome = !showChrome },
+                            onTapToggle = {
+                                if (toolbarPage != null) toolbarPage = null else showChrome = !showChrome
+                            },
+                            onLongPress = {
+                                toolbarPage = index
+                                showChrome = false
+                            },
                         )
                     }
                 }
@@ -272,10 +397,77 @@ fun MangaChapterScreen(chapterId: String, seriesId: String, onBack: () -> Unit) 
                 )
             }
         }
+
+        AnimatedVisibility(
+            visible = toolbarPage != null,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn() + slideInVertically(
+                initialOffsetY = { it },
+                animationSpec = spring<IntOffset>(dampingRatio = 0.8f, stiffness = 380f),
+            ),
+            exit = fadeOut() + slideOutVertically(
+                targetOffsetY = { it },
+                animationSpec = spring<IntOffset>(dampingRatio = 0.9f, stiffness = 500f),
+            ),
+        ) {
+            val index = toolbarPage ?: 0
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shape = RoundedCornerShape(28.dp),
+                shadowElevation = 6.dp,
+                tonalElevation = 3.dp,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    MangaToolbarAction(
+                        icon = { tint -> Icon(Icons.Filled.Download, "Save image", tint = tint) },
+                        label = "Save",
+                        enabled = !actionBusy,
+                        onClick = { savePage(index) },
+                    )
+                    VerticalDivider(Modifier.height(36.dp).padding(horizontal = 6.dp))
+                    MangaToolbarAction(
+                        icon = { tint -> Icon(Icons.Filled.Share, "Share image", tint = tint) },
+                        label = "Share",
+                        enabled = !actionBusy,
+                        onClick = { sharePage(index) },
+                    )
+                }
+            }
+        }
+    }
     }
 }
 
-        }
+@Composable
+private fun MangaToolbarAction(
+    icon: @Composable (Color) -> Unit,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val tint = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(84.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 8.dp),
+    ) {
+        icon(tint)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = tint,
+        )
+    }
+}
 
 @Composable
 private fun MangaPageImage(
@@ -287,8 +479,10 @@ private fun MangaPageImage(
     lastTapPos: Offset,
     onTapStateChange: (Long, Offset) -> Unit,
     onTapToggle: () -> Unit,
+    onLongPress: () -> Unit,
 ) {
     var aspect by remember(url) { mutableFloatStateOf(0f) }
+    val haptic = LocalHapticFeedback.current
     val currentScaleState = rememberUpdatedState(scale)
     val currentOffsetState = rememberUpdatedState(offset)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -327,6 +521,7 @@ private fun MangaPageImage(
                             val downTime = down.uptimeMillis
                             val downPos = down.position
                             var handledZoom = false
+                            var longFired = false
                             var currentScale = scale
                             var currentOffset = offset
                             var lastEvent: androidx.compose.ui.input.pointer.PointerEvent? = null
@@ -334,6 +529,16 @@ private fun MangaPageImage(
                                 val event = awaitPointerEvent()
                                 lastEvent = event
                                 val pressed = event.changes.count { it.pressed }
+                                if (pressed == 1 && !longFired && currentScale <= 1.01f) {
+                                    val change = event.changes.first { it.pressed }
+                                    if (change.uptimeMillis - downTime >= 450 &&
+                                        (change.position - downPos).getDistance() < 24f
+                                    ) {
+                                        longFired = true
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onLongPress()
+                                    }
+                                }
                                 if (pressed == 1 && currentScale > 1.01f) {
                                     handledZoom = true
                                     val zoom = event.calculateZoom()
@@ -359,7 +564,10 @@ private fun MangaPageImage(
                                 if (upEvent != null) {
                                     val duration = upEvent.uptimeMillis - downTime
                                     val moved = (upEvent.position - downPos).getDistance()
-                                    if (duration < 250 && moved < 24f) {
+                                    if (!longFired && duration >= 450 && moved < 24f && currentScale <= 1.01f) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onLongPress()
+                                    } else if (duration < 250 && moved < 24f) {
                                         val now = upEvent.uptimeMillis
                                         val isDouble = now - lastTapTime < 300 &&
                                             (upEvent.position - lastTapPos).getDistance() < 64f
