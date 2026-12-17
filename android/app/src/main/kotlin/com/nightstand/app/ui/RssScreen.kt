@@ -95,13 +95,16 @@ import com.nightstand.app.data.normalizeFeedUrl
 import kotlinx.coroutines.launch
 
 @Composable
-fun RssScreen(onOpenArticle: (RssPost) -> Unit) {
+fun RssScreen(onOpenArticle: (RssPost) -> Unit, addTick: Int = 0) {
     val feeds = RssStore.feeds
     var selectedUrl by rememberSaveable { mutableStateOf<String?>(null) }
     var posts by remember { mutableStateOf<List<RssPost>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var showAdd by remember { mutableStateOf(false) }
+    LaunchedEffect(addTick) {
+        if (addTick > 0) showAdd = true
+    }
     var refreshKey by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
@@ -128,24 +131,6 @@ fun RssScreen(onOpenArticle: (RssPost) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        ) {
-            Text(
-                "Feeds",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = { refreshKey++ }, enabled = !loading && selectedUrl != null) {
-                Icon(Icons.Filled.Refresh, contentDescription = "Refresh feed")
-            }
-            IconButton(onClick = { showAdd = true }) {
-                Icon(Icons.Filled.Add, contentDescription = "Add feed")
-            }
-        }
-
         if (feeds.isEmpty()) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(32.dp),
@@ -170,8 +155,6 @@ fun RssScreen(onOpenArticle: (RssPost) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(Modifier.height(16.dp))
-                Button(onClick = { showAdd = true }) { Text("Add a feed") }
             }
         } else {
             LazyRow(
@@ -319,17 +302,20 @@ fun RssScreen(onOpenArticle: (RssPost) -> Unit) {
 
 @Composable
 private fun PostCard(post: RssPost, onClick: () -> Unit) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp),
     ) {
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.weight(1f)) {
             Text(
                 post.title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 3,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             val byline = listOfNotNull(
@@ -338,22 +324,22 @@ private fun PostCard(post: RssPost, onClick: () -> Unit) {
                 post.dateText.ifBlank { null },
             ).joinToString(" · ")
             if (byline.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     byline,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             if (post.description.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     post.description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 4,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

@@ -100,6 +100,7 @@ fun NightstandApp() {
     var papersSearchOpen by rememberSaveable { mutableStateOf(false) }
     var papersQuery by rememberSaveable { mutableStateOf("") }
     var papersSubmitTick by rememberSaveable { mutableIntStateOf(0) }
+    var rssAddTick by rememberSaveable { mutableIntStateOf(0) }
     val mangaPagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val appScope = androidx.compose.runtime.rememberCoroutineScope()
 
@@ -253,7 +254,7 @@ fun NightstandApp() {
                             } else {
                                 Text("Papers")
                             }
-                            3 -> Text("RSS")
+                            3 -> Text("Feeds")
                             else -> Text("Settings")
                         }
                     },
@@ -321,6 +322,12 @@ fun NightstandApp() {
                         icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                         text = { Text("Add manga") },
                     )
+                } else if (tab == 3) {
+                    ExtendedFloatingActionButton(
+                        onClick = { rssAddTick++ },
+                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                        text = { Text("Add feed") },
+                    )
                 } else if (tab == 2) {
                     ExtendedFloatingActionButton(
                         onClick = { papersSearchOpen = true },
@@ -360,7 +367,7 @@ fun NightstandApp() {
                         onQueryChange = { papersQuery = it },
                         submitTick = papersSubmitTick,
                     )
-                    3 -> RssScreen(onOpenArticle = { route = Route.RssArticle(it) })
+                    3 -> RssScreen(onOpenArticle = { route = Route.RssArticle(it) }, addTick = rssAddTick)
                     else -> SettingsTab()
                 }
             }
@@ -378,7 +385,7 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
         Triple(0, "Books", Icons.Filled.Home),
         Triple(1, "Manga", Icons.AutoMirrored.Filled.MenuBook),
         Triple(2, "Papers", Icons.Filled.Science),
-        Triple(3, "RSS", Icons.Filled.RssFeed),
+        Triple(3, "Feeds", Icons.Filled.RssFeed),
         Triple(4, "Settings", Icons.Filled.Settings),
     )
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
