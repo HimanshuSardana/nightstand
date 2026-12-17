@@ -75,6 +75,8 @@ fun SettingsTab() {
     var showClear by remember { mutableStateOf(false) }
     var showRssTextSize by remember { mutableStateOf(false) }
     var showRssFont by remember { mutableStateOf(false) }
+    var showRssTheme by remember { mutableStateOf(false) }
+    var showRssLine by remember { mutableStateOf(false) }
     var clearedMessage by remember { mutableStateOf<String?>(null) }
 
     Column(
@@ -107,10 +109,22 @@ fun SettingsTab() {
 
         SettingsSection(title = "RSS reader") {
             SettingsRow(
+                icon = Icons.Filled.Palette,
+                title = "Theme",
+                value = currentReaderTheme().label,
+                onClick = { showRssTheme = true },
+            )
+            SettingsRow(
                 icon = Icons.Filled.TextFields,
                 title = "Text size",
                 value = "${(ServerConfig.rssFontScale * 19).toInt()} pt",
                 onClick = { showRssTextSize = true },
+            )
+            SettingsRow(
+                icon = Icons.Filled.FormatColorFill,
+                title = "Line spacing",
+                value = "%.2fx".format(ServerConfig.rssLineScale),
+                onClick = { showRssLine = true },
             )
             SettingsRow(
                 icon = Icons.Filled.RssFeed,
@@ -389,6 +403,41 @@ fun SettingsTab() {
                 }
             },
             confirmButton = { TextButton(onClick = { showRssTextSize = false }) { Text("Done") } },
+        )
+    }
+
+    if (showRssTheme) {
+        ChoiceDialog(
+            title = "RSS reader theme",
+            options = ReaderTheme.entries.map { it.label to null },
+            selectedIndex = ReaderTheme.entries.indexOf(currentReaderTheme()),
+            onPick = {
+                ServerConfig.updateReaderTheme(ReaderTheme.entries[it].name.lowercase())
+                showRssTheme = false
+            },
+            onDismiss = { showRssTheme = false },
+        )
+    }
+
+    if (showRssLine) {
+        AlertDialog(
+            onDismissRequest = { showRssLine = false },
+            title = { Text("Line spacing") },
+            text = {
+                Column {
+                    Slider(
+                        value = ServerConfig.rssLineScale,
+                        onValueChange = { ServerConfig.updateRssLineScale(it) },
+                        valueRange = 1f..1.4f,
+                    )
+                    Text(
+                        "%.2fx".format(ServerConfig.rssLineScale),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showRssLine = false }) { Text("Done") } },
         )
     }
 

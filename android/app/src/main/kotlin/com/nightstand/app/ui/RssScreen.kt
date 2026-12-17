@@ -46,6 +46,14 @@ import androidx.compose.ui.layout.ContentScale
 import com.nightstand.app.data.ArticleBlock
 import com.nightstand.app.data.ArticleFetcher
 import com.nightstand.app.data.InlineRun
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -443,7 +451,7 @@ fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontFamily = if (ServerConfig.rssSerif) FontFamily.Serif else MaterialTheme.typography.bodyLarge.fontFamily,
                         fontSize = (19 * ServerConfig.rssFontScale).sp,
-                        lineHeight = (31 * ServerConfig.rssFontScale).sp,
+                        lineHeight = (31 * ServerConfig.rssFontScale * ServerConfig.rssLineScale).sp,
                         color = theme.ink.copy(alpha = 0.92f),
                     ),
                     textAlign = TextAlign.Start,
@@ -503,14 +511,16 @@ private fun ArticleContent(
                         )
                     }
                     is ArticleBlock.Paragraph -> {
-                        Text(
-                            annotatedRuns(block.runs),
+                        RichText(
+                            runs = block.runs,
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 fontFamily = bodyFamily,
                                 fontSize = (19 * scale).sp,
-                                lineHeight = (31 * scale).sp,
+                                lineHeight = (31 * scale * ServerConfig.rssLineScale).sp,
                                 color = theme.ink.copy(alpha = 0.92f),
                             ),
+                            theme = theme,
+                            scale = scale,
                         )
                     }
                     is ArticleBlock.Quote -> {
@@ -522,15 +532,17 @@ private fun ArticleContent(
                                     .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
                             )
                             Spacer(Modifier.width(14.dp))
-                            Text(
-                                annotatedRuns(block.runs),
+                            RichText(
+                                runs = block.runs,
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     fontFamily = bodyFamily,
                                     fontStyle = FontStyle.Italic,
                                     fontSize = (19 * scale).sp,
-                                    lineHeight = (30 * scale).sp,
+                                    lineHeight = (30 * scale * ServerConfig.rssLineScale).sp,
                                     color = theme.ink.copy(alpha = 0.8f),
                                 ),
+                                theme = theme,
+                                scale = scale,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -554,6 +566,14 @@ private fun ArticleContent(
                                     .padding(14.dp),
                             )
                         }
+                    }
+                    is ArticleBlock.Math -> {
+                        MathWebView(
+                            tex = block.tex,
+                            display = block.display,
+                            inkHex = inkHex(theme.ink),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                     is ArticleBlock.Image -> {
                         Column {
@@ -586,14 +606,16 @@ private fun ArticleContent(
                                 ),
                             )
                             Spacer(Modifier.width(10.dp))
-                            Text(
-                                annotatedRuns(block.runs),
+                            RichText(
+                                runs = block.runs,
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     fontFamily = bodyFamily,
                                     fontSize = (19 * scale).sp,
                                     lineHeight = 30.sp,
                                     color = theme.ink.copy(alpha = 0.92f),
                                 ),
+                                theme = theme,
+                                scale = scale,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -632,4 +654,91 @@ private fun annotatedRuns(runs: List<InlineRun>) = buildAnnotatedString {
         }
         pop()
     }
+}
+
+
+private fun inkHex(color: androidx.compose.ui.graphics.Color): String =
+    "#%06X".format(color.toArgb() and 0xFFFFFF)
+
+@Composable
+private fun RichText(
+    runs: List<InlineRun>,
+    style: androidx.compose.ui.text.TextStyle,
+    theme: ReaderTheme,
+    scale: Float,
+    modifier: Modifier = Modifier,
+) {
+    val mathIndexes = runs.withIndex().filter { it.value.math }
+    if (mathIndexes.isEmpty()) {
+        Text(annotatedRuns(runs), style = style, modifier = modifier)
+        return
+    }
+    val fontSize = style.fontSize.value.takeIf { it.isFinite() && it > 0f } ?: (19f * scale)
+    val annotated = buildAnnotatedString {
+        runs.forEachIndexed { index, run ->
+            if (run.math) {
+                appendInlineContent(id = "math-$index", alternateText = run.text)
+            } else {
+                val runStyle = SpanStyle(
+                    fontWeight = if (run.bold) FontWeight.Bold else null,
+                    fontStyle = if (run.italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
+                    fontFamily = if (run.code) FontFamily.Monospace else null,
+                )
+                pushStyle(runStyle)
+                append(run.text)
+                pop()
+            }
+        }
+    }
+    val inlineContent = mathIndexes.associate { (index, run) ->
+        val widthSp = (run.text.length * fontSize * 0.52f + 12f).coerceIn(28f, 300f)
+        "math-$index" to InlineTextContent(
+            placeholder = Placeholder(
+                width = widthSp.sp,
+                height = (fontSize * 1.5f).sp,
+                placeholderVerticalAlign = PlaceholderVerticalAlign.AboveBaseline,
+            ),
+        ) {
+            MathWebView(tex = run.text, display = false, inkHex = inkHex(theme.ink), modifier = Modifier.fillMaxSize())
+        }
+    }
+    Text(annotated, style = style, modifier = modifier, inlineContent = inlineContent)
+}
+
+@Composable
+private fun MathWebView(tex: String, display: Boolean, inkHex: String, modifier: Modifier = Modifier) {
+    var heightDp by remember(tex, display) { mutableStateOf(if (display) 72.dp else 28.dp) }
+    val html = remember(tex, display, inkHex) {
+        val escaped = org.json.JSONObject.quote(tex)
+        """<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<style>body{margin:0;background:transparent;color:$inkHex;font-size:19px;text-align:${if (display) "center" else "left"}}.katex{color:$inkHex}</style>
+</head><body><span id="t">$escaped</span>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script>try{katex.render($escaped,document.getElementById('t'),{displayMode:$display,throwOnError:false});}catch(e){}</script>
+</body></html>"""
+    }
+    AndroidView(
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = true
+                setBackgroundColor(0)
+                isVerticalScrollBarEnabled = false
+                isHorizontalScrollBarEnabled = false
+                webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String) {
+                        view.evaluateJavascript("document.body ? document.body.scrollHeight : 0") { result ->
+                            val px = result?.toFloatOrNull() ?: 0f
+                            if (px > 0f) {
+                                val dp = px / resources.displayMetrics.density
+                                heightDp = dp.dp.coerceIn(24.dp, 360.dp)
+                            }
+                        }
+                    }
+                }
+                loadDataWithBaseURL("https://cdn.jsdelivr.net/", html, "text/html", "UTF-8", null)
+            }
+        },
+        modifier = if (display) modifier.height(heightDp) else modifier,
+    )
 }

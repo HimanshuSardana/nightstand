@@ -410,6 +410,8 @@ object ServerConfig {
         private set
     var rssSerif by mutableStateOf(true)
         private set
+    var rssLineScale by mutableFloatStateOf(1f)
+        private set
 
     fun init(context: android.content.Context) {
         prefs = context.getSharedPreferences("nightstand", android.content.Context.MODE_PRIVATE)
@@ -426,6 +428,7 @@ object ServerConfig {
         mangaLayout = LibraryLayout.entries.firstOrNull { it.key == mangaKey } ?: LibraryLayout.Grid
         rssFontScale = prefs.getFloat("rss_font_scale", 1f)
         rssSerif = prefs.getBoolean("rss_serif", true)
+        rssLineScale = prefs.getFloat("rss_line_scale", 1f)
         Api.updateBaseUrl(baseUrl)
     }
 
@@ -459,6 +462,11 @@ object ServerConfig {
     fun updateRssFontScale(scale: Float) {
         prefs.edit().putFloat("rss_font_scale", scale).apply()
         rssFontScale = scale
+    }
+
+    fun updateRssLineScale(scale: Float) {
+        prefs.edit().putFloat("rss_line_scale", scale).apply()
+        rssLineScale = scale
     }
 
     fun updateRssSerif(serif: Boolean) {
