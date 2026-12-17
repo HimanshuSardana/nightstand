@@ -1,0 +1,416 @@
+package com.nightstand.app.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RssFeed
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nightstand.app.data.RssApi
+import com.nightstand.app.data.RssFeed
+import com.nightstand.app.data.RssPost
+import com.nightstand.app.data.RssStore
+import com.nightstand.app.data.normalizeFeedUrl
+import kotlinx.coroutines.launch
+
+@Composable
+fun RssScreen(onOpenArticle: (RssPost) -> Unit) {
+    val feeds = RssStore.feeds
+    var selectedUrl by rememberSaveable { mutableStateOf<String?>(null) }
+    var posts by remember { mutableStateOf<List<RssPost>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    var showAdd by remember { mutableStateOf(false) }
+    var refreshKey by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(feeds) {
+        if (selectedUrl == null || feeds.none { it.url == selectedUrl }) {
+            selectedUrl = feeds.firstOrNull()?.url
+        }
+    }
+
+    LaunchedEffect(selectedUrl, refreshKey) {
+        val url = selectedUrl ?: return@LaunchedEffect
+        loading = true
+        failure = null
+        try {
+            val (title, fetched) = RssApi.fetchFeed(url)
+            val feedTitle = feeds.firstOrNull { it.url == url }?.title?.ifBlank { title ?: url } ?: (title ?: url)
+            if (!title.isNullOrBlank()) RssStore.rename(url, title)
+            posts = fetched.map { it.copy(feedTitle = feedTitle) }
+        } catch (e: Exception) {
+            failure = e.message ?: "could not load this feed"
+        } finally {
+            loading = false
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+            Text(
+                "Feeds",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = { refreshKey++ }, enabled = !loading && selectedUrl != null) {
+                Icon(Icons.Filled.Refresh, contentDescription = "Refresh feed")
+            }
+            IconButton(onClick = { showAdd = true }) {
+                Icon(Icons.Filled.Add, contentDescription = "Add feed")
+            }
+        }
+
+        if (feeds.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    Icons.Filled.RssFeed,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(40.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "No feeds yet",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Add an RSS or Atom feed URL to follow its posts here.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = { showAdd = true }) { Text("Add a feed") }
+            }
+        } else {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(feeds, key = { it.url }) { feed ->
+                    FilterChip(
+                        selected = selectedUrl == feed.url,
+                        onClick = { selectedUrl = feed.url },
+                        label = { Text(feed.title.ifBlank { feed.url }, maxLines = 1) },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = {
+                                    RssStore.remove(feed.url)
+                                    if (selectedUrl == feed.url) {
+                                        selectedUrl = null
+                                        posts = emptyList()
+                                    }
+                                },
+                                modifier = Modifier.size(20.dp),
+                            ) {
+                                Icon(Icons.Filled.Close, contentDescription = "Remove feed", modifier = Modifier.size(16.dp))
+                            }
+                        },
+                    )
+                }
+            }
+
+            when {
+                loading && posts.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+                failure != null && posts.isEmpty() -> Column(
+                    modifier = Modifier.fillMaxSize().padding(32.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        "This feed could not be loaded",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(failure ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedButton(onClick = { refreshKey++ }) { Text("Try again") }
+                }
+                posts.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (loading) "Loading posts…" else "No posts in this feed yet.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    if (failure != null) {
+                        item {
+                            Text(
+                                failure ?: "",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    items(posts, key = { it.link.ifBlank { it.title } }) { post ->
+                        PostCard(post, onClick = { onOpenArticle(post) })
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAdd) {
+        var urlText by remember { mutableStateOf("") }
+        var adding by remember { mutableStateOf(false) }
+        var addError by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { if (!adding) showAdd = false },
+            title = { Text("Add a feed") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = urlText,
+                        onValueChange = {
+                            urlText = it
+                            addError = null
+                        },
+                        label = { Text("Feed URL") },
+                        supportingText = {
+                            Text(addError ?: "RSS or Atom feed address")
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !adding && urlText.isNotBlank(),
+                    onClick = {
+                        adding = true
+                        val url = normalizeFeedUrl(urlText)
+                        scope.launch {
+                            try {
+                                val (title, _) = RssApi.fetchFeed(url)
+                                RssStore.add(RssFeed(url, title ?: url))
+                                selectedUrl = url
+                                showAdd = false
+                            } catch (e: Exception) {
+                                addError = e.message ?: "could not load that feed"
+                            } finally {
+                                adding = false
+                            }
+                        }
+                    },
+                ) { Text(if (adding) "Adding…" else "Add") }
+            },
+            dismissButton = { TextButton(onClick = { showAdd = false }, enabled = !adding) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun PostCard(post: RssPost, onClick: () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                post.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val byline = listOfNotNull(
+                post.feedTitle.ifBlank { null },
+                post.author.ifBlank { null },
+                post.dateText.ifBlank { null },
+            ).joinToString(" · ")
+            if (byline.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    byline,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (post.description.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    post.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
+    val context = LocalContext.current
+    BackHandler { onBack() }
+    val theme = currentReaderTheme()
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(theme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = theme.ink)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    post.feedTitle.ifBlank { "Article" },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = theme.ink,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val subtitle = listOfNotNull(post.author.ifBlank { null }, post.dateText.ifBlank { null })
+                    .joinToString(" · ")
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = theme.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (post.link.isNotBlank()) {
+                IconButton(onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(post.link)))
+                    }
+                }) {
+                    Icon(Icons.Filled.OpenInNew, "Open original", tint = theme.ink)
+                }
+            }
+        }
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 12.dp),
+        ) {
+            Text(
+                post.title,
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 26.sp,
+                    lineHeight = 34.sp,
+                    color = theme.ink,
+                ),
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(
+                post.description.ifBlank { "No article text is included in this feed. Open the original to read it." },
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 19.sp,
+                    lineHeight = 31.sp,
+                    color = theme.ink.copy(alpha = 0.92f),
+                ),
+                textAlign = TextAlign.Start,
+            )
+            Spacer(Modifier.height(32.dp))
+            if (post.link.isNotBlank()) {
+                Button(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(post.link)))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Open original article")
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
