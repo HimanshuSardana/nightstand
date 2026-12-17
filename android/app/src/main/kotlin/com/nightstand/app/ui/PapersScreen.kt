@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
@@ -55,6 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nightstand.app.data.ArxivApi
 import com.nightstand.app.data.ArxivPaper
+import com.nightstand.app.data.PapersStore
+import com.nightstand.app.data.SavedPaper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -108,6 +111,7 @@ fun PapersScreen(
                         scope.launch { downloading[paper.id] = progress }
                     }
                 }
+                PapersStore.save(paper, file.name)
                 onOpenPdf(file, paper.title)
             } catch (e: Exception) {
                 failure = e.message ?: "the download failed"
@@ -133,11 +137,38 @@ fun PapersScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(failure ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            results == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    "Search arXiv for research papers",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            results == null -> {
+                val saved = PapersStore.entries
+                if (saved.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            "Search arXiv for research papers",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        item {
+                            Text(
+                                "Saved papers",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(bottom = 2.dp),
+                            )
+                        }
+                        items(saved, key = { it.id }) { entry ->
+                            SavedPaperRow(
+                                entry = entry,
+                                onOpen = { onOpenPdf(PapersStore.fileFor(entry), entry.title) },
+                                onDelete = { PapersStore.remove(entry.id) },
+                            )
+                        }
+                    }
+                }
             }
             results!!.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -259,6 +290,54 @@ private fun PaperCard(
                     modifier = Modifier.size(20.dp),
                 )
             }
+        }
+    }
+}
+
+
+@Composable
+private fun SavedPaperRow(
+    entry: SavedPaper,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onOpen)
+            .padding(vertical = 10.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                entry.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val byline = listOfNotNull(
+                entry.authors.ifBlank { null },
+                entry.published.ifBlank { null },
+                "arXiv:${entry.id}",
+            ).joinToString(" · ")
+            Spacer(Modifier.height(3.dp))
+            Text(
+                byline,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onDelete) {
+            Icon(
+                Icons.Filled.Delete,
+                contentDescription = "Remove saved paper",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
