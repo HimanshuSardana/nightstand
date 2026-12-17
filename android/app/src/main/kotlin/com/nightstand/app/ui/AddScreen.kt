@@ -30,6 +30,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
@@ -290,7 +291,12 @@ private fun SearchTab(onBookAdded: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            else -> LazyColumn(
+            else -> PullToRefreshBox(
+                isRefreshing = loading,
+                onRefresh = { runSearch() },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+            LazyColumn(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -316,6 +322,7 @@ private fun SearchTab(onBookAdded: () -> Unit) {
                         },
                     )
                 }
+            }
             }
         }
     }

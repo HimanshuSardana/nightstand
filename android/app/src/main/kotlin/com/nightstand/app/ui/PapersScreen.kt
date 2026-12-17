@@ -31,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -153,7 +154,12 @@ fun PapersScreen(onOpenPdf: (file: File, title: String) -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            else -> LazyColumn(
+            else -> PullToRefreshBox(
+                isRefreshing = loading,
+                onRefresh = { if (query.isNotBlank()) runSearch() },
+                modifier = Modifier.fillMaxSize(),
+            ) {
+            LazyColumn(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -180,6 +186,7 @@ fun PapersScreen(onOpenPdf: (file: File, title: String) -> Unit) {
                         },
                     )
                 }
+            }
             }
         }
     }

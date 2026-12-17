@@ -33,6 +33,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
@@ -187,7 +188,12 @@ fun MangaScreen(onOpenSeries: (String) -> Unit) {
             modifier = Modifier.weight(1f),
         ) { pageIndex ->
             val tab = MangaTab.entries[pageIndex]
-            Column(Modifier.fillMaxSize()) {
+Column(Modifier.fillMaxSize()) {
+                PullToRefreshBox(
+                    isRefreshing = loading,
+                    onRefresh = { refreshKey++ },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
             if (tab == MangaTab.Search) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -386,7 +392,7 @@ fun MangaScreen(onOpenSeries: (String) -> Unit) {
             }
             }
         }
-
+                }
     }
 }
 
