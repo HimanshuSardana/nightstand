@@ -310,10 +310,11 @@ Column(Modifier.fillMaxSize()) {
                             OutlinedButton(onClick = { scope.launch { pagerState.animateScrollToPage(MangaTab.Popular.ordinal) } }) { Text("Browse popular") }
                         }
                     } else if (ServerConfig.mangaLayout == LibraryLayout.List) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         LazyColumn(
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.responsiveListWidth(),
                         ) {
                             lazyItems(list, key = { it.id }) { series ->
                                 MangaRow(
@@ -327,9 +328,10 @@ Column(Modifier.fillMaxSize()) {
                                 )
                             }
                         }
+                        }
                     } else {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(3),
+                            columns = GridCells.Fixed(responsiveGridColumns()),
                             contentPadding = PaddingValues(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -347,10 +349,11 @@ Column(Modifier.fillMaxSize()) {
                 }
 
                 else -> if (ServerConfig.mangaLayout == LibraryLayout.List) {
+                  Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     LazyColumn(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.responsiveListWidth(),
                     ) {
                         lazyItems(browse, key = { it.id }) { item ->
                             MangaRow(
@@ -382,8 +385,9 @@ Column(Modifier.fillMaxSize()) {
                             }
                         }
                     }
+                  }
                 } else LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
+                    columns = GridCells.Fixed(responsiveGridColumns()),
                     contentPadding = PaddingValues(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
