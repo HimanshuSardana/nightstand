@@ -373,8 +373,8 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                                         longPressJob?.cancel()
                                         longPressJob = null
                                     }
-                                    if (!longFired && urls.isNotEmpty() && currentPage >= urls.lastIndex &&
-                                        dy < 0 && -dy > kotlin.math.abs(dx)
+                                    if (!longFired && urls.isNotEmpty() && dy < 0 && -dy > kotlin.math.abs(dx) &&
+                                        isAtDocumentEnd(this)
                                     ) {
                                         pullOffsetPx = -dy
                                         val armedNow = -dy >= pullThresholdPx
@@ -673,6 +673,27 @@ private suspend fun renderMangaPage(file: File, page: Int): Bitmap? = withContex
         null
     }
 }
+
+// At the end of a multi-page document PdfView's firstVisiblePage is
+// lastIndex-1 on tall screens (two pages visible), so the pull-to-next-chapter
+// trigger can't rely on page numbers. PdfView's visible-area accessor is
+// internal in Kotlin; the JVM methods are public with mangled names.
+private val pdfVisibleAreaMethod by lazy {
+    runCatching {
+        androidx.pdf.view.PdfView::class.java.getMethod("getVisibleAreaInContentCoords\$pdf_viewer")
+    }.getOrNull()
+}
+private val pdfContentHeightMethod by lazy {
+    runCatching {
+        androidx.pdf.view.PdfView::class.java.getMethod("getContentHeight\$pdf_viewer")
+    }.getOrNull()
+}
+
+private fun isAtDocumentEnd(view: androidx.pdf.view.PdfView): Boolean = runCatching {
+    val rect = pdfVisibleAreaMethod?.invoke(view) as? android.graphics.RectF ?: return@runCatching false
+    val contentHeight = pdfContentHeightMethod?.invoke(view) as? Float ?: return@runCatching false
+    rect.bottom >= contentHeight - 2f
+}.getOrDefault(false)
 
 // PdfView pans in document space, so while zoomed a finger drag moves the
 // content by drag/zoom on screen. Scaling single-finger touch coordinates by
