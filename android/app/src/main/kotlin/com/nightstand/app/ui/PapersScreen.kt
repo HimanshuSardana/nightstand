@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nightstand.app.ui
 
 import android.content.Intent
@@ -31,7 +33,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -281,7 +283,7 @@ private fun PaperCard(
         Spacer(Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.End) {
             if (downloading) {
-                CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                LoadingIndicator(Modifier.size(22.dp))
                 Spacer(Modifier.height(4.dp))
                 Text(
                     downloadProgress?.let { "${(it * 100).toInt()}%" } ?: "…",

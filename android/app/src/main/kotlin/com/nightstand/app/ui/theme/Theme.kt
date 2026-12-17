@@ -5,7 +5,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -18,6 +19,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NightstandTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -32,7 +34,12 @@ fun NightstandTheme(
         darkTheme -> darkColorScheme()
         else -> lightColorScheme()
     }
-    MaterialTheme(colorScheme = colorScheme, shapes = NightstandShapes, typography = NightstandTypography, content = content)
+    MaterialExpressiveTheme(
+        colorScheme = colorScheme,
+        shapes = NightstandShapes,
+        typography = NightstandTypography,
+        content = content,
+    )
 }
 
 private val DmSans = FontFamily(
@@ -63,8 +70,6 @@ private val NightstandTypography: Typography = Typography().run {
 
 
 // Material 3 Expressive shape scale: rounder than the default (4/8/12/16/28).
-// MaterialExpressiveTheme itself is internal in the CMP material3 build,
-// so expressive tokens are applied through the public MaterialTheme params.
 private val NightstandShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
