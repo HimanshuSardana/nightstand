@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
 import androidx.pdf.ExperimentalPdfApi
@@ -71,7 +88,7 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalPdfApi::class)
 @Composable
-fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit) {
+fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit, onNextChapter: (String) -> Unit) {
     val context = LocalContext.current
     val theme = ReaderTheme.Night
     val accent = MaterialTheme.colorScheme.primary
@@ -98,6 +115,9 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
     var dragPage by remember(chapterId) { mutableStateOf<Float?>(null) }
     var sheetPage by remember(chapterId) { mutableStateOf<Int?>(null) }
     var actionBusy by remember(chapterId) { mutableStateOf(false) }
+    var nextChapterId by remember(chapterId) { mutableStateOf<String?>(null) }
+    var pullOffsetPx by remember(chapterId) { mutableFloatStateOf(0f) }
+    var pullArmed by remember(chapterId) { mutableStateOf(false) }
 
     LaunchedEffect(chapterId, retryKey) {
         try {
@@ -114,6 +134,35 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
         val n = it.chapter.number
         if (n % 1.0 == 0.0) n.toInt().toString() else n.toString()
     } ?: ""
+
+    LaunchedEffect(seriesId, chapterData?.chapter?.number) {
+        val currentNumber = chapterData?.chapter?.number ?: return@LaunchedEffect
+        if (nextChapterId != null) return@LaunchedEffect
+        runCatching { Api.listChapters(seriesId) }.onSuccess { chapters ->
+            nextChapterId = chapters
+                .filter { it.number > currentNumber }
+                .minByOrNull { it.number }
+                ?.id
+        }
+    }
+
+    fun goNextChapter() {
+        scope.launch {
+            val next = nextChapterId ?: runCatching {
+                val currentNumber = chapterData?.chapter?.number ?: return@runCatching null
+                Api.listChapters(seriesId)
+                    .filter { it.number > currentNumber }
+                    .minByOrNull { it.number }
+                    ?.id
+            }.getOrNull()
+            if (next == null) {
+                Toast.makeText(context, "No next chapter", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            runCatching { Api.setChapterRead(chapterId, true) }
+            onNextChapter(next)
+        }
+    }
 
     LaunchedEffect(chapterId, retryKey, chapterData) {
         if (chapterData == null || urls.isEmpty()) return@LaunchedEffect
@@ -297,6 +346,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                         verticalPageSpacing = 0
                         var longPressJob: kotlinx.coroutines.Job? = null
                         var longFired = false
+                        val pullThresholdPx = 150f * ctx.resources.displayMetrics.density
                         setOnTouchListener { _, event ->
                             when (event.actionMasked) {
                                 android.view.MotionEvent.ACTION_DOWN -> {
@@ -323,11 +373,30 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                                         longPressJob?.cancel()
                                         longPressJob = null
                                     }
+                                    if (!longFired && urls.isNotEmpty() && currentPage >= urls.lastIndex &&
+                                        dy > 0 && dy > kotlin.math.abs(dx)
+                                    ) {
+                                        pullOffsetPx = dy
+                                        val armedNow = dy >= pullThresholdPx
+                                        if (armedNow && !pullArmed) {
+                                            haptic.performHapticFeedback(
+                                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove,
+                                            )
+                                        }
+                                        pullArmed = armedNow
+                                    }
                                     false
                                 }
                                 android.view.MotionEvent.ACTION_UP -> {
                                     longPressJob?.cancel()
                                     longPressJob = null
+                                    if (pullOffsetPx > 0f) {
+                                        val armed = pullArmed
+                                        pullOffsetPx = 0f
+                                        pullArmed = false
+                                        if (armed) goNextChapter()
+                                        return@setOnTouchListener false
+                                    }
                                     val dt = event.eventTime - downTime
                                     val dx = event.x - downX
                                     val dy = event.y - downY
@@ -347,6 +416,8 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                                 android.view.MotionEvent.ACTION_CANCEL -> {
                                     longPressJob?.cancel()
                                     longPressJob = null
+                                    pullOffsetPx = 0f
+                                    pullArmed = false
                                     false
                                 }
                                 else -> false
@@ -450,6 +521,65 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                         scope.launch { runCatching { pdfViewRef?.scrollToPage(target) } }
                     },
                 )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = pullOffsetPx > 0f,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn() + slideInVertically(
+                initialOffsetY = { it },
+                animationSpec = spring<IntOffset>(dampingRatio = 0.8f, stiffness = 380f),
+            ),
+            exit = fadeOut() + slideOutVertically(
+                targetOffsetY = { it },
+                animationSpec = spring<IntOffset>(dampingRatio = 0.9f, stiffness = 500f),
+            ),
+        ) {
+            val maxPullPx = with(LocalDensity.current) { 72.dp.roundToPx() }.toFloat()
+            val visualPx = (pullOffsetPx * 0.45f).coerceAtMost(maxPullPx)
+            val rotation by animateFloatAsState(
+                targetValue = if (pullArmed) 180f else 0f,
+                animationSpec = spring<Float>(dampingRatio = 0.8f, stiffness = 380f),
+                label = "pullArrowRotation",
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = 18.dp)
+                    .offset { IntOffset(0, -visualPx.toInt()) },
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shadowElevation = 6.dp,
+                    tonalElevation = 3.dp,
+                ) {
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.Icon(
+                            Icons.Filled.ArrowDownward,
+                            contentDescription = null,
+                            tint = if (pullArmed) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.graphicsLayer { rotationZ = rotation },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shadowElevation = 6.dp,
+                    tonalElevation = 3.dp,
+                ) {
+                    Text(
+                        if (pullArmed) "Release for next chapter" else "Pull for next chapter",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
             }
         }
 
