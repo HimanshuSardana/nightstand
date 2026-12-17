@@ -97,19 +97,16 @@ class MangaPdfWriter(private val sourceFile: File) {
         val length = raf.length()
         dest.parentFile?.mkdirs()
         if (dest.exists()) dest.delete()
-        RandomAccessFile(sourceFile, "r").use { src ->
-            src.seek(0)
-            dest.outputStream().use { out ->
-                val buf = ByteArray(64 * 1024)
-                var remaining = length
-                while (remaining > 0) {
-                    val read = src.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
-                    if (read <= 0) break
-                    out.write(buf, 0, read)
-                    remaining -= read
-                }
+        dest.outputStream().use { out ->
+            val ch = out.channel
+            var pos = 0L
+            while (pos < length) {
+                val n = raf.channel.transferTo(pos, length - pos, ch)
+                if (n <= 0L) break
+                pos += n
             }
         }
+        raf.seek(raf.length())
         RandomAccessFile(dest, "rw").use { target ->
             target.seek(target.length())
             appendTrailer(target)
@@ -122,12 +119,14 @@ class MangaPdfWriter(private val sourceFile: File) {
         val tempLength = raf.length()
         // Write Pages/Catalog/trailer onto a copy so the temp stays prefix-clean,
         // then swap it into place.
-        RandomAccessFile(sourceFile, "r").use { src ->
-            finalFile.parentFile?.mkdirs()
-            if (finalFile.exists()) finalFile.delete()
-            src.seek(0)
-            finalFile.outputStream().use { out ->
-                src.channel.transferTo(0, tempLength, out.channel)
+        finalFile.parentFile?.mkdirs()
+        if (finalFile.exists()) finalFile.delete()
+        finalFile.outputStream().use { out ->
+            var pos = 0L
+            while (pos < tempLength) {
+                val n = raf.channel.transferTo(pos, tempLength - pos, out.channel)
+                if (n <= 0L) break
+                pos += n
             }
         }
         RandomAccessFile(finalFile, "rw").use { target ->
