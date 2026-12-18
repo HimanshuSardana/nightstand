@@ -6,6 +6,11 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import coil3.disk.DiskCache
+import okio.Path.Companion.toOkioPath
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import com.nightstand.app.data.MangaPdfCache
 import com.nightstand.app.data.PapersStore
 import com.nightstand.app.data.RssStore
 import com.nightstand.app.data.ServerConfig
@@ -17,6 +22,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         PDFBoxResourceLoader.init(applicationContext)
         runCatching { SandboxedPdfLoader.startInitialization(applicationContext) }
+        SingletonImageLoader.setSafe { ctx ->
+            ImageLoader.Builder(ctx)
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(ctx.cacheDir.resolve("coil3_disk_cache").toOkioPath())
+                        .maxSizeBytes(100L * 1024 * 1024)
+                        .build()
+                }
+                .build()
+        }
+        Thread { runCatching { MangaPdfCache.purgeStaleCopies(applicationContext) } }.start()
         ServerConfig.init(applicationContext)
         RssStore.init(applicationContext)
         PapersStore.init(applicationContext)

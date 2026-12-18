@@ -3,7 +3,7 @@ package com.nightstand.app.data
 import android.content.Context
 import android.graphics.Bitmap
 import coil3.BitmapImage
-import coil3.ImageLoader
+import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -166,7 +166,7 @@ object MangaPdfBuilder {
         val tempFile = chapterTemp(context, chapterId)
         val writer = MangaPdfWriter(tempFile)
         try {
-            val loader = ImageLoader(context.applicationContext)
+            val loader = SingletonImageLoader.get(context.applicationContext)
             urls.forEachIndexed { index, url ->
                 coroutineContext.ensureActive()
                 val result = loader.execute(ImageRequest.Builder(context).data(url).build())
@@ -192,12 +192,52 @@ object MangaPdfBuilder {
                 }
             }
             writer.finishTo(finalFile)
+            tempFile.delete()
+            chapterSnapshot(context, chapterId).delete()
+            MangaPdfCache.pruneChapterCache(context)
             onProgress(urls.size, urls.size)
             finalFile
         } catch (e: Exception) {
             writer.close()
             tempFile.delete()
             throw e
+        }
+    }
+}
+
+object MangaPdfCache {
+    private const val CAP_BYTES = 150L * 1024 * 1024
+
+    // One-time cleanup of leftovers from builds before temp/snapshot files
+    // were deleted after finishing, then enforce the LRU cap.
+    fun purgeStaleCopies(context: Context) {
+        val dir = MangaPdfBuilder.chapterDir(context)
+        dir.listFiles()?.forEach { file ->
+            when {
+                file.name.endsWith(".tmp.pdf") -> file.delete()
+                file.name.endsWith(".snapshot.pdf") -> {
+                    val finalFile = File(dir, file.name.removeSuffix(".snapshot.pdf") + ".pdf")
+                    if (finalFile.exists()) file.delete()
+                }
+            }
+        }
+        pruneChapterCache(context)
+    }
+
+    fun pruneChapterCache(context: Context) {
+        val dir = MangaPdfBuilder.chapterDir(context)
+        val finals = dir.listFiles()
+            ?.filter { it.name.endsWith(".pdf") && !it.name.endsWith(".snapshot.pdf") && !it.name.endsWith(".tmp.pdf") }
+            ?.sortedByDescending { it.lastModified() }
+            ?: return
+        var total = 0L
+        for (file in finals) {
+            total += file.length()
+            if (total > CAP_BYTES) {
+                file.delete()
+                val snapshot = File(dir, file.name.removeSuffix(".pdf") + ".snapshot.pdf")
+                if (snapshot.exists()) snapshot.delete()
+            }
         }
     }
 }
