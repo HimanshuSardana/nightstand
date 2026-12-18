@@ -134,6 +134,7 @@ fun NightstandApp() {
     var papersSubmitTick by rememberSaveable { mutableIntStateOf(0) }
     var rssAddTick by rememberSaveable { mutableIntStateOf(0) }
     var booksFabExpanded by remember { mutableStateOf(false) }
+    var settingsSubPage by remember { mutableStateOf<SettingsPage?>(null) }
     val appContext = androidx.compose.ui.platform.LocalContext.current
     val mangaPagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val appScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -165,6 +166,7 @@ fun NightstandApp() {
 
     LaunchedEffect(tab) {
         if (tab != 0) booksFabExpanded = false
+        if (tab != 4) settingsSubPage = null
     }
 
     BackHandler(enabled = route == Route.Home && tab == 0 && shelfSearchOpen) {
@@ -286,6 +288,13 @@ fun NightstandApp() {
         Route.Home -> Scaffold(
             topBar = {
                 TopAppBar(
+                    navigationIcon = {
+                        if (tab == 4 && settingsSubPage != null) {
+                            IconButton(onClick = { settingsSubPage = null }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                            }
+                        }
+                    },
                     title = {
                         when (tab) {
                             0 -> {
@@ -367,7 +376,7 @@ fun NightstandApp() {
                                 Text("Papers")
                             }
                             3 -> Text("Feeds")
-                            else -> Text("Settings")
+                            else -> Text(settingsSubPage?.pageTitle ?: "Settings")
                         }
                     },
                     actions = {
@@ -537,7 +546,7 @@ fun NightstandApp() {
                         submitTick = papersSubmitTick,
                     )
                     3 -> RssScreen(onOpenFeed = { route = Route.FeedPosts(it.url) }, addTick = rssAddTick)
-                    else -> SettingsTab()
+                    else -> SettingsTab(page = settingsSubPage, onPageChange = { settingsSubPage = it })
                 }
             }
         }
