@@ -276,6 +276,7 @@ internal fun ReaderTopBar(
     onContents: (() -> Unit)?,
     ttsPlaying: Boolean = false,
     onToggleTts: (() -> Unit)? = null,
+    onFontSettings: (() -> Unit)? = null,
 ) {
     val accent = MaterialTheme.colorScheme.primary
     Column(
@@ -292,18 +293,26 @@ internal fun ReaderTopBar(
             Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
                 Text(
                     title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = if (ServerConfig.ereaderMode) MaterialTheme.typography.titleSmall
+                    else MaterialTheme.typography.titleMedium,
                     color = theme.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = theme.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (!ServerConfig.ereaderMode) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = theme.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (onFontSettings != null) {
+                TextButton(onClick = onFontSettings) {
+                    Text("Aa", style = MaterialTheme.typography.titleMedium, color = theme.ink)
+                }
             }
             if (onToggleTts != null) {
                 IconButton(onClick = onToggleTts) {
@@ -338,17 +347,19 @@ internal fun ReaderBottomBar(
     onPositionChangeFinished: () -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val ereader = ServerConfig.ereaderMode
     Column(
         Modifier
             .fillMaxWidth()
             .background(theme.background)
             .navigationBarsPadding()
-            .padding(top = 8.dp, bottom = 6.dp),
+            .padding(top = if (ereader) 4.dp else 8.dp, bottom = if (ereader) 2.dp else 6.dp),
     ) {
         Text(
             label,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
-            color = theme.ink,
+            style = if (ereader) MaterialTheme.typography.bodySmall
+            else MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
+            color = if (ereader) theme.muted else theme.ink,
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
         Slider(
@@ -361,7 +372,7 @@ internal fun ReaderBottomBar(
                 activeTrackColor = accent,
                 inactiveTrackColor = theme.ink.copy(alpha = 0.2f),
             ),
-            modifier = Modifier.padding(horizontal = 20.dp),
+            modifier = Modifier.padding(horizontal = if (ereader) 16.dp else 20.dp),
         )
     }
 }

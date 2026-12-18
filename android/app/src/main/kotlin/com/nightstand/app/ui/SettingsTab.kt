@@ -51,6 +51,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.filled.FormatBold
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.graphicsLayer
@@ -121,6 +122,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
     var showTtsVoice by remember { mutableStateOf(false) }
     var showTtsSpeed by remember { mutableStateOf(false) }
     var showThemeMode by remember { mutableStateOf(false) }
+    var showEpubLine by remember { mutableStateOf(false) }
     val ttsManager = remember { TtsManager(context) }
     var ttsVoices by remember { mutableStateOf<List<TtsVoiceInfo>>(emptyList()) }
     DisposableEffect(Unit) {
@@ -242,6 +244,22 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                     title = "Text size",
                     value = "${(ServerConfig.readerFontScale * 17).toInt()} pt",
                     onClick = { showTextSize = true },
+                )
+                SettingsRow(
+                    icon = Icons.Filled.FormatColorFill,
+                    title = "Line spacing",
+                    value = "%.2fx".format(ServerConfig.epubLineScale),
+                    onClick = { showEpubLine = true },
+                )
+                SettingsRow(
+                    icon = Icons.Filled.FormatBold,
+                    title = "Bold text",
+                    trailing = {
+                        Switch(
+                            checked = ServerConfig.epubBold,
+                            onCheckedChange = { ServerConfig.updateEpubBold(it) },
+                        )
+                    },
                 )
             }
 
@@ -592,6 +610,29 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                 }
             },
             confirmButton = { TextButton(onClick = { showRssLine = false }) { Text("Done") } },
+        )
+    }
+
+    if (showEpubLine) {
+        AlertDialog(
+            onDismissRequest = { showEpubLine = false },
+            title = { Text("Reader line spacing") },
+            text = {
+                Column {
+                    Slider(
+                        value = ServerConfig.epubLineScale,
+                        onValueChange = { ServerConfig.updateEpubLineScale(it) },
+                        valueRange = 0.9f..1.6f,
+                        steps = 13,
+                    )
+                    Text(
+                        "%.2fx".format(ServerConfig.epubLineScale),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showEpubLine = false }) { Text("Done") } },
         )
     }
 

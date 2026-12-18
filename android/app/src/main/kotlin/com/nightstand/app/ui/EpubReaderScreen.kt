@@ -46,6 +46,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -233,6 +238,50 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
         if (ttsPlaying) ttsManager.pause() else playTts()
     }
 
+    var showFontSettings by remember(book.id) { mutableStateOf(false) }
+
+    val viewportHeightPx = with(LocalDensity.current) {
+        LocalConfiguration.current.screenHeightDp.dp.roundToPx()
+    }
+
+    fun epubPageBy(direction: Float) {
+        val amount = viewportHeightPx * 0.85f * direction
+        val target = scrollState.value + amount
+        when {
+            direction < 0 && target <= 0 -> {
+                if (chapterIndex > 0) {
+                    restoreFraction = 1f
+                    chapterIndex--
+                    restoreNonce++
+                } else {
+                    scope.launch { scrollState.scrollTo(0) }
+                }
+            }
+            direction > 0 && target >= scrollState.maxValue -> {
+                if (chapterIndex < doc.chapters.lastIndex) {
+                    restoreFraction = 0f
+                    chapterIndex++
+                    restoreNonce++
+                } else {
+                    scope.launch { scrollState.scrollTo(scrollState.maxValue) }
+                }
+            }
+            else -> scope.launch { scrollState.scrollTo(target.toInt().coerceIn(0, scrollState.maxValue)) }
+        }
+    }
+
+    fun epubTapZone(fraction: Float) {
+        if (!ServerConfig.ereaderMode) {
+            showChrome = !showChrome
+            return
+        }
+        when {
+            fraction < 0.33f -> epubPageBy(-1f)
+            fraction > 0.66f -> epubPageBy(1f)
+            else -> showChrome = !showChrome
+        }
+    }
+
     val mediaController = remember(book.id) {
         lateinit var controller: NarrationMediaController
         controller = NarrationMediaController(
@@ -410,7 +459,9 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                                 createHighlight(start, end, blockIndex, block, chapter.spineIndex)
                             },
                             onTapHighlight = { editHighlight = it },
-                            onToggleChrome = { showChrome = !showChrome },
+                            onBlockTap = { fraction -> epubTapZone(fraction) },
+                            lineScale = ServerConfig.epubLineScale,
+                            boldBody = ServerConfig.epubBold,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .onGloballyPositioned { blockTops[blockIndex] = it.positionInParent().y }
@@ -446,6 +497,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                     onContents = { showContents = true },
                     ttsPlaying = ttsPlaying,
                     onToggleTts = { toggleTts() },
+                    onFontSettings = { showFontSettings = true },
                 )
             }
         }
@@ -467,6 +519,10 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                 )
             }
         }
+    }
+
+    if (showFontSettings) {
+        EpubFontSettingsSheet(onDismiss = { showFontSettings = false })
     }
 
     if (showContents) {
@@ -551,7 +607,9 @@ private fun EpubBlockText(
     highlights: List<Highlight>,
     onCreateHighlight: (Int, Int) -> Unit,
     onTapHighlight: (Highlight) -> Unit,
-    onToggleChrome: () -> Unit = {},
+    onBlockTap: (Float) -> Unit = {},
+    lineScale: Float = 1f,
+    boldBody: Boolean = false,
     wordRange: IntRange? = null,
     ttsWordColor: Int = 0,
     modifier: Modifier = Modifier,
@@ -559,8 +617,8 @@ private fun EpubBlockText(
     val currentHighlights by rememberUpdatedState(highlights)
     val currentOnCreate by rememberUpdatedState(onCreateHighlight)
     val currentOnTap by rememberUpdatedState(onTapHighlight)
-    val currentOnToggleChrome by rememberUpdatedState(onToggleChrome)
-    val key = remember(text, heading, fontScale, ink, highlights) {
+    val currentOnBlockTap by rememberUpdatedState(onBlockTap)
+    val key = remember(text, heading, fontScale, ink, highlights, lineScale, boldBody) {
         buildString {
             append(text.hashCode()).append('|').append(heading).append('|').append(fontScale)
             append('|').append(ink).append('|')
@@ -604,7 +662,7 @@ private fun EpubBlockText(
                                 if (hit != null) {
                                     currentOnTap(hit)
                                 } else if (tv.selectionStart == tv.selectionEnd) {
-                                    currentOnToggleChrome()
+                                    currentOnBlockTap(if (view.width > 0) event.x / view.width else 0.5f)
                                 }
                             }
                         }
@@ -655,7 +713,7 @@ private fun EpubBlockText(
         update = { view ->
             if (view.tag != key) {
                 view.tag = key
-                view.typeface = if (heading > 0) {
+                view.typeface = if (heading > 0 || boldBody) {
                     Typeface.create(Typeface.SERIF, Typeface.BOLD)
                 } else {
                     Typeface.SERIF
@@ -668,7 +726,7 @@ private fun EpubBlockText(
                 view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
                 view.setTextColor(ink.toArgb())
                 view.highlightColor = selectionColor
-                view.setLineSpacing(0f, if (heading > 0) 1.15f else 1.35f)
+                view.setLineSpacing(0f, if (heading > 0) 1.15f else 1.35f * lineScale)
                 view.setTextIsSelectable(true)
                 val builder = SpannableStringBuilder(text)
                 highlights.forEach { h ->
@@ -711,3 +769,53 @@ private fun EpubBlockText(
     )
 }
 
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EpubFontSettingsSheet(onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+        ) {
+            Text("Aa", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(16.dp))
+            Text("Font size", style = MaterialTheme.typography.titleSmall)
+            Slider(
+                value = ServerConfig.readerFontScale,
+                onValueChange = { ServerConfig.updateReaderFontScale(it) },
+                valueRange = 0.8f..1.6f,
+                steps = 15,
+            )
+            Text(
+                "${(ServerConfig.readerFontScale * 17).toInt()} pt",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
+            Text("Line spacing", style = MaterialTheme.typography.titleSmall)
+            Slider(
+                value = ServerConfig.epubLineScale,
+                onValueChange = { ServerConfig.updateEpubLineScale(it) },
+                valueRange = 0.9f..1.6f,
+                steps = 13,
+            )
+            Text(
+                "%.2fx".format(ServerConfig.epubLineScale),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Bold text", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = ServerConfig.epubBold,
+                    onCheckedChange = { ServerConfig.updateEpubBold(it) },
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
