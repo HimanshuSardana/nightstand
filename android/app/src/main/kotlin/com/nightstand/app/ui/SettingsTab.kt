@@ -273,9 +273,9 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                         Box(
                             Modifier
                                 .size(22.dp)
-                                .clip(CircleShape)
+                                .clip(ereaderAwareShape(CircleShape))
                                 .background(highlightColor(ServerConfig.highlightColorName))
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, ereaderAwareShape(CircleShape)),
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
@@ -451,11 +451,11 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(40.dp)
-                                    .clip(CircleShape)
+                                    .clip(ereaderAwareShape(CircleShape))
                                     .background(color)
                                     .then(
                                         if (selected) {
-                                            Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                            Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, ereaderAwareShape(CircleShape))
                                         } else {
                                             Modifier
                                         },
@@ -772,7 +772,7 @@ private fun SettingsSection(
             modifier = Modifier.padding(start = 12.dp, bottom = 8.dp),
         )
         Surface(
-            shape = RoundedCornerShape(28.dp),
+            shape = ereaderAwareShape(RoundedCornerShape(28.dp)),
             color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = Modifier.fillMaxWidth(),
         ) {

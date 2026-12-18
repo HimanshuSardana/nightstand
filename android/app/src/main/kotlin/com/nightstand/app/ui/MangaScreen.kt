@@ -238,7 +238,7 @@ fun MangaScreen(
                         .tabIndicatorOffset(current)
                         .height(3.dp)
                         .padding(horizontal = 16.dp)
-                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
+                        .background(MaterialTheme.colorScheme.primary, ereaderAwareShape(RoundedCornerShape(50))),
                 )
             },
             divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
@@ -454,7 +454,7 @@ internal fun MangaCover(
     val cover = Api.absolute(imageUrl)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(ereaderAwareShape(RoundedCornerShape(10.dp)))
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
@@ -488,7 +488,7 @@ private fun MangaCard(
 ) {
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(ereaderAwareShape(RoundedCornerShape(10.dp)))
             .clickable(onClick = onClick),
     ) {
         Box {

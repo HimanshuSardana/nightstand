@@ -200,7 +200,7 @@ fun NightstandApp() {
 
     if (uploadBusyName != null) {
         Dialog(onDismissRequest = {}) {
-            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Surface(shape = ereaderAwareShape(RoundedCornerShape(28.dp)), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
@@ -452,7 +452,7 @@ fun NightstandApp() {
             floatingActionButton = {
                 if (tab == 1) {
                     ExtendedFloatingActionButton(
-                        shape = RoundedCornerShape(28.dp),
+                        shape = ereaderAwareShape(RoundedCornerShape(28.dp)),
                         elevation = fabElevation,
                         onClick = {
                             mangaSearchOpen = false
@@ -464,7 +464,7 @@ fun NightstandApp() {
                     )
                 } else if (tab == 3) {
                     ExtendedFloatingActionButton(
-                        shape = RoundedCornerShape(28.dp),
+                        shape = ereaderAwareShape(RoundedCornerShape(28.dp)),
                         elevation = fabElevation,
                         onClick = { rssAddTick++ },
                         icon = { Icon(Icons.Filled.Add, contentDescription = null) },
@@ -472,7 +472,7 @@ fun NightstandApp() {
                     )
                 } else if (tab == 2) {
                     ExtendedFloatingActionButton(
-                        shape = RoundedCornerShape(28.dp),
+                        shape = ereaderAwareShape(RoundedCornerShape(28.dp)),
                         elevation = fabElevation,
                         onClick = { papersSearchOpen = true },
                         icon = { Icon(Icons.Filled.Search, contentDescription = null) },
@@ -523,8 +523,7 @@ fun NightstandApp() {
                             label = "booksFabRotation",
                         )
                         FloatingActionButton(
-                            shape = if (ServerConfig.ereaderMode) RoundedCornerShape(4.dp)
-                            else RoundedCornerShape(28.dp),
+                            shape = ereaderAwareShape(RoundedCornerShape(28.dp)),
                             elevation = fabElevation,
                             onClick = { booksFabExpanded = !booksFabExpanded },
                         ) {
@@ -590,7 +589,7 @@ private fun BooksFabMenuRow(label: String, icon: androidx.compose.ui.graphics.ve
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Surface(
-            shape = RoundedCornerShape(50),
+            shape = ereaderAwareShape(RoundedCornerShape(50)),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             shadowElevation = if (ServerConfig.ereaderMode) 0.dp else 3.dp,
             tonalElevation = 1.dp,
@@ -614,8 +613,7 @@ private fun BooksFabMenuRow(label: String, icon: androidx.compose.ui.graphics.ve
             } else {
                 FloatingActionButtonDefaults.elevation()
             },
-            shape = if (ServerConfig.ereaderMode) RoundedCornerShape(4.dp)
-            else RoundedCornerShape(16.dp),
+            shape = ereaderAwareShape(RoundedCornerShape(16.dp)),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Icon(icon, contentDescription = label)
@@ -689,8 +687,7 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
                                 }
                                 .background(
                                     MaterialTheme.colorScheme.secondaryContainer,
-                                    if (ServerConfig.ereaderMode) RoundedCornerShape(4.dp)
-                                    else RoundedCornerShape(50),
+                                    ereaderAwareShape(RoundedCornerShape(50)),
                                 ),
                         )
                         Icon(
@@ -727,7 +724,7 @@ internal fun ShelfSearchField(
     val container = MaterialTheme.colorScheme.surfaceContainerHighest
     val ink = MaterialTheme.colorScheme.onSurface
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val shape = RoundedCornerShape(50)
+    val shape = ereaderAwareShape(RoundedCornerShape(50))
     val focusRequester = remember { FocusRequester() }
     if (onClose != null) {
         LaunchedEffect(Unit) {

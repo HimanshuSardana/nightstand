@@ -39,7 +39,7 @@ fun NightstandTheme(
     }
     MaterialExpressiveTheme(
         colorScheme = colorScheme,
-        shapes = NightstandShapes,
+        shapes = if (einkMode) ZeroShapes else NightstandShapes,
         typography = NightstandTypography,
         content = content,
     )
@@ -137,4 +137,12 @@ private fun einkDarkScheme() = darkColorScheme().copy(
     surfaceContainerHighest = androidx.compose.ui.graphics.Color(0xFF2E2E2E),
     outline = androidx.compose.ui.graphics.Color(0xFF888888),
     outlineVariant = androidx.compose.ui.graphics.Color(0xFF555555),
+)
+
+private val ZeroShapes = Shapes(
+    extraSmall = RoundedCornerShape(0.dp),
+    small = RoundedCornerShape(0.dp),
+    medium = RoundedCornerShape(0.dp),
+    large = RoundedCornerShape(0.dp),
+    extraLarge = RoundedCornerShape(0.dp),
 )

@@ -55,7 +55,7 @@ private fun SkeletonBox(modifier: Modifier = Modifier, alpha: Float) {
     Box(
         modifier = modifier.background(
             MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = alpha),
-            RoundedCornerShape(8.dp),
+            ereaderAwareShape(RoundedCornerShape(8.dp)),
         ),
     )
 }
