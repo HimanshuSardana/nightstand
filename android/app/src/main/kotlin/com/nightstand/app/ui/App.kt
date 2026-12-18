@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
+import com.nightstand.app.data.ServerConfig
 import com.nightstand.app.data.RssPost
 
 private sealed interface Route {
@@ -508,7 +509,8 @@ fun NightstandApp() {
                             label = "booksFabRotation",
                         )
                         FloatingActionButton(
-                            shape = RoundedCornerShape(28.dp),
+                            shape = if (ServerConfig.ereaderMode) RoundedCornerShape(4.dp)
+                            else RoundedCornerShape(28.dp),
                             onClick = { booksFabExpanded = !booksFabExpanded },
                         ) {
                             Icon(
@@ -587,7 +589,8 @@ private fun BooksFabMenuRow(label: String, icon: androidx.compose.ui.graphics.ve
         }
         SmallFloatingActionButton(
             onClick = onClick,
-            shape = RoundedCornerShape(16.dp),
+            shape = if (ServerConfig.ereaderMode) RoundedCornerShape(4.dp)
+            else RoundedCornerShape(16.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Icon(icon, contentDescription = label)
@@ -618,7 +621,9 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
                 // outgoing pill visible for ~0.5s next to the incoming one.
                 val progress by animateFloatAsState(
                     targetValue = if (selected) 1f else 0f,
-                    animationSpec = if (selected) {
+                    animationSpec = if (ServerConfig.ereaderMode) {
+                        androidx.compose.animation.core.snap()
+                    } else if (selected) {
                         NightstandMotion.Spring
                     } else {
                         tween(durationMillis = 120)
@@ -659,7 +664,8 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
                                 }
                                 .background(
                                     MaterialTheme.colorScheme.secondaryContainer,
-                                    RoundedCornerShape(50),
+                                    if (ServerConfig.ereaderMode) RoundedCornerShape(4.dp)
+                                    else RoundedCornerShape(50),
                                 ),
                         )
                         Icon(

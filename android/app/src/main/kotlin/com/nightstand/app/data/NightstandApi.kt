@@ -448,6 +448,10 @@ object ServerConfig {
         private set
     var ereaderMode by mutableStateOf(false)
         private set
+    var epubLineScale by mutableFloatStateOf(1f)
+        private set
+    var epubBold by mutableStateOf(false)
+        private set
 
     fun init(context: android.content.Context) {
         prefs = context.getSharedPreferences("nightstand", android.content.Context.MODE_PRIVATE)
@@ -469,6 +473,8 @@ object ServerConfig {
         ttsVoiceName = prefs.getString("tts_voice", "") ?: ""
         themeModeKey = prefs.getString("theme_mode", "system") ?: "system"
         ereaderMode = prefs.getBoolean("ereader_mode", false)
+        epubLineScale = prefs.getFloat("epub_line_scale", 1f)
+        epubBold = prefs.getBoolean("epub_bold", false)
         Api.updateBaseUrl(baseUrl)
     }
 
@@ -522,6 +528,17 @@ object ServerConfig {
     fun updateMangaLayout(layout: LibraryLayout) {
         prefs.edit().putString("manga_layout", layout.key).apply()
         mangaLayout = layout
+    }
+
+    fun updateEpubLineScale(scale: Float) {
+        val clean = scale.coerceIn(0.9f, 1.6f)
+        prefs.edit().putFloat("epub_line_scale", clean).apply()
+        epubLineScale = clean
+    }
+
+    fun updateEpubBold(enabled: Boolean) {
+        prefs.edit().putBoolean("epub_bold", enabled).apply()
+        epubBold = enabled
     }
 
     fun updateEreaderMode(enabled: Boolean) {
