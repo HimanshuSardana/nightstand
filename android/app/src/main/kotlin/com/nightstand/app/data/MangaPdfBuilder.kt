@@ -2,6 +2,7 @@ package com.nightstand.app.data
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import coil3.BitmapImage
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
@@ -65,6 +66,19 @@ class MangaPdfWriter(private val sourceFile: File) {
         val pageId = writeObj(
             "<< /Type /Page /Parent 1 0 R /MediaBox [0 0 $width $height] " +
                 "/Contents $contentId 0 R /Resources << /XObject << /Im0 $imageId 0 R >> >> >>",
+        )
+        pageIds.add(pageId)
+    }
+
+    // A full-size black page used as a placeholder while the real image loads.
+    fun addBlackPage(width: Int, height: Int) {
+        val content = "0 g 0 0 $width $height re f\n"
+        val contentId = writeObj(
+            "<< /Length ${content.length} >>",
+            content.toByteArray(Charsets.US_ASCII),
+        )
+        val pageId = writeObj(
+            "<< /Type /Page /Parent 1 0 R /MediaBox [0 0 $width $height] /Contents $contentId 0 R >>",
         )
         pageIds.add(pageId)
     }
@@ -149,10 +163,69 @@ class MangaPdfWriter(private val sourceFile: File) {
 }
 
 object MangaPdfBuilder {
+    const val PLACEHOLDER_WIDTH = 1200
+    const val PLACEHOLDER_HEIGHT = 1700
+
     fun chapterDir(context: Context): File = File(context.filesDir, "manga-pdf").apply { mkdirs() }
     fun chapterPdf(context: Context, chapterId: String): File = File(chapterDir(context), "$chapterId.pdf")
     fun chapterSnapshot(context: Context, chapterId: String): File = File(chapterDir(context), "$chapterId.snapshot.pdf")
     fun chapterTemp(context: Context, chapterId: String): File = File(chapterDir(context), "$chapterId.tmp.pdf")
+    fun chapterPlaceholder(context: Context, chapterId: String): File =
+        File(chapterDir(context), "$chapterId.placeholder.pdf")
+    fun pagesDir(context: Context, chapterId: String): File =
+        File(File(context.cacheDir, "manga-pages"), chapterId)
+
+    // A PDF with every page present as a black placeholder of a standard
+    // portrait size, so the viewer can open immediately with the full chapter
+    // length and pages are overlaid individually as their images arrive.
+    fun createPlaceholderPdf(
+        context: Context,
+        chapterId: String,
+        pageCount: Int,
+        pageWidth: Int = PLACEHOLDER_WIDTH,
+        pageHeight: Int = PLACEHOLDER_HEIGHT,
+    ): File {
+        val target = chapterPlaceholder(context, chapterId)
+        if (target.exists()) target.delete()
+        val tmp = File(chapterDir(context), "$chapterId.placeholder.tmp.pdf")
+        val writer = MangaPdfWriter(tmp)
+        repeat(pageCount) { writer.addBlackPage(pageWidth, pageHeight) }
+        writer.finishTo(target)
+        tmp.delete()
+        return target
+    }
+
+    // Assemble the cached final PDF from the per-page JPEG files downloaded
+    // during the session. Returns null if any page file is missing or unreadable.
+    suspend fun assembleFromPageFiles(
+        context: Context,
+        chapterId: String,
+        pageDir: File,
+        pageCount: Int,
+    ): File? = withContext(Dispatchers.IO) {
+        val files = (0 until pageCount).map { File(pageDir, "$it.jpg") }
+        if (files.any { !it.exists() || it.length() == 0L }) return@withContext null
+        val finalFile = chapterPdf(context, chapterId)
+        val tmp = File(chapterDir(context), "$chapterId.assemble.tmp.pdf")
+        val writer = MangaPdfWriter(tmp)
+        try {
+            for (file in files) {
+                val bytes = file.readBytes()
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                if (opts.outWidth <= 0 || opts.outHeight <= 0) return@withContext null
+                writer.addPage(bytes, opts.outWidth, opts.outHeight)
+            }
+            writer.finishTo(finalFile)
+            tmp.delete()
+            MangaPdfCache.pruneChapterCache(context)
+            finalFile
+        } catch (e: Exception) {
+            writer.close()
+            tmp.delete()
+            throw e
+        }
+    }
 
     suspend fun build(
         context: Context,
@@ -215,19 +288,25 @@ object MangaPdfCache {
         dir.listFiles()?.forEach { file ->
             when {
                 file.name.endsWith(".tmp.pdf") -> file.delete()
+                file.name.endsWith(".placeholder.pdf") -> file.delete()
                 file.name.endsWith(".snapshot.pdf") -> {
                     val finalFile = File(dir, file.name.removeSuffix(".snapshot.pdf") + ".pdf")
                     if (finalFile.exists()) file.delete()
                 }
             }
         }
+        // Leftover per-page download files from interrupted sessions.
+        File(context.cacheDir, "manga-pages").listFiles()?.forEach { it.deleteRecursively() }
         pruneChapterCache(context)
     }
 
     fun pruneChapterCache(context: Context) {
         val dir = MangaPdfBuilder.chapterDir(context)
         val finals = dir.listFiles()
-            ?.filter { it.name.endsWith(".pdf") && !it.name.endsWith(".snapshot.pdf") && !it.name.endsWith(".tmp.pdf") }
+            ?.filter {
+                it.name.endsWith(".pdf") && !it.name.endsWith(".placeholder.pdf") &&
+                    !it.name.endsWith(".snapshot.pdf") && !it.name.endsWith(".tmp.pdf")
+            }
             ?.sortedByDescending { it.lastModified() }
             ?: return
         var total = 0L

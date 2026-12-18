@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Rect
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
@@ -76,8 +77,16 @@ import androidx.pdf.SandboxedPdfLoader
 import androidx.pdf.view.PdfView
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.ChapterPage
+import coil3.BitmapImage
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import com.nightstand.app.data.MangaPageStore
+import com.nightstand.app.data.MangaPdfCache
 import com.nightstand.app.data.MangaPdfBuilder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,12 +109,15 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
     var fetchError by remember(chapterId) { mutableStateOf<String?>(null) }
     var retryKey by remember(chapterId) { mutableIntStateOf(0) }
     var buildError by remember(chapterId) { mutableStateOf<String?>(null) }
-    var buildDone by remember(chapterId) { mutableIntStateOf(0) }
-    var buildTotal by remember(chapterId) { mutableIntStateOf(0) }
 
     var pdfFile by remember(chapterId) { mutableStateOf<File?>(null) }
-    var pdfVersion by remember(chapterId) { mutableIntStateOf(0) }
-    var pendingVersion by remember(chapterId) { mutableIntStateOf(0) }
+    var placeholderMode by remember(chapterId) { mutableStateOf(false) }
+    var pageStore by remember(chapterId) { mutableStateOf<MangaPageStore?>(null) }
+    var overlayRef by remember(chapterId) { mutableStateOf<MangaPagesOverlayView?>(null) }
+    var placeholderW by remember(chapterId) { mutableIntStateOf(MangaPdfBuilder.PLACEHOLDER_WIDTH) }
+    var placeholderH by remember(chapterId) { mutableIntStateOf(MangaPdfBuilder.PLACEHOLDER_HEIGHT) }
+    val density = LocalDensity.current
+    var loadingMarks by remember(chapterId) { mutableStateOf<List<PageLoadingMark>>(emptyList()) }
     var document by remember(chapterId) { mutableStateOf<PdfDocument?>(null) }
     var pageCount by remember(chapterId) { mutableIntStateOf(0) }
     var currentPage by remember(chapterId) { mutableIntStateOf(0) }
@@ -118,6 +130,48 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
     var nextChapterId by remember(chapterId) { mutableStateOf<String?>(null) }
     var pullOffsetPx by remember(chapterId) { mutableFloatStateOf(0f) }
     var pullArmed by remember(chapterId) { mutableStateOf(false) }
+
+    fun updateLoadingMarks() {
+        val view = pdfViewRef
+        val st = pageStore
+        if (!placeholderMode || view == null || st == null) {
+            if (loadingMarks.isNotEmpty()) loadingMarks = emptyList()
+            return
+        }
+        val viewW = view.width.toFloat()
+        val viewH = view.height.toFloat()
+        if (viewW <= 0f || viewH <= 0f) return
+        val first = runCatching { view.firstVisiblePage }.getOrDefault(0)
+        val count = runCatching { view.visiblePagesCount }.getOrDefault(st.pageCount)
+        val from = if (count <= 0) 0 else (first - 1).coerceAtLeast(0)
+        val to = if (count <= 0) st.pageCount - 1 else (first + count + 1).coerceAtMost(st.pageCount - 1)
+        val marks = mutableListOf<PageLoadingMark>()
+        val pageRect = android.graphics.RectF()
+        val visible = android.graphics.RectF()
+        for (i in from..to) {
+            if (st.isLoaded(i) || st.isFailed(i)) continue
+            val tl = runCatching { view.pdfToViewPoint(androidx.pdf.PdfPoint(i, 0f, 0f)) }.getOrNull() ?: continue
+            val br = runCatching {
+                view.pdfToViewPoint(androidx.pdf.PdfPoint(i, placeholderW.toFloat(), placeholderH.toFloat()))
+            }.getOrNull() ?: continue
+            pageRect.set(
+                minOf(tl.x, br.x),
+                minOf(tl.y, br.y),
+                maxOf(tl.x, br.x),
+                maxOf(tl.y, br.y),
+            )
+            visible.set(pageRect)
+            if (!visible.intersect(0f, 0f, viewW, viewH)) continue
+            marks.add(
+                PageLoadingMark(
+                    key = i,
+                    x = with(density) { visible.centerX().toDp() },
+                    y = with(density) { visible.centerY().toDp() },
+                ),
+            )
+        }
+        loadingMarks = marks
+    }
 
     LaunchedEffect(chapterId, retryKey) {
         try {
@@ -167,44 +221,142 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
     LaunchedEffect(chapterId, retryKey, chapterData) {
         if (chapterData == null || urls.isEmpty()) return@LaunchedEffect
         buildError = null
-        buildTotal = urls.size
-        if (pendingPage == null) {
-            pendingPage = chapterData.chapter.lastPageRead.coerceIn(0, urls.lastIndex)
+        val restoreIdx = chapterData.chapter.lastPageRead.coerceIn(0, urls.lastIndex)
+        if (pendingPage == null) pendingPage = restoreIdx
+        val finalFile = MangaPdfBuilder.chapterPdf(context, chapterId)
+        if (finalFile.exists() && finalFile.length() > 0) {
+            placeholderMode = false
+            pageStore = null
+            pdfFile = finalFile
+            return@LaunchedEffect
         }
-        try {
-            val final = MangaPdfBuilder.build(
-                context = context,
-                chapterId = chapterId,
-                urls = urls,
-                onProgress = { done, total ->
-                    buildDone = done
-                    buildTotal = total
-                },
-                onSnapshot = { snapshot ->
-                    val nearFrontier = pageCount > 0 && currentPage >= pageCount - 2
-                    if (pdfFile == null) {
-                        pdfFile = snapshot
-                    } else if (nearFrontier) {
-                        pendingPage = currentPage
-                        pendingVersion = pdfVersion + 1
-                        pdfVersion++
+
+        // No cached PDF yet: download page 0 first to learn the chapter's page
+        // aspect ratio, then open a placeholder document that already has every
+        // page as a black rectangle of that size, so the viewer shows the whole
+        // chapter at once. Remaining pages are downloaded and overlaid
+        // individually as they arrive, and the cached PDF is assembled after.
+        val dir = MangaPdfBuilder.pagesDir(context, chapterId)
+        withContext(Dispatchers.IO) {
+            dir.deleteRecursively()
+            dir.mkdirs()
+        }
+        val loader = SingletonImageLoader.get(context.applicationContext)
+
+        suspend fun fetchPage(index: Int): Boolean {
+            for (attempt in 0 until 3) {
+                currentCoroutineContext().ensureActive()
+                try {
+                    val result = loader.execute(ImageRequest.Builder(context).data(urls[index]).build())
+                    var bitmap = (result.image as? BitmapImage)?.bitmap
+                        ?: error("page ${index + 1} could not be loaded")
+                    val maxDim = 1400
+                    if (bitmap.width > maxDim || bitmap.height > maxDim) {
+                        val scale = maxDim.toFloat() / maxOf(bitmap.width, bitmap.height)
+                        bitmap = Bitmap.createScaledBitmap(
+                            bitmap,
+                            (bitmap.width * scale).toInt().coerceAtLeast(1),
+                            (bitmap.height * scale).toInt().coerceAtLeast(1),
+                            true,
+                        )
                     }
-                },
-            )
-            if (pdfFile != final) {
-                pendingPage = currentPage
-                pendingVersion = pdfVersion + 1
-                pdfVersion++
-                pdfFile = final
+                    val tmp = File(dir, "$index.jpg.part")
+                    val target = File(dir, "$index.jpg")
+                    withContext(Dispatchers.IO) {
+                        tmp.outputStream().use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out) }
+                        if (target.exists()) target.delete()
+                        if (!tmp.renameTo(target)) {
+                            tmp.copyTo(target, overwrite = true)
+                            tmp.delete()
+                        }
+                    }
+                    return true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    delay(400)
+                }
+            }
+            return false
+        }
+
+        val store = MangaPageStore(dir, urls.size)
+        var firstLoaded = false
+        var w = MangaPdfBuilder.PLACEHOLDER_WIDTH
+        var h = MangaPdfBuilder.PLACEHOLDER_HEIGHT
+        if (urls.isNotEmpty()) {
+            firstLoaded = fetchPage(0)
+            if (firstLoaded) {
+                store.markLoaded(0)
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(File(dir, "0.jpg").absolutePath, opts)
+                if (opts.outWidth > 0 && opts.outHeight > 0) {
+                    w = opts.outWidth
+                    h = opts.outHeight
+                }
+            }
+        }
+        placeholderW = w
+        placeholderH = h
+        val placeholder = try {
+            withContext(Dispatchers.IO) {
+                MangaPdfBuilder.createPlaceholderPdf(context, chapterId, urls.size, w, h)
             }
         } catch (e: Exception) {
-            if (pdfFile == null) buildError = e.message ?: "could not prepare this chapter"
+            buildError = e.message ?: "could not prepare this chapter"
+            return@LaunchedEffect
+        }
+        pageStore = store
+        placeholderMode = true
+        pdfFile = placeholder
+
+        val remaining = ((if (firstLoaded) 1 else 0) until urls.size).toMutableSet()
+        while (remaining.isNotEmpty()) {
+            currentCoroutineContext().ensureActive()
+            val anchor = if (pageCount > 0) currentPage else restoreIdx
+            val index = remaining.minByOrNull { kotlin.math.abs(it - anchor) } ?: break
+            remaining.remove(index)
+            val ok = fetchPage(index)
+            if (ok) {
+                store.markLoaded(index)
+                overlayRef?.post { overlayRef?.invalidate() }
+                updateLoadingMarks()
+            } else {
+                store.markFailed(index)
+            }
+        }
+
+        if (!store.hasFailures) {
+            try {
+                val built = withContext(Dispatchers.IO) {
+                    MangaPdfBuilder.assembleFromPageFiles(context, chapterId, dir, urls.size)
+                }
+                if (built != null) {
+                    MangaPdfBuilder.chapterPlaceholder(context, chapterId).delete()
+                    MangaPdfCache.pruneChapterCache(context)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
         }
     }
 
-    LaunchedEffect(pdfFile, pdfVersion) {
+    LaunchedEffect(placeholderMode, pageStore, document) {
+        if (!placeholderMode) {
+            loadingMarks = emptyList()
+            return@LaunchedEffect
+        }
+        while (true) {
+            updateLoadingMarks()
+            val st = pageStore
+            if (st != null && st.isResolved()) break
+            delay(50)
+        }
+    }
+
+    LaunchedEffect(pdfFile) {
         val file = pdfFile ?: return@LaunchedEffect
-        val myVersion = pdfVersion
         val previous = document
         var opened: PdfDocument? = null
         try {
@@ -216,17 +368,14 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
             // Set the document and scroll position directly on the view before
             // publishing state, so the first frame drawn is already on the
             // restored page (no flash of page 1 / layout shift).
-            val restoreTarget = pendingPage?.takeIf { pendingVersion == myVersion }
+            val restoreTarget = pendingPage
             pdfViewRef?.let { view ->
                 view.pdfDocument = doc
                 if (restoreTarget != null) {
                     view.scrollToPage(restoreTarget.coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0)))
                 }
             }
-            if (restoreTarget != null) {
-                pendingPage = null
-                pendingVersion = -1
-            }
+            if (restoreTarget != null) pendingPage = null
             document = doc
             pageCount = doc.pageCount
             if (previous != null && previous !== doc) runCatching { previous.close() }
@@ -240,7 +389,10 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
         }
     }
     DisposableEffect(chapterId) {
-        onDispose { runCatching { document?.close() } }
+        onDispose {
+            runCatching { document?.close() }
+            if (placeholderMode) runCatching { pageStore?.dir?.deleteRecursively() }
+        }
     }
 
     LaunchedEffect(currentPage, urls.size) {
@@ -258,15 +410,32 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
         return "Nightstand-$safeSeries-ch$number-p${index + 1}.jpg"
     }
 
+    suspend fun actionPageBitmap(index: Int): Bitmap? {
+        val st = pageStore
+        if (st != null) {
+            val f = st.pageFile(index)
+            if (f.exists() && f.length() > 0) {
+                return withContext(Dispatchers.IO) { BitmapFactory.decodeFile(f.absolutePath) }
+            }
+            if (placeholderMode) return null
+        }
+        val file = pdfFile ?: return null
+        return renderMangaPage(file, index)
+    }
+
     fun savePageBitmap(index: Int) {
-        val file = pdfFile ?: return
         if (actionBusy) return
         actionBusy = true
         scope.launch {
             try {
-                val bitmap = renderMangaPage(file, index)
+                val bitmap = actionPageBitmap(index)
                 if (bitmap == null) {
-                    Toast.makeText(context, "Could not render this page", Toast.LENGTH_SHORT).show()
+                    val msg = if (placeholderMode && pageStore?.isLoaded(index) != true) {
+                        "Page is still loading"
+                    } else {
+                        "Could not render this page"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 } else {
                     val values = ContentValues().apply {
                         put(MediaStore.Images.Media.DISPLAY_NAME, pageFileName(index))
@@ -299,14 +468,18 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
     }
 
     fun sharePageBitmap(index: Int) {
-        val file = pdfFile ?: return
         if (actionBusy) return
         actionBusy = true
         scope.launch {
             try {
-                val bitmap = renderMangaPage(file, index)
+                val bitmap = actionPageBitmap(index)
                 if (bitmap == null) {
-                    Toast.makeText(context, "Could not render this page", Toast.LENGTH_SHORT).show()
+                    val msg = if (placeholderMode && pageStore?.isLoaded(index) != true) {
+                        "Page is still loading"
+                    } else {
+                        "Could not render this page"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 } else {
                     val dir = File(context.cacheDir, "shared").apply { mkdirs() }
                     val outFile = File(dir, pageFileName(index))
@@ -432,6 +605,8 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                                     zoom: Float,
                                 ) {
                                     currentPage = firstVisiblePage
+                                    overlayRef?.invalidate()
+                                    updateLoadingMarks()
                                 }
                             },
                         )
@@ -444,6 +619,30 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                 },
                 modifier = Modifier.fillMaxSize(),
             )
+            if (placeholderMode && pageStore != null) {
+                AndroidView(
+                    factory = { ctx ->
+                        MangaPagesOverlayView(ctx).also { overlayRef = it }
+                    },
+                    update = { view ->
+                        view.pdfView = pdfViewRef
+                        view.store = pageStore
+                        view.placeholderWidth = placeholderW.toFloat()
+                        view.placeholderHeight = placeholderH.toFloat()
+                        view.invalidate()
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            loadingMarks.forEach { mark ->
+                Box(
+                    Modifier
+                        .offset(x = mark.x - 28.dp, y = mark.y - 28.dp)
+                        .size(56.dp),
+                ) {
+                    LoadingIndicator(Modifier.fillMaxSize(), color = Color.White)
+                }
+            }
         }
 
         when {
@@ -476,9 +675,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                     LoadingIndicator(Modifier.size(56.dp), color = accent)
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        if (fetchError != null) fetchError!!
-                        else if (buildTotal > 0) "Preparing chapter… $buildDone / $buildTotal pages"
-                        else "Loading chapter…",
+                        if (fetchError != null) fetchError!! else "Loading chapter…",
                         color = theme.muted,
                         textAlign = TextAlign.Center,
                     )
@@ -729,3 +926,9 @@ private class MangaPdfView(ctx: Context) : PdfView(ctx) {
         return result
     }
 }
+
+private data class PageLoadingMark(
+    val key: Int,
+    val x: androidx.compose.ui.unit.Dp,
+    val y: androidx.compose.ui.unit.Dp,
+)
