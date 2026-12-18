@@ -400,7 +400,7 @@ private fun ChapterRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                "$number · ${chapter.title}",
+                chapter.title,,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Normal,
                 maxLines = 2,
@@ -413,7 +413,7 @@ private fun ChapterRow(
             } else {
                 null
             }
-            val detail = listOfNotNull(dateText, pageText).joinToString(" · ")
+            val detail = listOfNotNull("#$number", dateText, pageText).joinToString(" · ")
                 .ifBlank { chapter.scanlator.orEmpty() }
             if (!detail.isNullOrBlank()) {
                 Text(
