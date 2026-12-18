@@ -377,7 +377,7 @@ private fun Cover(
     val cover = Api.absolute(book.coverUrl)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(ereaderAwareShape(RoundedCornerShape(10.dp)))
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
@@ -408,7 +408,7 @@ private fun BookCard(book: Book, onClick: () -> Unit, onLongClick: () -> Unit) {
     val haptics = LocalHapticFeedback.current
     Column(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(ereaderAwareShape(RoundedCornerShape(10.dp)))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {
@@ -653,7 +653,7 @@ private fun BookInfoSheet(book: Book, onDismiss: () -> Unit) {
                                 modifier = Modifier
                                     .width(72.dp)
                                     .aspectRatio(2f / 3f)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(ereaderAwareShape(RoundedCornerShape(8.dp)))
                                     .background(MaterialTheme.colorScheme.surfaceVariant),
                             )
                         } else {

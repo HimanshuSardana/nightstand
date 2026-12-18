@@ -767,7 +767,7 @@ private fun PdfThumbnail(
         value = runCatching { pdf.render(index, widthPx) }.getOrNull()
     }
     val page = bitmap
-    val shape = RoundedCornerShape(8.dp)
+    val shape = ereaderAwareShape(RoundedCornerShape(8.dp))
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier

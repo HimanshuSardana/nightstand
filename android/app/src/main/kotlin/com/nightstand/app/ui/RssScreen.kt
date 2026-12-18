@@ -484,7 +484,7 @@ private fun ArticleContent(
                                 Modifier
                                     .width(3.dp)
                                     .height(48.dp)
-                                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
+                                    .background(MaterialTheme.colorScheme.primary, ereaderAwareShape(RoundedCornerShape(50))),
                             )
                             Spacer(Modifier.width(14.dp))
                             RichText(

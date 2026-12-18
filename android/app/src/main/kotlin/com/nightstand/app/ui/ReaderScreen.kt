@@ -143,11 +143,11 @@ internal fun HighlightColorDialog(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(36.dp)
-                                .clip(CircleShape)
+                                .clip(ereaderAwareShape(CircleShape))
                                 .background(color)
                                 .then(
                                     if (selected) {
-                                        Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                        Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, ereaderAwareShape(CircleShape))
                                     } else {
                                         Modifier
                                     },
