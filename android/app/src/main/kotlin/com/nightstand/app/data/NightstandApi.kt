@@ -157,6 +157,29 @@ object Api {
 
     suspend fun getBook(id: String): Book = parseBook(JSONObject(get("/api/books/${enc(id)}")))
 
+    suspend fun bookInfo(id: String): BookInfoData {
+        val o = JSONObject(get("/api/books/${enc(id)}/info"))
+        return BookInfoData(
+            title = o.optString("title"),
+            authors = o.optString("authors"),
+            description = o.optString("description").ifBlank { null },
+            publishedYear = o.optString("publishedYear").ifBlank { null },
+            publisher = o.optString("publisher").ifBlank { null },
+            pageCount = o.optInt("pageCount").takeIf { it > 0 },
+            isbn10 = o.optString("isbn10").ifBlank { null },
+            isbn13 = o.optString("isbn13").ifBlank { null },
+            thumbnailUrl = o.optString("thumbnailUrl").ifBlank { null },
+            averageRating = if (o.has("averageRating") && !o.isNull("averageRating")) o.optDouble("averageRating").toFloat() else null,
+            ratingsCount = if (o.has("ratingsCount") && !o.isNull("ratingsCount")) o.optInt("ratingsCount") else null,
+            categories = o.optJSONArray("categories")?.let { arr ->
+                List(arr.length()) { arr.optString(it) }
+            }.orEmpty(),
+            goodreadsUrl = o.optString("goodreadsUrl"),
+            googleBooksUrl = o.optString("googleBooksUrl").ifBlank { null },
+            openLibraryUrl = o.optString("openLibraryUrl").ifBlank { null },
+        )
+    }
+
     suspend fun deleteBook(id: String) {
         call("DELETE", "/api/books/${enc(id)}")
     }
