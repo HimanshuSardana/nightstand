@@ -422,12 +422,13 @@ fun NightstandApp() {
 // spatial spring (stiffness 380, damping 0.8) instead.
 @Composable
 private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
+    // Lucide icons (vendored as vector drawables in res/drawable).
     val items = listOf(
-        Triple(0, "Books", Icons.Filled.Home),
-        Triple(1, "Manga", Icons.AutoMirrored.Filled.MenuBook),
-        Triple(2, "Papers", Icons.Filled.Science),
-        Triple(3, "Feeds", Icons.Filled.RssFeed),
-        Triple(4, "Settings", Icons.Filled.Settings),
+        Triple(0, "Books", com.nightstand.app.R.drawable.ic_lucide_library),
+        Triple(1, "Manga", com.nightstand.app.R.drawable.ic_lucide_book_open),
+        Triple(2, "Papers", com.nightstand.app.R.drawable.ic_lucide_file_text),
+        Triple(3, "Feeds", com.nightstand.app.R.drawable.ic_lucide_rss),
+        Triple(4, "Settings", com.nightstand.app.R.drawable.ic_lucide_settings),
     )
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(
@@ -486,7 +487,11 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
                                     RoundedCornerShape(50),
                                 ),
                         )
-                        Icon(icon, contentDescription = null, tint = iconTint)
+                        Icon(
+                            androidx.compose.ui.res.painterResource(icon),
+                            contentDescription = null,
+                            tint = iconTint,
+                        )
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
