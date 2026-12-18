@@ -448,6 +448,12 @@ object ServerConfig {
         private set
     var ereaderMode by mutableStateOf(false)
         private set
+    var appIconKey by mutableStateOf("owl")
+        private set
+    var diyOwlKey by mutableStateOf("purple")
+        private set
+    var diyBgKey by mutableStateOf("cream")
+        private set
     var epubLineScale by mutableFloatStateOf(1f)
         private set
     var epubBold by mutableStateOf(false)
@@ -473,6 +479,9 @@ object ServerConfig {
         ttsVoiceName = prefs.getString("tts_voice", "") ?: ""
         themeModeKey = prefs.getString("theme_mode", "system") ?: "system"
         ereaderMode = prefs.getBoolean("ereader_mode", false)
+        appIconKey = prefs.getString("app_icon", "owl") ?: "owl"
+        diyOwlKey = prefs.getString("diy_owl", "purple") ?: "purple"
+        diyBgKey = prefs.getString("diy_bg", "cream") ?: "cream"
         epubLineScale = prefs.getFloat("epub_line_scale", 1f)
         epubBold = prefs.getBoolean("epub_bold", false)
         Api.updateBaseUrl(baseUrl)
@@ -539,6 +548,17 @@ object ServerConfig {
     fun updateEpubBold(enabled: Boolean) {
         prefs.edit().putBoolean("epub_bold", enabled).apply()
         epubBold = enabled
+    }
+
+    fun updateDiyIconColors(owlKey: String, bgKey: String) {
+        prefs.edit().putString("diy_owl", owlKey).putString("diy_bg", bgKey).apply()
+        diyOwlKey = owlKey
+        diyBgKey = bgKey
+    }
+
+    fun updateAppIcon(key: String) {
+        prefs.edit().putString("app_icon", key).apply()
+        appIconKey = key
     }
 
     fun updateEreaderMode(enabled: Boolean) {
