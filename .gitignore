@@ -14,3 +14,7 @@
 /android/.kotlin/
 /android/local.properties
 /android/**/build/
+
+# tui
+/nightstand-tui
+/tui/tui

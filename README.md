@@ -28,6 +28,10 @@ One binary. No database server, no accounts, no cloud.
   word highlighting, manga chapters streamed as progressively built PDFs,
   arXiv Papers, and RSS Feeds with article scraping and KaTeX math. Includes
   an e-reader mode (monochrome, square, unanimated, Kindle-style tap zones).
+- **Desktop TUI** (`tui/`): terminal UI (Go + tcell) for books, followed manga,
+  arXiv papers, and RSS/Atom feeds, opening everything in zathura. PDFs open
+  directly, EPUBs and feed articles convert with pandoc + typst, and manga pages
+  are bound into a PDF locally. See [`tui/README.md`](tui/README.md).
 - **Manga**: Weeb Central browse/search/progress via a Go port of the Keiyoushi
   Mihon extension (`backend/internal/weebcentral`); pages proxied server-side.
 - **Search, import, info**: Library Genesis search/import server-side, and
@@ -47,7 +51,13 @@ Go 1.27.3 for the server. JDK 17 and the Android SDK for `android/` (minSdk
 ./nightstand -addr :8000 -data ./data -max-upload-mb 200   # flags shown are the defaults
 ```
 
-Open `http://localhost:8000`, add a book, start reading. For the phone:
+Open `http://localhost:8000`, add a book, start reading. For the terminal:
+
+```bash
+make tui && ./nightstand-tui   # needs zathura, pandoc, typst (see tui/README.md)
+```
+
+For the phone:
 
 ```bash
 cd android && ./gradlew :app:assembleRelease   # APK lands in app/build/outputs/apk/release/
@@ -66,7 +76,7 @@ Full route list and data shapes: [`docs/API.md`](docs/API.md).
 ## Tests
 
 ```bash
-go test ./...
+go test ./...        # includes tui/
 cd android && ./gradlew :app:testDebugUnitTest
 ```
 

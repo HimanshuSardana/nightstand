@@ -1,6 +1,6 @@
 BIN := nightstand
 
-.PHONY: build test release
+.PHONY: build test release tui
 
 # Debuggable: keep the symbols, since pprof and panic traces read them.
 build:
@@ -15,3 +15,6 @@ test:
 release:
 	CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o $(BIN) ./backend
 	upx -9 --lzma -q $(BIN)
+
+tui:
+	go build -o $(BIN)-tui ./tui
