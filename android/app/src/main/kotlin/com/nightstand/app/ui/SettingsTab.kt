@@ -119,6 +119,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
     var clearedMessage by remember { mutableStateOf<String?>(null) }
     var showTtsVoice by remember { mutableStateOf(false) }
     var showTtsSpeed by remember { mutableStateOf(false) }
+    var showThemeMode by remember { mutableStateOf(false) }
     val ttsManager = remember { TtsManager(context) }
     var ttsVoices by remember { mutableStateOf<List<TtsVoiceInfo>>(emptyList()) }
     DisposableEffect(Unit) {
@@ -165,10 +166,15 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
     ) {
         if (page == null) {
             SettingsSection(title = "Appearance") {
-                ThemeModeSegmentedControl(
-                    selectedKey = ServerConfig.themeModeKey,
-                    onSelect = { ServerConfig.updateThemeMode(it) },
-                    modifier = Modifier.padding(vertical = 6.dp),
+                SettingsRow(
+                    icon = Icons.Filled.BrightnessAuto,
+                    title = "Theme",
+                    value = when (ServerConfig.themeModeKey) {
+                        "light" -> "Light"
+                        "dark" -> "Dark"
+                        else -> "System"
+                    },
+                    onClick = { showThemeMode = true },
                 )
                 SettingsRow(
                     icon = Icons.Filled.Wallpaper,
@@ -587,6 +593,23 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
         )
     }
 
+    if (showThemeMode) {
+        ChoiceDialog(
+            title = "Theme",
+            options = listOf(
+                "System" to "Follow the system setting",
+                "Light" to "Always light",
+                "Dark" to "Always dark",
+            ),
+            selectedIndex = listOf("system", "light", "dark").indexOf(ServerConfig.themeModeKey).coerceAtLeast(0),
+            onPick = {
+                ServerConfig.updateThemeMode(listOf("system", "light", "dark")[it])
+                showThemeMode = false
+            },
+            onDismiss = { showThemeMode = false },
+        )
+    }
+
     if (showTtsSpeed) {
         AlertDialog(
             onDismissRequest = { showTtsSpeed = false },
@@ -673,102 +696,6 @@ private fun VoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
         RadioButton(selected = selected, onClick = onClick)
         Spacer(Modifier.width(10.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge)
-    }
-}
-
-@Composable
-private fun ThemeModeSegmentedControl(
-    selectedKey: String,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val options = listOf(
-        Triple("system", "System", Icons.Filled.BrightnessAuto),
-        Triple("light", "Light", Icons.Filled.LightMode),
-        Triple("dark", "Dark", Icons.Filled.DarkMode),
-    )
-    val selectedIndex = options.indexOfFirst { it.first == selectedKey }.coerceAtLeast(0)
-    val easeOut = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
-    BoxWithConstraints(
-        modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(50))
-            .padding(4.dp),
-    ) {
-        val segmentWidth = maxWidth / options.size
-        val indicatorOffset by androidx.compose.animation.core.animateDpAsState(
-            targetValue = segmentWidth * selectedIndex,
-            animationSpec = androidx.compose.animation.core.spring<androidx.compose.ui.unit.Dp>(
-                dampingRatio = 0.8f,
-                stiffness = 380f,
-            ),
-            label = "themeIndicatorOffset",
-        )
-        Box(
-            Modifier
-                .width(segmentWidth)
-                .fillMaxHeight()
-                .graphicsLayer { translationX = indicatorOffset.toPx() }
-                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
-        )
-        Row(Modifier.fillMaxWidth()) {
-            options.forEachIndexed { index, (key, label, icon) ->
-                ThemeSegment(
-                    selected = index == selectedIndex,
-                    icon = icon,
-                    label = label,
-                    easeOut = easeOut,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSelect(key) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ThemeSegment(
-    selected: Boolean,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    easeOut: androidx.compose.animation.core.CubicBezierEasing,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = androidx.compose.animation.core.tween(160, easing = easeOut),
-        label = "themeSegmentPressScale",
-    )
-    val contentColor by androidx.compose.animation.animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary
-        else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = androidx.compose.animation.core.tween(200, easing = easeOut),
-        label = "themeSegmentColor",
-    )
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-        modifier = modifier
-            .height(44.dp)
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
-            .selectable(
-                selected = selected,
-                onClick = onClick,
-                role = Role.RadioButton,
-                indication = null,
-                interactionSource = interactionSource,
-            )
-            .padding(horizontal = 8.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(label, style = MaterialTheme.typography.labelLarge, color = contentColor, maxLines = 1)
     }
 }
 
