@@ -42,6 +42,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
@@ -89,7 +90,6 @@ enum class SettingsPage(val pageTitle: String) {
     Books("Books Page"),
     Manga("Manga Page"),
     Feeds("Feeds Page"),
-    Reader("Reader Page"),
 }
 
 @Composable
@@ -185,12 +185,73 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                 title = "Feeds Page",
                 onClick = { onPageChange(SettingsPage.Feeds) },
             )
-            SettingsRow(
-                icon = Icons.Filled.Headphones,
-                title = "Reader Page",
-                value = currentReaderTheme().label,
-                onClick = { onPageChange(SettingsPage.Reader) },
-            )
+            }
+
+            SettingsSection(title = "Reading") {
+                SettingsRow(
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                    title = "PDF pages",
+                    value = ServerConfig.pdfDirection.label,
+                    onClick = { showPdfDir = true },
+                )
+                SettingsRow(
+                    icon = Icons.Filled.Palette,
+                    title = "Reader theme",
+                    value = currentReaderTheme().label,
+                    onClick = { showTheme = true },
+                )
+                SettingsRow(
+                    icon = Icons.Filled.TextFields,
+                    title = "Text size",
+                    value = "${(ServerConfig.readerFontScale * 17).toInt()} pt",
+                    onClick = { showTextSize = true },
+                )
+            }
+
+            SettingsSection(title = "Highlight options") {
+                SettingsRow(
+                    icon = Icons.Filled.FormatColorFill,
+                    title = "Default color",
+                    subtitle = "Applied when you tap Highlight",
+                    onClick = { showHighlightColor = true },
+                    trailing = {
+                        Box(
+                            Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(highlightColor(ServerConfig.highlightColorName))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            ServerConfig.highlightColorName.replaceFirstChar { it.uppercase() },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                )
+            }
+
+            SettingsSection(title = "Narration") {
+                SettingsRow(
+                    icon = Icons.Filled.RecordVoiceOver,
+                    title = "Voice",
+                    value = ttsVoices.firstOrNull { it.name == ServerConfig.ttsVoiceName }?.label
+                        ?: ServerConfig.ttsVoiceName.ifBlank { "Default" },
+                    onClick = { showTtsVoice = true },
+                )
+                SettingsRow(
+                    icon = Icons.Filled.Speed,
+                    title = "Speed",
+                    value = "%.2fx".format(ServerConfig.ttsRate),
+                    onClick = { showTtsSpeed = true },
+                )
             }
 
             SettingsSection(title = "Server") {
@@ -260,74 +321,6 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             title = "Font",
                             value = if (ServerConfig.rssSerif) "Serif" else "Sans-serif",
                             onClick = { showRssFont = true },
-                        )
-                    }
-                }
-                SettingsPage.Reader -> {
-                    SettingsSection(title = "Reading") {
-                        SettingsRow(
-                            icon = Icons.AutoMirrored.Filled.MenuBook,
-                            title = "PDF pages",
-                            value = ServerConfig.pdfDirection.label,
-                            onClick = { showPdfDir = true },
-                        )
-                        SettingsRow(
-                            icon = Icons.Filled.Palette,
-                            title = "Reader theme",
-                            value = currentReaderTheme().label,
-                            onClick = { showTheme = true },
-                        )
-                        SettingsRow(
-                            icon = Icons.Filled.TextFields,
-                            title = "Text size",
-                            value = "${(ServerConfig.readerFontScale * 17).toInt()} pt",
-                            onClick = { showTextSize = true },
-                        )
-                    }
-
-                    SettingsSection(title = "Highlight options") {
-                        SettingsRow(
-                            icon = Icons.Filled.FormatColorFill,
-                            title = "Default color",
-                            subtitle = "Applied when you tap Highlight",
-                            onClick = { showHighlightColor = true },
-                            trailing = {
-                                Box(
-                                    Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(highlightColor(ServerConfig.highlightColorName))
-                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    ServerConfig.highlightColorName.replaceFirstChar { it.uppercase() },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Icon(
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            },
-                        )
-                    }
-
-                    SettingsSection(title = "Narration") {
-                        SettingsRow(
-                            icon = Icons.Filled.RecordVoiceOver,
-                            title = "Voice",
-                            value = ttsVoices.firstOrNull { it.name == ServerConfig.ttsVoiceName }?.label
-                                ?: ServerConfig.ttsVoiceName.ifBlank { "Default" },
-                            onClick = { showTtsVoice = true },
-                        )
-                        SettingsRow(
-                            icon = Icons.Filled.Speed,
-                            title = "Speed",
-                            value = "%.2fx".format(ServerConfig.ttsRate),
-                            onClick = { showTtsSpeed = true },
                         )
                     }
                 }
@@ -601,6 +594,10 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedButton(onClick = { ttsManager.preview() }) {
+                        Text("Preview")
+                    }
                 }
             },
             confirmButton = { TextButton(onClick = { showTtsSpeed = false }) { Text("Done") } },
