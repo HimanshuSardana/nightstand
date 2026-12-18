@@ -1,80 +1,56 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.png">
+    <img src="assets/logo-light.png" alt="Nightstand logo" width="140">
+  </picture>
+</p>
+
 # nightstand
 
-A single-user ebook and manga reader for PDFs and EPUBs. A Go api keeps the
-books, their metadata, reading positions and highlights in SQLite on disk; a
-Next.js app is the shelf and the readers; an Expo app is the shelf on a phone.
-Manga comes from Weeb Central — a Go port of the Keiyoushi Mihon extension's
-scraping — streamed through this server with covers and per-chapter progress
-kept locally.
+A single-user ebook and manga reader: a Go server keeps the library, progress,
+and highlights in SQLite, a web app in the browser, and a native Android app
+(Kotlin/Jetpack Compose) reading on your phone.
 
 ```bash
-go build -o nightstand ./backend && ./nightstand    # api on :8000
-cd frontend && npm install && npm run dev           # the app on :3000
+go build -o nightstand ./backend && ./nightstand   # server + web app on :8000
 ```
 
-No database server, no accounts, no cloud. The Go binary has SQLite compiled in
-and needs nothing beside it.
-
-## Layout
-
-- `backend/` the Go api: library, uploads, progress, highlights, the Library
-  Genesis search behind `/api/search` and `/api/import`, and the Weeb Central
-  manga source behind `/api/manga/*` (`internal/weebcentral`).
-- `frontend/` the Next.js app: shelf, add-a-book page, the PDF and EPUB readers,
-  and the manga browse/series/chapter pages. It reaches the api through a
-  rewrite, so the browser stays on one origin (`API_ORIGIN`, default
-  `http://127.0.0.1:8000`).
-- `mobile/` the Expo app: a native shelf; a book opens the web reader in a web
-  view. See `mobile/README.md`.
+One binary, no database server, no accounts, no cloud.
 
 ## Features
 
-- **Library** with covers, authors, a hairline of progress, live search and a
-  continue-reading row. A PDF with no cover of its own gets its first page drawn
-  once and kept.
-- **Upload** a PDF or EPUB from the browser. Format is detected from the file
-  contents, metadata comes from the EPUB package document, and duplicate files
-  are rejected by SHA-256 hash.
-- **PDF reader** built on pdf.js: page-at-a-time, fitted to the viewport,
-  arrow-key navigation, resumes on the last page.
-- **EPUB reader** built on epub.js: paginated, resumable by CFI, with a table of
-  contents drawn from the book navigation and a reading percentage from
-  generated locations.
-- **Editable metadata**: title, author and description can be corrected from the
-  library grid, which matters because many PDFs carry no metadata at all.
-- **Progress that follows you**: each book stores one position (page for PDF,
-  CFI for EPUB) plus a derived percentage, updated as you read and written back
-  last-write-wins.
-- **Highlights**: select text and it is kept at once in yellow; tap the mark for
-  five tints, a note, or delete. An EPUB mark is a CFI range, a PDF mark is a
-  page plus rectangles, so both survive a resize. Scanned PDFs have no text layer
-  and so cannot be highlighted.
-- **Search and import**: `/add` also searches Library Genesis through the Go
-  api, which resolves and fetches the file server-side, so no mirror traffic
-  passes through the browser.
-- **Manga via Weeb Central**: `/manga` browses Popular, Latest and search from
-  Weeb Central (the Keiyoushi Mihon extension's source, ported to Go in
-  `internal/weebcentral` — extensions are Android APKs and cannot run in this
-  binary). Following a series stores it, downloads its cover, and seeds the
-  chapter list; the chapter reader (paged or webtoon) saves the last page read
-  per chapter, so Continue resumes where you stopped. Page images are proxied
-  server-side.
-- **A shelf in your pocket**: `mobile/` shows the same books on a phone.
+- **Library**: upload PDFs and EPUBs (format detected from file contents,
+  SHA-256 dedupe, EPUB metadata and covers extracted server-side, PDF covers
+  drawn from the first page), with live search, sort, and reading progress.
+- **Web readers**: the static frontend is embedded in the binary (vendored
+  pdf.js/epub.js) and served at `/`: paginated EPUBs resumable by CFI, PDF
+  pages fitted to the viewport, and highlights (CFI ranges for EPUB, page
+  rectangles for PDFs) in five tints.
+- **Android app** (`android/`): native shelf, PDF reader on AndroidX PdfView,
+  a hand-written EPUB reader, synced progress and highlights, manga chapters
+  streamed as progressively built PDFs, Papers (arXiv), Feeds (RSS with
+  article scraping and KaTeX math), TTS narration with word highlighting in
+  both book readers, and an e-reader mode (monochrome, square, unanimated,
+  Kindle-style tap zones).
+- **Manga**: Popular/Latest/search and per-chapter progress from Weeb Central,
+  scraped by a Go port of the Keiyoushi Mihon extension
+  (`backend/internal/weebcentral`); page images are proxied by the server.
+- **Search and import**: Library Genesis search behind `/api/search`, resolved
+  and fetched server-side by `POST /api/import`.
+- **Book info**: `GET /api/books/{id}/info` aggregates Google Books and Open
+  Library (year, publisher, pages, ISBNs, ratings, synopsis), cached in memory
+  for 24 hours; the Android long-press sheet shows it and links out to
+  Goodreads, Google Books, and Open Library.
+- **Deploy by push**: GitHub Actions tests the Go code, builds the release APK
+  on changes under `android/`, and deploys the backend to a VPS on push to
+  `main` (`.github/workflows/deploy.yml`).
 
 ## Requirements
 
-Go 1.27.3 for the api (`modernc.org/sqlite` is a pure Go build, so
-`CGO_ENABLED=0` works). Node 22 and Bun or npm for the Next app, and Node for
-the Expo app.
-
-## Install
-
-```bash
-git clone <repo> nightstand && cd nightstand
-go build -o nightstand ./backend
-(cd frontend && npm install)
-(cd mobile && npm install)
-```
+Go 1.27.3 for the server (SQLite is compiled in via `modernc.org/sqlite`, so
+`CGO_ENABLED=0` works). Node 22 for the Next.js frontend in `frontend/app`
+(development only; production serves the embedded static app). JDK 17 and the
+Android SDK for `android/` (minSdk 31). Node for the Expo app in `mobile/`.
 
 ## Usage
 
@@ -87,58 +63,64 @@ go build -o nightstand ./backend
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `-addr` | `:8000` | listen address |
-| `-data` | `./data` | directory for `nightstand.db`, `books/` and `covers/` |
+| `-data` | `./data` | directory for `nightstand.db`, `books/`, and `covers/` |
 | `-max-upload-mb` | `200` | upload ceiling in megabytes |
 
-Open `http://localhost:8000`, click **Add a book**, and the library appears.
-Everything is single-user and unauthenticated: anyone who can reach the port can
-read, upload and delete.
+Open `http://localhost:8000` (or your deployed domain) for the web app.
+
+> [!WARNING]
+> Single-user and unauthenticated by design: anyone who can reach the port can
+> read, upload, and delete. Put it behind a tunnel or your own auth if it is
+> network-exposed.
+
+### Web frontend (development)
+
+Production serves the embedded static app in `frontend/` (the `.html`/`.js`
+files at its root). The Next.js app under `frontend/app/` is the development
+rewrite: `npm run dev`, reaching the api through `API_ORIGIN` (default
+`http://127.0.0.1:8000`).
+
+### Android app
+
+```bash
+cd android
+./gradlew :app:assembleRelease   # or :app:installDebug for a dev build
+```
+
+Then set the server address in Settings (for example
+`https://nightstand-server.himanshu.co`). Wireless debugging and Compose hot
+reload instructions are in [`android/README.md`](android/README.md). The Expo
+app in `mobile/` predates the native Android app; see `mobile/README.md`.
 
 ### API
 
-All routes live under `/api`. Errors are `{"error": "..."}`.
+All routes are under `/api`; errors are `{"error": "..."}`.
 
 | Route | Purpose |
 | --- | --- |
 | `GET /api/books` | list books with progress |
 | `POST /api/books` | multipart upload, field `file` |
-| `GET /api/books/{id}` | one book |
-| `PATCH /api/books/{id}` | update `title`, `author`, `description` |
-| `DELETE /api/books/{id}` | delete the row, the file, the cover and the marks |
-| `GET /api/books/{id}/file.epub` | ranged book file (also `file.pdf`, and `/file`) |
-| `GET /api/books/{id}/cover` | extracted EPUB cover, 404 when absent |
-| `PUT /api/books/{id}/cover` | store a cover image (a PDF's first page, drawn by the client) |
-| `GET /api/books/{id}/progress` | current `location` and `percent` |
-| `PUT /api/books/{id}/progress` | `{"location": {...}, "percent": 0.31}` |
-| `GET /api/books/{id}/highlights` | the book's highlights, oldest first |
-| `POST /api/books/{id}/highlights` | `{"anchor": {...}, "text": "…", "color": "yellow", "note": ""}` |
+| `GET/PATCH/DELETE /api/books/{id}` | one book; update `title`/`author`/`description`; delete book, file, cover, marks |
+| `GET /api/books/{id}/file.epub` (also `.pdf`, `/file`) | ranged book file |
+| `GET/PUT /api/books/{id}/cover` | book cover image |
+| `GET /api/books/{id}/info` | aggregated Google Books + Open Library metadata (cached 24h) |
+| `GET/PUT /api/books/{id}/progress` | reading position (`{"location": {...}, "percent": 0.31}`) |
+| `GET/POST /api/books/{id}/highlights` | list / add a highlight (`anchor`, `text`, `color`, `note`) |
 | `PATCH /api/highlights/{id}` | change `color` and/or `note` |
-| `DELETE /api/highlights/{id}` | delete one highlight |
-| `GET /api/search?q=…&page=` | search Library Genesis for PDFs and EPUBs |
-| `POST /api/import` | resolve a search result and fetch it into the library |
-| `GET /api/manga/popular?page=` | Weeb Central popular manga |
-| `GET /api/manga/latest?page=` | Weeb Central latest updates |
-| `GET /api/manga/search?q=…&page=` | search Weeb Central |
-| `GET /api/manga/series` | followed manga series (`?all=1` for every cached one) |
-| `POST /api/manga/series` | `{"sourceId": "…", "follow": true}` — fetch, store and follow a series |
-| `GET /api/manga/series/{id}` | one series (`?refresh=1` refetches from Weeb Central) |
-| `PATCH /api/manga/series/{id}` | `{"following": bool}` |
-| `DELETE /api/manga/series/{id}` | delete the series, its chapters and cover |
-| `GET /api/manga/series/{id}/cover` | the series cover downloaded at follow time |
+| `DELETE /api/highlights/{id}` | delete a highlight |
+| `GET /api/search?q=...&page=` | search Library Genesis |
+| `POST /api/import` | fetch a search result into the library |
+| `GET /api/manga/popular\|latest\|search` | Weeb Central browse (`?page=`, `?q=`) |
+| `GET /api/manga/series` | followed series (`?all=1` for all cached) |
+| `POST /api/manga/series` | `{"sourceId": "...", "follow": bool}` fetch/store/follow |
+| `GET/PATCH/DELETE /api/manga/series/{id}` | one series; set `following`; delete series + chapters + cover |
+| `GET /api/manga/series/{id}/cover` | series cover downloaded at follow time |
 | `GET /api/manga/series/{id}/chapters` | chapter list (`?refresh=1` refetches) |
-| `GET /api/manga/series/{id}/continue` | the chapter to resume |
-| `GET /api/manga/chapters/{id}` | a chapter with its proxied page urls |
+| `GET /api/manga/series/{id}/continue` | chapter to resume |
+| `GET /api/manga/chapters/{id}` | chapter with proxied page URLs |
 | `PUT /api/manga/chapters/{id}/progress` | `{"page": 3, "pageCount": 20}` |
 | `PATCH /api/manga/chapters/{id}` | `{"read": bool}` |
 | `GET /api/manga/chapters/{id}/pages/{index}` | one proxied page image |
-
-`location` is opaque JSON that the reader owns: `{"page": 42}` for PDFs,
-`{"cfi": "epubcfi(/6/8!/4/2)"}` for EPUBs. A highlight's `anchor` is the same
-idea: `{"cfi": "epubcfi(…)"}` for an EPUB range and
-`{"page": 3, "rects": [[0.1, 0.2, 0.4, 0.02], …]}` for a PDF, with rectangles as
-fractions of the page. Colours are the palette `yellow`, `green`, `blue`, `pink`,
-`purple`; the server refuses anything else, and an EPUB range that starts in one
-chapter and ends in another.
 
 ```bash
 curl -F file=@piranesi.epub localhost:8000/api/books
@@ -149,32 +131,25 @@ curl localhost:8000/api/books
 
 ```bash
 go test ./...
+cd android && ./gradlew :app:testDebugUnitTest
 ```
 
-Covers EPUB/PDF detection and metadata extraction, the SQLite store (uploads,
-dedupe, progress, highlights, the schema migration, delete, reopen), the HTTP
-API end to end with `httptest` including range requests and highlight
-validation, and the Weeb Central client + manga API against a fake upstream. The
-readers themselves are not under test; they were checked by hand in Chromium,
-including selecting text in both formats and reloading.
+Go tests cover format detection and metadata extraction, the SQLite store
+(uploads, dedupe, progress, highlights, schema migration, delete, reopen),
+the HTTP API end to end with `httptest` (including range requests, highlight
+validation, and the book-info merge against fake upstreams), and the Weeb
+Central client against a fake upstream. The Android unit tests cover the
+streaming PDF writer; the readers themselves are checked by hand on a device.
 
 ## Notes and limitations
 
-- Metadata for PDFs is not parsed, so the title starts as the filename and the
-  cover is a drawn placeholder. Edit the details if you care.
-- EPUB covers are whatever the package document declares. If there is no cover
-  image, the card falls back to the title.
-- One position per book, not per device. Two open tabs overwrite each other and
-  the last write wins.
-- Highlights are the only annotation: no bookmarks, no in-book search, and no
-  export. A note is text, not Markdown.
-- A highlight cannot span two EPUB chapters; a drag across a page turn is
-  refused rather than stored. There is a table of contents for EPUBs and nothing
-  equivalent for PDFs.
-- pdf.js and epub.js fetch the book in ranges but keep what they have read in
-  memory, so very large books are heavy in the browser.
-- Manga is streamed, not downloaded: page images are proxied on demand and
-  only covers are kept on disk, so reading needs the network. Requests to Weeb
-  Central itself are spaced out like the extension's own rate limit.
+- One reading position per book, last write wins across web and Android.
+- PDF metadata is not parsed: titles start as filenames and covers are drawn
+  placeholders until edited. EPUB covers are whatever the package declares.
+- Highlights are the only annotation (no bookmarks, search-in-book, or
+  export); an EPUB highlight cannot span chapters. Scanned PDFs have no text
+  layer, so they cannot be highlighted or narrated.
+- Manga page images are proxied on demand (the Android app caches built
+  chapter PDFs on-device under a 150 MB cap), so reading needs the network.
 - The schema is versioned with `PRAGMA user_version` (currently 3: books,
   highlights, manga series/chapters).
