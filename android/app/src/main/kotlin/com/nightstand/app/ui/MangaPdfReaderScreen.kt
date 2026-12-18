@@ -553,7 +553,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                 Surface(
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shadowElevation = 6.dp,
+                    shadowElevation = if (com.nightstand.app.data.ServerConfig.ereaderMode) 0.dp else 6.dp,
                     tonalElevation = 3.dp,
                 ) {
                     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -570,7 +570,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shadowElevation = 6.dp,
+                    shadowElevation = if (com.nightstand.app.data.ServerConfig.ereaderMode) 0.dp else 6.dp,
                     tonalElevation = 3.dp,
                 ) {
                     Text(
