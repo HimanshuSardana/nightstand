@@ -539,10 +539,15 @@ fun NightstandApp() {
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
                 if (booksFabExpanded && tab == 0) {
+                    val effectiveDark = when (ServerConfig.themeModeKey) {
+                        "light" -> false
+                        "dark" -> true
+                        else -> androidx.compose.foundation.isSystemInDarkTheme()
+                    }
                     Box(
                         Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.18f))
+                            .background(Color.Black.copy(alpha = if (effectiveDark) 0.32f else 0f))
                             .clickable { booksFabExpanded = false },
                     )
                 }
