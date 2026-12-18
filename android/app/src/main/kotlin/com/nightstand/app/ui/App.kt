@@ -67,6 +67,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -135,6 +136,16 @@ fun NightstandApp() {
     var papersSubmitTick by rememberSaveable { mutableIntStateOf(0) }
     var rssAddTick by rememberSaveable { mutableIntStateOf(0) }
     var booksFabExpanded by remember { mutableStateOf(false) }
+    val fabElevation = if (ServerConfig.ereaderMode) {
+        FloatingActionButtonDefaults.elevation(
+            defaultElevation = 0.dp,
+            pressedElevation = 0.dp,
+            focusedElevation = 0.dp,
+            hoveredElevation = 0.dp,
+        )
+    } else {
+        FloatingActionButtonDefaults.elevation()
+    }
     val reducedMotion = rememberReducedMotion()
     var settingsSubPage by remember { mutableStateOf<SettingsPage?>(null) }
     val appContext = androidx.compose.ui.platform.LocalContext.current
@@ -442,6 +453,7 @@ fun NightstandApp() {
                 if (tab == 1) {
                     ExtendedFloatingActionButton(
                         shape = RoundedCornerShape(28.dp),
+                        elevation = fabElevation,
                         onClick = {
                             mangaSearchOpen = false
                             mangaQuery = ""
@@ -453,6 +465,7 @@ fun NightstandApp() {
                 } else if (tab == 3) {
                     ExtendedFloatingActionButton(
                         shape = RoundedCornerShape(28.dp),
+                        elevation = fabElevation,
                         onClick = { rssAddTick++ },
                         icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                         text = { Text("Add feed") },
@@ -460,6 +473,7 @@ fun NightstandApp() {
                 } else if (tab == 2) {
                     ExtendedFloatingActionButton(
                         shape = RoundedCornerShape(28.dp),
+                        elevation = fabElevation,
                         onClick = { papersSearchOpen = true },
                         icon = { Icon(Icons.Filled.Search, contentDescription = null) },
                         text = { Text("Search papers") },
@@ -511,6 +525,7 @@ fun NightstandApp() {
                         FloatingActionButton(
                             shape = if (ServerConfig.ereaderMode) RoundedCornerShape(4.dp)
                             else RoundedCornerShape(28.dp),
+                            elevation = fabElevation,
                             onClick = { booksFabExpanded = !booksFabExpanded },
                         ) {
                             Icon(
@@ -577,7 +592,7 @@ private fun BooksFabMenuRow(label: String, icon: androidx.compose.ui.graphics.ve
         Surface(
             shape = RoundedCornerShape(50),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shadowElevation = 3.dp,
+            shadowElevation = if (ServerConfig.ereaderMode) 0.dp else 3.dp,
             tonalElevation = 1.dp,
         ) {
             Text(
@@ -589,6 +604,16 @@ private fun BooksFabMenuRow(label: String, icon: androidx.compose.ui.graphics.ve
         }
         SmallFloatingActionButton(
             onClick = onClick,
+            elevation = if (ServerConfig.ereaderMode) {
+                FloatingActionButtonDefaults.elevation(
+                    defaultElevation = 0.dp,
+                    pressedElevation = 0.dp,
+                    focusedElevation = 0.dp,
+                    hoveredElevation = 0.dp,
+                )
+            } else {
+                FloatingActionButtonDefaults.elevation()
+            },
             shape = if (ServerConfig.ereaderMode) RoundedCornerShape(4.dp)
             else RoundedCornerShape(16.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
