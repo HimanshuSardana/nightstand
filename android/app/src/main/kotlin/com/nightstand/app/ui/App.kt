@@ -6,6 +6,8 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedVisibility
@@ -17,10 +19,12 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
@@ -47,6 +52,8 @@ import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,6 +73,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -83,7 +91,8 @@ private sealed interface Route {
     data class Reader(val book: Book) : Route
     data class MangaSeries(val id: String) : Route
     data class MangaChapter(val chapterId: String, val seriesId: String) : Route
-    data object AddBook : Route
+    data object UploadBook : Route
+    data object SearchBooks : Route
     data class Paper(val file: File, val title: String) : Route
     data class RssArticle(val post: RssPost) : Route
     data class FeedPosts(val url: String) : Route
@@ -91,7 +100,7 @@ private sealed interface Route {
 
 private fun routeDepth(route: Route): Int = when (route) {
     is Route.MangaChapter -> 2
-    is Route.Reader, is Route.MangaSeries, is Route.RssArticle, is Route.FeedPosts, is Route.Paper, Route.AddBook -> 1
+    is Route.Reader, is Route.MangaSeries, is Route.RssArticle, is Route.FeedPosts, is Route.Paper, Route.UploadBook, Route.SearchBooks -> 1
     Route.Home -> 0
 }
 
@@ -112,8 +121,13 @@ fun NightstandApp() {
     var papersQuery by rememberSaveable { mutableStateOf("") }
     var papersSubmitTick by rememberSaveable { mutableIntStateOf(0) }
     var rssAddTick by rememberSaveable { mutableIntStateOf(0) }
+    var booksFabExpanded by remember { mutableStateOf(false) }
     val mangaPagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val appScope = androidx.compose.runtime.rememberCoroutineScope()
+
+    LaunchedEffect(tab) {
+        if (tab != 0) booksFabExpanded = false
+    }
 
     BackHandler(enabled = route == Route.Home && tab == 0 && shelfSearchOpen) {
         shelfQuery = ""
@@ -185,10 +199,10 @@ fun NightstandApp() {
             title = current.title,
             onBack = { route = Route.Home },
         )
-        Route.AddBook -> Scaffold(
+        Route.UploadBook -> Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Add a book") },
+                    title = { Text("Upload a book") },
                     navigationIcon = {
                         IconButton(onClick = { route = Route.Home }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
@@ -198,7 +212,29 @@ fun NightstandApp() {
             },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
-                AddScreen(
+                UploadBookScreen(
+                    onBookAdded = {
+                        shelfReload++
+                        tab = 0
+                        route = Route.Home
+                    },
+                )
+            }
+        }
+        Route.SearchBooks -> Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Search for a book") },
+                    navigationIcon = {
+                        IconButton(onClick = { route = Route.Home }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                        }
+                    },
+                )
+            },
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                SearchBooksScreen(
                     onBookAdded = {
                         shelfReload++
                         tab = 0
@@ -374,21 +410,72 @@ fun NightstandApp() {
                         text = { Text("Search papers") },
                     )
                 } else if (tab == 0) {
-                    ExtendedFloatingActionButton(
-                        shape = RoundedCornerShape(28.dp),
-                        onClick = { route = Route.AddBook },
-                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                        text = { Text("Add a book") },
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        AnimatedVisibility(
+                            visible = booksFabExpanded,
+                            enter = fadeIn(tween(140, delayMillis = 50)) +
+                                slideInVertically(tween(180, delayMillis = 50)) { it / 2 },
+                            exit = fadeOut(tween(100)) + slideOutVertically(tween(120)) { it / 2 },
+                        ) {
+                            BooksFabMenuRow(
+                                label = "Search for a book",
+                                icon = Icons.Filled.Search,
+                                onClick = {
+                                    booksFabExpanded = false
+                                    route = Route.SearchBooks
+                                },
+                            )
+                        }
+                        AnimatedVisibility(
+                            visible = booksFabExpanded,
+                            enter = fadeIn(tween(140)) + slideInVertically(tween(180)) { it / 2 },
+                            exit = fadeOut(tween(100)) + slideOutVertically(tween(120)) { it / 2 },
+                        ) {
+                            BooksFabMenuRow(
+                                label = "Upload a book",
+                                icon = Icons.Filled.FileUpload,
+                                onClick = {
+                                    booksFabExpanded = false
+                                    route = Route.UploadBook
+                                },
+                            )
+                        }
+                        val fabRotation by animateFloatAsState(
+                            targetValue = if (booksFabExpanded) 45f else 0f,
+                            animationSpec = spring<Float>(dampingRatio = 0.8f, stiffness = 380f),
+                            label = "booksFabRotation",
+                        )
+                        FloatingActionButton(
+                            shape = RoundedCornerShape(28.dp),
+                            onClick = { booksFabExpanded = !booksFabExpanded },
+                        ) {
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = "Add a book",
+                                modifier = Modifier.graphicsLayer { rotationZ = fabRotation },
+                            )
+                        }
+                    }
                 }
             },
         ) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
+                if (booksFabExpanded && tab == 0) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.18f))
+                            .clickable { booksFabExpanded = false },
+                    )
+                }
                 when (tab) {
                     0 -> ShelfScreen(
                         onOpenBook = { route = Route.Reader(it) },
                         onOpenSettings = { tab = 4 },
-                        onAddBook = { route = Route.AddBook },
+                        onAddBook = { booksFabExpanded = true },
                         reloadKey = shelfReload,
                         query = shelfQuery,
                         onQueryChange = { shelfQuery = it },
@@ -420,6 +507,35 @@ fun NightstandApp() {
 // spring (stiffness 1400, damping 0.9), which settles in ~150ms and
 // reads as a pop. Drive the pill here with the expressive default
 // spatial spring (stiffness 380, damping 0.8) instead.
+@Composable
+private fun BooksFabMenuRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 3.dp,
+            tonalElevation = 1.dp,
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
+        SmallFloatingActionButton(
+            onClick = onClick,
+            shape = RoundedCornerShape(16.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            Icon(icon, contentDescription = label)
+        }
+    }
+}
+
 @Composable
 private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
     // Lucide icons (vendored as vector drawables in res/drawable).
@@ -510,7 +626,7 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
 }
 
 @Composable
-private fun ShelfSearchField(
+internal fun ShelfSearchField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,

@@ -67,57 +67,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddScreen(onBookAdded: () -> Unit) {
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
-    val tab = pagerState.currentPage
-    val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize()) {
-        TabRow(
-            selectedTabIndex = tab,
-            indicator = { tabPositions ->
-                val current = tabPositions[pagerState.currentPage]
-                Box(
-                    Modifier
-                        .tabIndicatorOffset(current)
-                        .height(3.dp)
-                        .padding(horizontal = 16.dp)
-                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
-                )
-            },
-            divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
-        ) {
-            Tab(
-                selected = tab == 0,
-                onClick = { scope.launch { pagerState.animateScrollToPage(0) } },
-                text = { Text("Upload") },
-                selectedContentColor = MaterialTheme.colorScheme.primary,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Tab(
-                selected = tab == 1,
-                onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
-                text = { Text("Search Library") },
-                selectedContentColor = MaterialTheme.colorScheme.primary,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier.fillMaxSize(),
-        ) { page ->
-            if (page == 0) {
-                UploadTab(onBookAdded)
-            } else {
-                SearchTab(onBookAdded)
-            }
-        }
-    }
-}
-
-@Composable
-private fun UploadTab(onBookAdded: () -> Unit) {
+fun UploadBookScreen(onBookAdded: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -173,12 +124,6 @@ private fun UploadTab(onBookAdded: () -> Unit) {
 
     Column(Modifier.fillMaxSize().padding(24.dp)) {
         Text(
-            "Add a book",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
             "Pick a PDF or EPUB from the phone. It is sent to the Nightstand server and appears on the shelf.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -215,7 +160,7 @@ private fun UploadTab(onBookAdded: () -> Unit) {
 }
 
 @Composable
-private fun SearchTab(onBookAdded: () -> Unit) {
+fun SearchBooksScreen(onBookAdded: () -> Unit) {
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     var query by rememberSaveable { mutableStateOf("") }
@@ -274,25 +219,14 @@ private fun SearchTab(onBookAdded: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            OutlinedTextField(
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            ShelfSearchField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Title, author, ISBN…") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { searchNonce++; runSearch() }),
-                modifier = Modifier.weight(1f),
+                placeholder = "Title, author, ISBN…",
+                onSubmit = { searchNonce++; runSearch() },
+                modifier = Modifier.fillMaxWidth(),
             )
-            IconButton(
-                onClick = { searchNonce++; runSearch() },
-                enabled = !loading,
-            ) {
-                Icon(Icons.Filled.Search, contentDescription = "Search")
-            }
         }
         when {
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
