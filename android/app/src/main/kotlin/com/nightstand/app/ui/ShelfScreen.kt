@@ -1,5 +1,7 @@
 package com.nightstand.app.ui
 
+import androidx.compose.ui.text.style.TextAlign
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -11,9 +13,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -39,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +60,16 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.LoadingIndicator
+import com.nightstand.app.data.BookInfoData
+import com.nightstand.app.data.lookupBookInfo
 import coil3.compose.AsyncImage
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
@@ -78,6 +93,7 @@ fun ShelfScreen(
     var pendingDelete by remember { mutableStateOf<Book?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var selectedBook by remember { mutableStateOf<Book?>(null) }
+    var infoBook by remember { mutableStateOf<Book?>(null) }
     var editingBook by remember { mutableStateOf<Book?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -219,6 +235,17 @@ fun ShelfScreen(
                 selectedBook = null
                 pendingDelete = book
             },
+            onInfo = {
+                selectedBook = null
+                infoBook = book
+            },
+        )
+    }
+
+    infoBook?.let { book ->
+        BookInfoSheet(
+            book = book,
+            onDismiss = { infoBook = null },
         )
     }
 
@@ -413,6 +440,7 @@ private fun BookActionsSheet(
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onInfo: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -435,6 +463,18 @@ private fun BookActionsSheet(
                 Icon(Icons.Filled.Edit, contentDescription = null)
                 Spacer(Modifier.width(16.dp))
                 Text("Edit title", style = MaterialTheme.typography.bodyLarge)
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onInfo)
+                    .padding(horizontal = 8.dp, vertical = 14.dp),
+            ) {
+                Icon(Icons.Filled.Info, contentDescription = null)
+                Spacer(Modifier.width(16.dp))
+                Text("Book info", style = MaterialTheme.typography.bodyLarge)
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -513,5 +553,171 @@ private fun BookRow(book: Book, onClick: () -> Unit, onLongClick: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun BookInfoSheet(book: Book, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var retry by remember(book.id) { mutableIntStateOf(0) }
+    var info by remember(book.id, retry) { mutableStateOf<BookInfoData?>(null) }
+    var failure by remember(book.id, retry) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(book.id, retry) {
+        info = null
+        failure = null
+        runCatching { lookupBookInfo(book) }
+            .onSuccess { info = it }
+            .onFailure { failure = it.message ?: "lookup failed" }
+    }
+
+    fun openUrl(url: String) {
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+        ) {
+            when {
+                failure != null -> {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                    ) {
+                        Text(
+                            "Couldn't find info for this book",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            failure ?: "",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        OutlinedButton(onClick = { retry++ }) { Text("Try again") }
+                    }
+                }
+                info == null -> {
+                    Box(
+                        Modifier.fillMaxWidth().height(240.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        LoadingIndicator(Modifier.size(48.dp))
+                    }
+                }
+                else -> {
+                    val data = info!!
+                    Row(verticalAlignment = Alignment.Top) {
+                        if (!data.thumbnailUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = data.thumbnailUrl,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .width(72.dp)
+                                    .aspectRatio(2f / 3f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                            )
+                        } else {
+                            Cover(book, Modifier.width(72.dp).aspectRatio(2f / 3f))
+                        }
+                        Spacer(Modifier.width(16.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                data.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (data.authors.isNotBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    data.authors,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            val rating = data.averageRating
+                            if (rating != null) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        Icons.Filled.Star,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "%.1f".format(rating) +
+                                            (data.ratingsCount?.let { " · " + String.format(java.util.Locale.US, "%,d", it) + " ratings" } ?: ""),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    data.publishedYear?.let { InfoMetaRow("Published", it) }
+                    data.publisher?.let { InfoMetaRow("Publisher", it) }
+                    data.pageCount?.let { InfoMetaRow("Pages", it.toString()) }
+                    data.isbn13?.let { InfoMetaRow("ISBN-13", it) }
+                    data.isbn10?.let { InfoMetaRow("ISBN-10", it) }
+                    if (data.categories.isNotEmpty()) {
+                        InfoMetaRow("Categories", data.categories.joinToString(" · "))
+                    }
+                    val description = data.description
+                    if (!description.isNullOrBlank()) {
+                        Spacer(Modifier.height(14.dp))
+                        Text("Synopsis", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        Text(description, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Text("More at", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(onClick = { openUrl(data.goodreadsUrl) }) { Text("Goodreads") }
+                        data.googleBooksUrl?.let { url ->
+                            OutlinedButton(onClick = { openUrl(url) }) { Text("Google Books") }
+                        }
+                        data.openLibraryUrl?.let { url ->
+                            OutlinedButton(onClick = { openUrl(url) }) { Text("Open Library") }
+                        }
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoMetaRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(96.dp),
+        )
+        Text(value, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
     }
 }
