@@ -1,5 +1,8 @@
 package com.nightstand.app.ui
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
+
 import androidx.compose.ui.text.style.TextAlign
 
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -69,7 +72,6 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.LoadingIndicator
 import com.nightstand.app.data.BookInfoData
-import com.nightstand.app.data.lookupBookInfo
 import coil3.compose.AsyncImage
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
@@ -567,7 +569,7 @@ private fun BookInfoSheet(book: Book, onDismiss: () -> Unit) {
     LaunchedEffect(book.id, retry) {
         info = null
         failure = null
-        runCatching { lookupBookInfo(book) }
+        runCatching { Api.bookInfo(book.id) }
             .onSuccess { info = it }
             .onFailure { failure = it.message ?: "lookup failed" }
     }
@@ -586,6 +588,9 @@ private fun BookInfoSheet(book: Book, onDismiss: () -> Unit) {
         Column(
             Modifier
                 .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = spring<androidx.compose.ui.unit.IntSize>(dampingRatio = 0.85f, stiffness = 300f),
+                )
                 .heightIn(max = 640.dp)
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()

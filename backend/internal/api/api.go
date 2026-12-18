@@ -56,6 +56,7 @@ func New(st *store.Store, web fs.FS, maxUpload int64, options ...Option) http.Ha
 	mux.HandleFunc("GET /api/books", s.listBooks)
 	mux.HandleFunc("POST /api/books", s.uploadBook)
 	mux.HandleFunc("GET /api/books/{id}", s.getBook)
+	mux.HandleFunc("GET /api/books/{id}/info", s.bookInfo)
 	mux.HandleFunc("PATCH /api/books/{id}", s.updateBook)
 	mux.HandleFunc("DELETE /api/books/{id}", s.deleteBook)
 	// epub.js and pdf.js both pick their loader from the URL extension, so the
