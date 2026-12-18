@@ -1,6 +1,11 @@
 package com.nightstand.app.ui
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.spring
 
 import androidx.compose.ui.text.style.TextAlign
@@ -137,14 +142,24 @@ fun ShelfScreen(
                 },
             )
         }
-        books == null -> BooksSkeleton(ServerConfig.booksLayout)
-        books!!.isEmpty() -> CenteredMessage(
+        else -> AnimatedContent(
+            targetState = books == null,
+            transitionSpec = {
+                fadeIn(tween(200, easing = NightstandMotion.EaseOut)) togetherWith
+                    fadeOut(tween(140, easing = NightstandMotion.EaseOut))
+            },
+            label = "booksLoad",
+        ) { loading ->
+            if (loading) {
+                BooksSkeleton(ServerConfig.booksLayout)
+            } else if (books!!.isEmpty()) {
+                CenteredMessage(
             title = "Nothing on the shelf yet",
             body = "Tap Add a book and it appears here, with the page you left it on.",
             action = "Add a book",
             onAction = onAddBook,
-        )
-        else -> PullToRefreshBox(
+                )
+            } else PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = {
                 scope.launch {
@@ -220,6 +235,7 @@ fun ShelfScreen(
                     onClick = { onOpenBook(book) },
                     onLongClick = { selectedBook = book },
                 )
+            }
             }
             }
         }

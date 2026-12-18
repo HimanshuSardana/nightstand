@@ -134,6 +134,7 @@ fun NightstandApp() {
     var papersSubmitTick by rememberSaveable { mutableIntStateOf(0) }
     var rssAddTick by rememberSaveable { mutableIntStateOf(0) }
     var booksFabExpanded by remember { mutableStateOf(false) }
+    val reducedMotion = rememberReducedMotion()
     var settingsSubPage by remember { mutableStateOf<SettingsPage?>(null) }
     val appContext = androidx.compose.ui.platform.LocalContext.current
     val mangaPagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
@@ -212,19 +213,23 @@ fun NightstandApp() {
     AnimatedContent(
         targetState = route,
         transitionSpec = {
-            val easeOut = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
-            val forward = routeDepth(targetState) >= routeDepth(initialState)
-            val enter = if (forward) {
-                slideInHorizontally(tween(300, easing = easeOut)) { it } + fadeIn(tween(240, easing = easeOut))
+            val easeOut = NightstandMotion.EaseOut
+            if (reducedMotion) {
+                fadeIn(tween(120, easing = easeOut)) togetherWith fadeOut(tween(120, easing = easeOut))
             } else {
-                slideInHorizontally(tween(300, easing = easeOut)) { -it / 4 } + fadeIn(tween(240, easing = easeOut))
+                val forward = routeDepth(targetState) >= routeDepth(initialState)
+                val enter = if (forward) {
+                    slideInHorizontally(tween(240, easing = easeOut)) { it } + fadeIn(tween(240, easing = easeOut))
+                } else {
+                    slideInHorizontally(tween(240, easing = easeOut)) { -it / 4 } + fadeIn(tween(240, easing = easeOut))
+                }
+                val exit = if (forward) {
+                    slideOutHorizontally(tween(240, easing = easeOut)) { -it / 4 } + fadeOut(tween(200, easing = easeOut))
+                } else {
+                    slideOutHorizontally(tween(240, easing = easeOut)) { it } + fadeOut(tween(200, easing = easeOut))
+                }
+                enter.togetherWith(exit)
             }
-            val exit = if (forward) {
-                slideOutHorizontally(tween(300, easing = easeOut)) { -it / 4 } + fadeOut(tween(200))
-            } else {
-                slideOutHorizontally(tween(300, easing = easeOut)) { it } + fadeOut(tween(200))
-            }
-            enter.togetherWith(exit)
         },
         label = "route",
     ) { current ->
@@ -298,7 +303,7 @@ fun NightstandApp() {
                     title = {
                         when (tab) {
                             0 -> {
-                                val easeOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+                                val easeOut = NightstandMotion.EaseOut
                                 val titleAlpha by animateFloatAsState(
                                     targetValue = if (shelfSearchOpen) 0f else 1f,
                                     animationSpec = tween(160, easing = easeOut),
@@ -316,10 +321,10 @@ fun NightstandApp() {
                                                 expandFrom = Alignment.End,
                                                 animationSpec = tween(240, easing = easeOut),
                                             ),
-                                        exit = fadeOut(tween(140)) +
+                                        exit = fadeOut(tween(140, easing = NightstandMotion.EaseOut)) +
                                             shrinkHorizontally(
                                                 shrinkTowards = Alignment.End,
-                                                animationSpec = tween(140),
+                                                animationSpec = tween(140, easing = NightstandMotion.EaseOut),
                                             ),
                                     ) {
                                         ShelfSearchField(
@@ -385,7 +390,7 @@ fun NightstandApp() {
                                 targetValue = if (shelfSearchOpen) 1f else 0f,
                                 animationSpec = tween(
                                     durationMillis = if (shelfSearchOpen) 240 else 140,
-                                    easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f),
+                                    easing = NightstandMotion.EaseOut,
                                 ),
                                 label = "searchOpenProgress",
                             )
@@ -405,7 +410,7 @@ fun NightstandApp() {
                         if (tab == 1 && !mangaRemoteOpen) {
                             val prog by animateFloatAsState(
                                 targetValue = if (mangaSearchOpen) 1f else 0f,
-                                animationSpec = tween(durationMillis = if (mangaSearchOpen) 240 else 140, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+                                animationSpec = tween(durationMillis = if (mangaSearchOpen) 240 else 140, easing = NightstandMotion.EaseOut),
                                 label = "mangaSearchProgress",
                             )
                             Box(Modifier.width((48f * (1f - prog)).dp).alpha(1f - prog)) {
@@ -417,7 +422,7 @@ fun NightstandApp() {
                         if (tab == 2) {
                             val prog by animateFloatAsState(
                                 targetValue = if (papersSearchOpen) 1f else 0f,
-                                animationSpec = tween(durationMillis = if (papersSearchOpen) 240 else 140, easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)),
+                                animationSpec = tween(durationMillis = if (papersSearchOpen) 240 else 140, easing = NightstandMotion.EaseOut),
                                 label = "papersSearchProgress",
                             )
                             Box(Modifier.width((48f * (1f - prog)).dp).alpha(1f - prog)) {
@@ -465,9 +470,10 @@ fun NightstandApp() {
                     ) {
                         AnimatedVisibility(
                             visible = booksFabExpanded,
-                            enter = fadeIn(tween(140, delayMillis = 50)) +
-                                slideInVertically(tween(180, delayMillis = 50)) { it / 2 },
-                            exit = fadeOut(tween(100)) + slideOutVertically(tween(120)) { it / 2 },
+                            enter = fadeIn(tween(140, delayMillis = 50, easing = NightstandMotion.EaseOut)) +
+                                slideInVertically(tween(180, delayMillis = 50, easing = NightstandMotion.EaseOut)) { it / 2 },
+                            exit = fadeOut(tween(100, easing = NightstandMotion.EaseOut)) +
+                                slideOutVertically(tween(120, easing = NightstandMotion.EaseOut)) { it / 2 },
                         ) {
                             BooksFabMenuRow(
                                 label = "Search for a book",
@@ -480,8 +486,10 @@ fun NightstandApp() {
                         }
                         AnimatedVisibility(
                             visible = booksFabExpanded,
-                            enter = fadeIn(tween(140)) + slideInVertically(tween(180)) { it / 2 },
-                            exit = fadeOut(tween(100)) + slideOutVertically(tween(120)) { it / 2 },
+                            enter = fadeIn(tween(140, easing = NightstandMotion.EaseOut)) +
+                                slideInVertically(tween(180, easing = NightstandMotion.EaseOut)) { it / 2 },
+                            exit = fadeOut(tween(100, easing = NightstandMotion.EaseOut)) +
+                                slideOutVertically(tween(120, easing = NightstandMotion.EaseOut)) { it / 2 },
                         ) {
                             BooksFabMenuRow(
                                 label = "Upload a book",
@@ -496,7 +504,7 @@ fun NightstandApp() {
                         }
                         val fabRotation by animateFloatAsState(
                             targetValue = if (booksFabExpanded) 45f else 0f,
-                            animationSpec = spring<Float>(dampingRatio = 0.8f, stiffness = 380f),
+                            animationSpec = NightstandMotion.Spring,
                             label = "booksFabRotation",
                         )
                         FloatingActionButton(
@@ -611,17 +619,17 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
                 val progress by animateFloatAsState(
                     targetValue = if (selected) 1f else 0f,
                     animationSpec = if (selected) {
-                        spring<Float>(dampingRatio = 0.8f, stiffness = 380f)
+                        NightstandMotion.Spring
                     } else {
                         tween(durationMillis = 120)
                     },
                     label = "tabIndicator-$index",
                 )
-                val iconTint = if (selected) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
+                val iconTint = androidx.compose.ui.graphics.lerp(
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                    MaterialTheme.colorScheme.onSurface,
+                    progress,
+                )
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
