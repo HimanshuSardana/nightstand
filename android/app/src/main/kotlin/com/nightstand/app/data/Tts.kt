@@ -109,8 +109,21 @@ class TtsManager(context: Context) {
 
     fun voices(): List<TtsVoiceInfo> {
         val all = engine?.voices ?: return emptyList()
-        return all.sortedWith(compareBy({ it.locale.language }, { it.name })).map { voice ->
-            TtsVoiceInfo(voice.name, voice.label())
+        return all.filter { it.locale.language == "en" }
+            .sortedBy { it.name }
+            .map { voice -> TtsVoiceInfo(voice.name, voice.label()) }
+    }
+
+    fun preview() {
+        val tts = engine ?: return
+        if (!readyDeferred.isCompleted || readyDeferred.isCancelled) return
+        runCatching {
+            tts.speak(
+                "The quick brown fox jumps over the lazy dog. This is how narration will sound at this speed.",
+                TextToSpeech.QUEUE_FLUSH,
+                Bundle(),
+                "preview",
+            )
         }
     }
 
@@ -125,10 +138,11 @@ class TtsManager(context: Context) {
         val tts = engine ?: return
         runCatching { tts.setSpeechRate(ServerConfig.ttsRate) }
         val saved = ServerConfig.ttsVoiceName
-        if (saved.isNotBlank()) {
-            runCatching {
-                tts.voices?.firstOrNull { it.name == saved }?.let { tts.voice = it }
-            }
+        runCatching {
+            val voices = tts.voices
+            val chosen = voices?.firstOrNull { it.name == saved && saved.isNotBlank() }
+                ?: voices?.filter { it.locale.language == "en" }?.sortedBy { it.name }?.firstOrNull()
+            if (chosen != null) tts.voice = chosen
         }
     }
 
