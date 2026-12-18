@@ -366,13 +366,17 @@ internal fun ToggleChromeOnTap(onTap: () -> Unit, modifier: Modifier = Modifier,
 
 @Composable
 internal fun SlideDownOnVisible(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val easeOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+    val easeOut = NightstandMotion.EaseOut
+    val reduced = rememberReducedMotion()
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = fadeIn(tween(240, easing = easeOut)) +
-            slideInVertically(initialOffsetY = { -it }, animationSpec = tween(240, easing = easeOut)),
-        exit = fadeOut(tween(160)) + slideOutVertically(targetOffsetY = { -it }, animationSpec = tween(160)),
+        enter = if (reduced) fadeIn(tween(120, easing = easeOut)) else
+            fadeIn(tween(240, easing = easeOut)) +
+                slideInVertically(initialOffsetY = { -it }, animationSpec = tween(240, easing = easeOut)),
+        exit = if (reduced) fadeOut(tween(120, easing = easeOut)) else
+            fadeOut(tween(160, easing = easeOut)) +
+                slideOutVertically(targetOffsetY = { -it }, animationSpec = tween(160, easing = easeOut)),
     ) {
         content()
     }
@@ -380,13 +384,17 @@ internal fun SlideDownOnVisible(visible: Boolean, modifier: Modifier = Modifier,
 
 @Composable
 internal fun SlideUpOnVisible(visible: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val easeOut = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+    val easeOut = NightstandMotion.EaseOut
+    val reduced = rememberReducedMotion()
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = fadeIn(tween(240, easing = easeOut)) +
-            slideInVertically(initialOffsetY = { it }, animationSpec = tween(240, easing = easeOut)),
-        exit = fadeOut(tween(160)) + slideOutVertically(targetOffsetY = { it }, animationSpec = tween(160)),
+        enter = if (reduced) fadeIn(tween(120, easing = easeOut)) else
+            fadeIn(tween(240, easing = easeOut)) +
+                slideInVertically(initialOffsetY = { it }, animationSpec = tween(240, easing = easeOut)),
+        exit = if (reduced) fadeOut(tween(120, easing = easeOut)) else
+            fadeOut(tween(160, easing = easeOut)) +
+                slideOutVertically(targetOffsetY = { it }, animationSpec = tween(160, easing = easeOut)),
     ) {
         content()
     }

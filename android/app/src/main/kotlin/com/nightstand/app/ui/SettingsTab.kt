@@ -134,26 +134,32 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
         onPageChange(null)
     }
 
+    val reducedMotion = rememberReducedMotion()
     AnimatedContent(
         targetState = page,
         transitionSpec = {
-            val easeOut = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
-            val forward = targetState != null
-            val enter = if (forward) {
-                androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(300, easing = easeOut)) { it } +
-                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, easing = easeOut))
+            val easeOut = NightstandMotion.EaseOut
+            if (reducedMotion) {
+                androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120, easing = easeOut)) togetherWith
+                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120, easing = easeOut))
             } else {
-                androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(300, easing = easeOut)) { -it / 4 } +
-                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, easing = easeOut))
+                val forward = targetState != null
+                val enter = if (forward) {
+                    androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(240, easing = easeOut)) { it } +
+                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, easing = easeOut))
+                } else {
+                    androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(240, easing = easeOut)) { -it / 4 } +
+                        androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, easing = easeOut))
+                }
+                val exit = if (forward) {
+                    androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(240, easing = easeOut)) { -it / 4 } +
+                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200, easing = easeOut))
+                } else {
+                    androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(240, easing = easeOut)) { it } +
+                        androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200, easing = easeOut))
+                }
+                enter.togetherWith(exit)
             }
-            val exit = if (forward) {
-                androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(300, easing = easeOut)) { -it / 4 } +
-                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200))
-            } else {
-                androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(300, easing = easeOut)) { it } +
-                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200))
-            }
-            enter.togetherWith(exit)
         },
         label = "settingsPage",
     ) { page ->

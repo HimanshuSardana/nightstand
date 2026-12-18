@@ -36,6 +36,7 @@ import com.nightstand.app.data.LibraryLayout
 
 @Composable
 private fun skeletonAlpha(): Float {
+    if (rememberReducedMotion()) return 0.75f
     val transition = rememberInfiniteTransition(label = "skeletonPulse")
     val alpha by transition.animateFloat(
         initialValue = 0.45f,

@@ -2,6 +2,12 @@
 
 package com.nightstand.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -259,10 +265,18 @@ Column(Modifier.fillMaxSize()) {
                     onRefresh = { refreshKey++ },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-        when {
-                loading && (if (tab == MangaTab.Following) followed == null else browse.isEmpty()) ->
-                    MangaSkeleton(ServerConfig.mangaLayout)
-
+        val showSkeleton = loading && (if (tab == MangaTab.Following) followed == null else browse.isEmpty())
+        AnimatedContent(
+            targetState = showSkeleton,
+            transitionSpec = {
+                fadeIn(tween(200, easing = NightstandMotion.EaseOut)) togetherWith
+                    fadeOut(tween(140, easing = NightstandMotion.EaseOut))
+            },
+            label = "mangaLoad",
+        ) { skeleton ->
+            if (skeleton) {
+                MangaSkeleton(ServerConfig.mangaLayout)
+            } else when {
                 failure != null -> Column(
                     modifier = Modifier.fillMaxSize().padding(32.dp),
                     verticalArrangement = Arrangement.Center,
@@ -423,6 +437,7 @@ Column(Modifier.fillMaxSize()) {
                         }
                     }
                 }
+            }
             }
             }
         }
