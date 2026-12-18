@@ -400,7 +400,7 @@ private fun ChapterRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                chapter.title,,
+                chapter.title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Normal,
                 maxLines = 2,
