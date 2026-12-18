@@ -444,6 +444,8 @@ object ServerConfig {
         private set
     var ttsVoiceName by mutableStateOf("")
         private set
+    var themeModeKey by mutableStateOf("system")
+        private set
 
     fun init(context: android.content.Context) {
         prefs = context.getSharedPreferences("nightstand", android.content.Context.MODE_PRIVATE)
@@ -463,6 +465,7 @@ object ServerConfig {
         rssLineScale = prefs.getFloat("rss_line_scale", 1f)
         ttsRate = prefs.getFloat("tts_rate", 1f)
         ttsVoiceName = prefs.getString("tts_voice", "") ?: ""
+        themeModeKey = prefs.getString("theme_mode", "system") ?: "system"
         Api.updateBaseUrl(baseUrl)
     }
 
@@ -516,6 +519,11 @@ object ServerConfig {
     fun updateMangaLayout(layout: LibraryLayout) {
         prefs.edit().putString("manga_layout", layout.key).apply()
         mangaLayout = layout
+    }
+
+    fun updateThemeMode(key: String) {
+        prefs.edit().putString("theme_mode", key).apply()
+        themeModeKey = key
     }
 
     fun updateTtsRate(rate: Float) {
