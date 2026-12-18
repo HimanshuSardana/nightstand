@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -277,6 +278,7 @@ internal fun ReaderTopBar(
     ttsPlaying: Boolean = false,
     onToggleTts: (() -> Unit)? = null,
     onFontSettings: (() -> Unit)? = null,
+    onReaderSettings: (() -> Unit)? = null,
 ) {
     val accent = MaterialTheme.colorScheme.primary
     Column(
@@ -326,6 +328,15 @@ internal fun ReaderTopBar(
             if (onContents != null) {
                 IconButton(onClick = onContents) {
                     Icon(Icons.AutoMirrored.Filled.List, "Contents", tint = theme.ink)
+                }
+            }
+            if (onReaderSettings != null) {
+                IconButton(onClick = onReaderSettings) {
+                    Icon(
+                        painterResource(com.nightstand.app.R.drawable.ic_lucide_settings),
+                        "Reader settings",
+                        tint = theme.ink,
+                    )
                 }
             }
         }
