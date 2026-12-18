@@ -8,8 +8,9 @@ import androidx.compose.ui.platform.LocalContext
 @Composable
 fun rememberReducedMotion(): Boolean {
     val context = LocalContext.current
-    return remember {
-        Settings.Global.getFloat(
+    val ereader = com.nightstand.app.data.ServerConfig.ereaderMode
+    return remember(ereader) {
+        ereader || Settings.Global.getFloat(
             context.contentResolver,
             Settings.Global.ANIMATOR_DURATION_SCALE,
             1f,

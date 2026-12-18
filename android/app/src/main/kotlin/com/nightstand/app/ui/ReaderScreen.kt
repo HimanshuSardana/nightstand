@@ -75,6 +75,8 @@ enum class ReaderTheme(val label: String, val background: Color, val ink: Color,
     Paper("Paper", Color(0xFFF6F3EC), Color(0xFF211F1B), Color(0xFF6F6A60)),
     Sepia("Sepia", Color(0xFFF0E6D2), Color(0xFF3A2F22), Color(0xFF85745D)),
     Night("Night", Color(0xFF14130F), Color(0xFFDCD6C6), Color(0xFF938E82)),
+    EInkLight("E-ink Light", Color(0xFFFFFFFF), Color(0xFF000000), Color(0xFF555555)),
+    EInkDark("E-ink Dark", Color(0xFF000000), Color(0xFFFFFFFF), Color(0xFFAAAAAA)),
 }
 
 val HighlightColors = listOf(
@@ -90,6 +92,14 @@ fun highlightColor(name: String): Color =
 
 @Composable
 fun currentReaderTheme(): ReaderTheme {
+    if (ServerConfig.ereaderMode) {
+        val dark = when (ServerConfig.themeModeKey) {
+            "light" -> false
+            "dark" -> true
+            else -> androidx.compose.foundation.isSystemInDarkTheme()
+        }
+        return if (dark) ReaderTheme.EInkDark else ReaderTheme.EInkLight
+    }
     val key = ServerConfig.readerThemeKey
     return ReaderTheme.entries.firstOrNull { it.name.equals(key, ignoreCase = true) } ?: ReaderTheme.Night
 }

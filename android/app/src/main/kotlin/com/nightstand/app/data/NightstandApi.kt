@@ -446,6 +446,8 @@ object ServerConfig {
         private set
     var themeModeKey by mutableStateOf("system")
         private set
+    var ereaderMode by mutableStateOf(false)
+        private set
 
     fun init(context: android.content.Context) {
         prefs = context.getSharedPreferences("nightstand", android.content.Context.MODE_PRIVATE)
@@ -466,6 +468,7 @@ object ServerConfig {
         ttsRate = prefs.getFloat("tts_rate", 1f)
         ttsVoiceName = prefs.getString("tts_voice", "") ?: ""
         themeModeKey = prefs.getString("theme_mode", "system") ?: "system"
+        ereaderMode = prefs.getBoolean("ereader_mode", false)
         Api.updateBaseUrl(baseUrl)
     }
 
@@ -519,6 +522,11 @@ object ServerConfig {
     fun updateMangaLayout(layout: LibraryLayout) {
         prefs.edit().putString("manga_layout", layout.key).apply()
         mangaLayout = layout
+    }
+
+    fun updateEreaderMode(enabled: Boolean) {
+        prefs.edit().putBoolean("ereader_mode", enabled).apply()
+        ereaderMode = enabled
     }
 
     fun updateThemeMode(key: String) {
