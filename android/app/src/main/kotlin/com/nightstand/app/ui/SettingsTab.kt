@@ -105,6 +105,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nightstand.app.data.LibraryLayout
+import com.nightstand.app.data.MangaReadingMode
 import com.nightstand.app.data.PdfDirection
 import com.nightstand.app.data.ServerConfig
 import com.nightstand.app.data.TtsManager
@@ -127,6 +128,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
     var showHighlightColor by remember { mutableStateOf(false) }
     var showBooksLayout by remember { mutableStateOf(false) }
     var showMangaLayout by remember { mutableStateOf(false) }
+    var showMangaReadingMode by remember { mutableStateOf(false) }
     var scratchBase by remember { mutableStateOf(ServerConfig.baseUrl) }
     var showServer by remember { mutableStateOf(false) }
     var showClear by remember { mutableStateOf(false) }
@@ -370,6 +372,12 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             title = "Manga view",
                             value = ServerConfig.mangaLayout.label,
                             onClick = { showMangaLayout = true },
+                        )
+                        SettingsRow(
+                            icon = Icons.AutoMirrored.Filled.MenuBook,
+                            title = "Reading mode",
+                            value = ServerConfig.mangaReadingMode.label,
+                            onClick = { showMangaReadingMode = true },
                         )
                     }
                 }
@@ -678,6 +686,19 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                 showMangaLayout = false
             },
             onDismiss = { showMangaLayout = false },
+        )
+    }
+
+    if (showMangaReadingMode) {
+        ChoiceDialog(
+            title = "Manga reading mode",
+            options = MangaReadingMode.entries.map { it.label to it.description },
+            selectedIndex = MangaReadingMode.entries.indexOf(ServerConfig.mangaReadingMode),
+            onPick = {
+                ServerConfig.updateMangaReadingMode(MangaReadingMode.entries[it])
+                showMangaReadingMode = false
+            },
+            onDismiss = { showMangaReadingMode = false },
         )
     }
 

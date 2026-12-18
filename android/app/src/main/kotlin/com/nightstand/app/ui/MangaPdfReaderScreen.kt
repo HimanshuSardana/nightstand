@@ -3,7 +3,6 @@
 package com.nightstand.app.ui
 
 import android.content.ContentValues
-import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -12,7 +11,6 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Environment
 import android.os.ParcelFileDescriptor
-import android.view.MotionEvent
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -62,10 +60,16 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.key
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -83,6 +87,8 @@ import coil3.request.ImageRequest
 import com.nightstand.app.data.MangaPageStore
 import com.nightstand.app.data.MangaPdfCache
 import com.nightstand.app.data.MangaPdfBuilder
+import com.nightstand.app.data.MangaReadingMode
+import com.nightstand.app.data.ServerConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -124,8 +130,13 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
     var pendingPage by remember(chapterId) { mutableStateOf<Int?>(null) }
     var pdfViewRef by remember(chapterId) { mutableStateOf<PdfView?>(null) }
     var showChrome by remember(chapterId) { mutableStateOf(true) }
+    var showMangaSettings by remember(chapterId) { mutableStateOf(false) }
     var dragPage by remember(chapterId) { mutableStateOf<Float?>(null) }
     var sheetPage by remember(chapterId) { mutableStateOf<Int?>(null) }
+    var pagerStateRef by remember(chapterId) { mutableStateOf<PagerState?>(null) }
+    var pageVersion by remember(chapterId) { mutableIntStateOf(0) }
+    val readingMode = ServerConfig.mangaReadingMode
+    val pagedMode = readingMode != MangaReadingMode.LongStrip
     var actionBusy by remember(chapterId) { mutableStateOf(false) }
     var nextChapterId by remember(chapterId) { mutableStateOf<String?>(null) }
     var pullOffsetPx by remember(chapterId) { mutableFloatStateOf(0f) }
@@ -319,10 +330,12 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
             val ok = fetchPage(index)
             if (ok) {
                 store.markLoaded(index)
+                pageVersion++
                 overlayRef?.post { overlayRef?.invalidate() }
                 updateLoadingMarks()
             } else {
                 store.markFailed(index)
+                pageVersion++
             }
         }
 
@@ -369,10 +382,12 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
             // publishing state, so the first frame drawn is already on the
             // restored page (no flash of page 1 / layout shift).
             val restoreTarget = pendingPage
+            val target = (restoreTarget ?: currentPage).coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0))
+            if (restoreTarget != null) currentPage = target
             pdfViewRef?.let { view ->
                 view.pdfDocument = doc
                 if (restoreTarget != null) {
-                    view.scrollToPage(restoreTarget.coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0)))
+                    view.scrollToPage(target)
                 }
             }
             if (restoreTarget != null) pendingPage = null
@@ -508,13 +523,52 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
     }
 
     Box(Modifier.fillMaxSize().background(theme.background)) {
-        if (pdfFile != null) {
+        val currentPdf = pdfFile
+        if (currentPdf != null) {
+            if (pagedMode) {
+                if (pageCount > 0) {
+                    key(readingMode) {
+                        MangaPagedReader(
+                            mode = readingMode,
+                            pdfFile = currentPdf,
+                            pageStore = pageStore,
+                            placeholderMode = placeholderMode,
+                            pageCount = pageCount,
+                            initialPage = currentPage,
+                            pageVersion = pageVersion,
+                            theme = theme,
+                            onPageSettled = { currentPage = it },
+                            onTap = { showChrome = !showChrome },
+                            onLongPress = {
+                                haptic.performHapticFeedback(
+                                    androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress,
+                                )
+                                sheetPage = currentPage
+                                showChrome = false
+                            },
+                            onPagerState = { pagerStateRef = it },
+                        )
+                    }
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        LoadingIndicator(Modifier.size(48.dp), color = accent)
+                    }
+                }
+            } else {
+                DisposableEffect(Unit) {
+                    onDispose {
+                        pdfViewRef = null
+                        overlayRef = null
+                        loadingMarks = emptyList()
+                    }
+                }
             AndroidView(
                 factory = { ctx ->
                     var downTime = 0L
                     var downX = 0f
                     var downY = 0f
-                    MangaPdfView(ctx).apply {
+                    // Raw touch coordinates: PdfView already pans in view pixels, 1:1 with the finger at every zoom.
+                    PdfView(ctx).apply {
                         pdfViewRef = this
                         verticalPageSpacing = 0
                         var longPressJob: kotlinx.coroutines.Job? = null
@@ -615,6 +669,12 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                 update = { view ->
                     if (view.pdfDocument !== document) {
                         view.pdfDocument = document
+                        document?.let { doc ->
+                            if (doc.pageCount > 0) {
+                                val target = (pendingPage ?: currentPage).coerceIn(0, doc.pageCount - 1)
+                                runCatching { view.scrollToPage(target) }
+                            }
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxSize(),
@@ -642,6 +702,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                 ) {
                     LoadingIndicator(Modifier.fillMaxSize(), color = Color.White)
                 }
+            }
             }
         }
 
@@ -702,6 +763,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                     theme = theme,
                     onBack = onBack,
                     onContents = null,
+                    onReaderSettings = { showMangaSettings = true },
                 )
             }
         }
@@ -715,7 +777,14 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                     onPositionChangeFinished = {
                         val target = dragPage?.roundToInt()?.coerceIn(0, totalForSlider - 1) ?: currentPage
                         dragPage = null
-                        scope.launch { runCatching { pdfViewRef?.scrollToPage(target) } }
+                        currentPage = target
+                        scope.launch {
+                            if (readingMode == MangaReadingMode.LongStrip) {
+                                runCatching { pdfViewRef?.scrollToPage(target) }
+                            } else {
+                                runCatching { pagerStateRef?.scrollToPage(target) }
+                            }
+                        }
                     },
                 )
             }
@@ -815,6 +884,60 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                 }
             }
         }
+
+        if (showMangaSettings) {
+            ModalBottomSheet(
+                onDismissRequest = { showMangaSettings = false },
+                containerColor = MaterialTheme.colorScheme.surface,
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(bottom = 20.dp),
+                ) {
+                    Text(
+                        "Reading mode",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+                    )
+                    Column(Modifier.selectableGroup()) {
+                        MangaReadingMode.entries.forEach { mode ->
+                            val selected = ServerConfig.mangaReadingMode == mode
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .selectable(
+                                        selected = selected,
+                                        onClick = {
+                                            ServerConfig.updateMangaReadingMode(mode)
+                                            showMangaSettings = false
+                                        },
+                                        role = Role.RadioButton,
+                                    )
+                                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                            ) {
+                                RadioButton(selected = selected, onClick = null)
+                                Column(Modifier.padding(start = 14.dp)) {
+                                    Text(
+                                        mode.label,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        mode.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -849,7 +972,7 @@ private fun MangaSheetAction(
     }
 }
 
-private suspend fun renderMangaPage(file: File, page: Int): Bitmap? = withContext(Dispatchers.IO) {
+internal suspend fun renderMangaPage(file: File, page: Int): Bitmap? = withContext(Dispatchers.IO) {
     try {
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
             PdfRenderer(pfd).use { renderer ->
@@ -891,41 +1014,6 @@ private fun isAtDocumentEnd(view: androidx.pdf.view.PdfView): Boolean = runCatch
     val contentHeight = pdfContentHeightMethod?.invoke(view) as? Float ?: return@runCatching false
     rect.bottom >= contentHeight - 2f
 }.getOrDefault(false)
-
-// PdfView pans in document space, so while zoomed a finger drag moves the
-// content by drag/zoom on screen. Scaling single-finger touch coordinates by
-// the current zoom before PdfView sees them cancels that division, making
-// pan/fling speed match 1x. Pinch gestures (2+ pointers) pass through raw.
-private class MangaPdfView(ctx: Context) : PdfView(ctx) {
-    private var anchorX = 0f
-    private var anchorY = 0f
-    private var transforming = false
-
-    override fun onTouchEvent(event: MotionEvent?): Boolean {
-        if (event == null) return super.onTouchEvent(event)
-        val z = zoom
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                anchorX = event.x
-                anchorY = event.y
-                transforming = z > 1.01f
-            }
-            else -> if (event.pointerCount != 1) transforming = false
-        }
-        if (!transforming) return super.onTouchEvent(event)
-        val nx = anchorX + (event.x - anchorX) * z
-        val ny = anchorY + (event.y - anchorY) * z
-        val copy = MotionEvent.obtain(event.downTime, event.eventTime, event.action, nx, ny, event.metaState)
-        val result = super.onTouchEvent(copy)
-        copy.recycle()
-        if (event.actionMasked == MotionEvent.ACTION_UP ||
-            event.actionMasked == MotionEvent.ACTION_CANCEL
-        ) {
-            transforming = false
-        }
-        return result
-    }
-}
 
 private data class PageLoadingMark(
     val key: Int,

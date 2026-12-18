@@ -2,12 +2,15 @@
 
 package com.nightstand.app.ui
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -52,9 +55,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nightstand.app.data.Api
@@ -268,13 +279,7 @@ fun MangaSeriesScreen(
                         }
                         current.description?.takeIf { it.isNotBlank() }?.let { description ->
                             Spacer(Modifier.height(14.dp))
-                            Text(
-                                description,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 8,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            ExpandableDescription(description)
                         }
                         if (failure != null) {
                             Spacer(Modifier.height(8.dp))
@@ -370,6 +375,99 @@ fun MangaSeriesScreen(
         }
     }
 }
+
+@Composable
+private fun ExpandableDescription(description: String) {
+    val style = MaterialTheme.typography.bodyMedium
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    val primary = MaterialTheme.colorScheme.primary
+    var expanded by remember(description) { mutableStateOf(false) }
+    val reducedMotion = rememberReducedMotion()
+    val measurer = rememberTextMeasurer()
+    val toggleListener = object : LinkInteractionListener {
+        override fun onClick(link: LinkAnnotation) {
+            expanded = !expanded
+        }
+    }
+    fun toggleText(label: String) = buildAnnotatedString {
+        pushLink(
+            LinkAnnotation.Clickable(
+                tag = "description-toggle",
+                styles = TextLinkStyles(
+                    style = SpanStyle(color = primary, fontWeight = FontWeight.SemiBold),
+                ),
+                linkInteractionListener = toggleListener,
+            ),
+        )
+        append(label)
+        pop()
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val maxWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.roundToPx() }
+        val constraints = Constraints(maxWidth = maxWidthPx)
+        val collapsed = remember(description, maxWidthPx) {
+            val layout = measurer.measure(
+                text = androidx.compose.ui.text.AnnotatedString(description),
+                style = style,
+                constraints = constraints,
+                maxLines = CollapsedDescriptionLines,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (layout.lineCount <= CollapsedDescriptionLines ||
+                layout.getLineEnd(CollapsedDescriptionLines - 1, visibleEnd = true) >= description.length
+            ) {
+                null
+            } else {
+                var end = layout.getLineEnd(CollapsedDescriptionLines - 1, visibleEnd = true)
+                var candidate = buildAnnotatedString {
+                    append(description.substring(0, end).trimEnd())
+                    append("\u2026 ")
+                    append(toggleText("Read more"))
+                }
+                var measured = measurer.measure(candidate, style, constraints = constraints, maxLines = CollapsedDescriptionLines, overflow = TextOverflow.Clip)
+                while (measured.lineCount > CollapsedDescriptionLines && end > 0) {
+                    val prevSpace = description.lastIndexOf(' ', end - 1)
+                    end = if (prevSpace > 0) prevSpace else (end - 10).coerceAtLeast(0)
+                    candidate = buildAnnotatedString {
+                        append(description.substring(0, end).trimEnd())
+                        append("\u2026 ")
+                        append(toggleText("Read more"))
+                    }
+                    measured = measurer.measure(candidate, style, constraints = constraints, maxLines = CollapsedDescriptionLines, overflow = TextOverflow.Clip)
+                }
+                candidate
+            }
+        }
+        val text = when {
+            expanded -> buildAnnotatedString {
+                append(description.trimEnd())
+                append(" ")
+                append(toggleText("Read less"))
+            }
+            collapsed != null -> collapsed
+            else -> null
+        }
+        val animationSpec = if (reducedMotion) {
+            androidx.compose.animation.core.snap<IntSize>()
+        } else {
+            spring<IntSize>(dampingRatio = 0.85f, stiffness = 300f)
+        }
+        if (text != null) {
+            Text(
+                text = text,
+                style = style,
+                color = color,
+                maxLines = if (expanded) Int.MAX_VALUE else CollapsedDescriptionLines,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.animateContentSize(animationSpec),
+            )
+        } else {
+            Text(description, style = style, color = color)
+        }
+    }
+}
+
+private const val CollapsedDescriptionLines = 8
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

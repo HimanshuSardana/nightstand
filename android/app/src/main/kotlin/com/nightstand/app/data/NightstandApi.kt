@@ -404,6 +404,24 @@ enum class LibraryLayout(val label: String, val key: String) {
     List("List", "list"),
 }
 
+enum class MangaReadingMode(val label: String, val description: String, val key: String) {
+    PagedVertical(
+        "One page · vertical",
+        "Stacked vertically — swipe up a whole page for the next one",
+        "paged_vertical",
+    ),
+    PagedHorizontal(
+        "One page · left to right",
+        "Swipe across a whole page for the next one",
+        "paged_horizontal",
+    ),
+    LongStrip(
+        "Long strip",
+        "All pages stitched together vertically",
+        "long_strip",
+    ),
+}
+
 enum class PdfDirection(val label: String, val description: String, val key: String) {
     Horizontal("Left to right", "Swipe between PDF pages horizontally", "horizontal"),
     Vertical("Top to bottom", "Scroll PDF pages vertically", "vertical"),
@@ -433,6 +451,8 @@ object ServerConfig {
     var booksLayout by mutableStateOf(LibraryLayout.Grid)
         private set
     var mangaLayout by mutableStateOf(LibraryLayout.Grid)
+        private set
+    var mangaReadingMode by mutableStateOf(MangaReadingMode.LongStrip)
         private set
     var rssFontScale by mutableFloatStateOf(1f)
         private set
@@ -472,6 +492,8 @@ object ServerConfig {
         booksLayout = LibraryLayout.entries.firstOrNull { it.key == booksKey } ?: LibraryLayout.Grid
         val mangaKey = prefs.getString("manga_layout", LibraryLayout.Grid.key)
         mangaLayout = LibraryLayout.entries.firstOrNull { it.key == mangaKey } ?: LibraryLayout.Grid
+        val mangaReadingKey = prefs.getString("manga_reading_mode", MangaReadingMode.LongStrip.key)
+        mangaReadingMode = MangaReadingMode.entries.firstOrNull { it.key == mangaReadingKey } ?: MangaReadingMode.LongStrip
         rssFontScale = prefs.getFloat("rss_font_scale", 1f)
         rssSerif = prefs.getBoolean("rss_serif", true)
         rssLineScale = prefs.getFloat("rss_line_scale", 1f)
@@ -537,6 +559,11 @@ object ServerConfig {
     fun updateMangaLayout(layout: LibraryLayout) {
         prefs.edit().putString("manga_layout", layout.key).apply()
         mangaLayout = layout
+    }
+
+    fun updateMangaReadingMode(mode: MangaReadingMode) {
+        prefs.edit().putString("manga_reading_mode", mode.key).apply()
+        mangaReadingMode = mode
     }
 
     fun updateEpubLineScale(scale: Float) {
