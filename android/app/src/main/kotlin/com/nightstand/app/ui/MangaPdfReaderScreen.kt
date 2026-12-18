@@ -90,7 +90,7 @@ import kotlin.math.roundToInt
 @Composable
 fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit, onNextChapter: (String) -> Unit) {
     val context = LocalContext.current
-    val theme = ReaderTheme.Night
+    val theme = currentReaderTheme()
     val accent = MaterialTheme.colorScheme.primary
     val loader = remember { SandboxedPdfLoader(context.applicationContext) }
     val scope = rememberCoroutineScope()
