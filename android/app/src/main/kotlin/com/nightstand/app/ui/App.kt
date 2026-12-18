@@ -1,6 +1,18 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
 package com.nightstand.app.ui
 
 import androidx.activity.compose.BackHandler
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.ui.draw.alpha
@@ -53,6 +65,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,16 +95,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
 import com.nightstand.app.data.RssPost
-import java.io.File
 
 private sealed interface Route {
     data object Home : Route
     data class Reader(val book: Book) : Route
     data class MangaSeries(val id: String) : Route
     data class MangaChapter(val chapterId: String, val seriesId: String) : Route
-    data object UploadBook : Route
     data object SearchBooks : Route
     data class Paper(val file: File, val title: String) : Route
     data class RssArticle(val post: RssPost) : Route
@@ -100,7 +112,7 @@ private sealed interface Route {
 
 private fun routeDepth(route: Route): Int = when (route) {
     is Route.MangaChapter -> 2
-    is Route.Reader, is Route.MangaSeries, is Route.RssArticle, is Route.FeedPosts, is Route.Paper, Route.UploadBook, Route.SearchBooks -> 1
+    is Route.Reader, is Route.MangaSeries, is Route.RssArticle, is Route.FeedPosts, is Route.Paper, Route.SearchBooks -> 1
     Route.Home -> 0
 }
 
@@ -122,8 +134,34 @@ fun NightstandApp() {
     var papersSubmitTick by rememberSaveable { mutableIntStateOf(0) }
     var rssAddTick by rememberSaveable { mutableIntStateOf(0) }
     var booksFabExpanded by remember { mutableStateOf(false) }
+    val appContext = androidx.compose.ui.platform.LocalContext.current
     val mangaPagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val appScope = androidx.compose.runtime.rememberCoroutineScope()
+    var uploadBusyName by remember { mutableStateOf<String?>(null) }
+    val uploadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val name = uploadDisplayName(appContext, uri)
+            uploadBusyName = name
+            appScope.launch {
+                val temp = File(appContext.cacheDir, "upload-${System.currentTimeMillis()}")
+                try {
+                    val book = withContext(Dispatchers.IO) {
+                        appContext.contentResolver.openInputStream(uri)?.use { input ->
+                            temp.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("could not read the selected file")
+                        Api.uploadBook(temp, uploadMime(appContext, uri, name), name)
+                    }
+                    shelfReload++
+                    Toast.makeText(appContext, "Added \"${book.title}\"", Toast.LENGTH_SHORT).show()
+                } catch (e: Exception) {
+                    Toast.makeText(appContext, e.message ?: "the upload failed", Toast.LENGTH_SHORT).show()
+                } finally {
+                    temp.delete()
+                    uploadBusyName = null
+                }
+            }
+        }
+    }
 
     LaunchedEffect(tab) {
         if (tab != 0) booksFabExpanded = false
@@ -142,6 +180,30 @@ fun NightstandApp() {
             }
             is Route.MangaChapter -> Route.MangaSeries(current.seriesId)
             else -> Route.Home
+        }
+    }
+
+    if (uploadBusyName != null) {
+        Dialog(onDismissRequest = {}) {
+            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                ) {
+                    LoadingIndicator(Modifier.size(32.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Uploading", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            uploadBusyName ?: "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -199,28 +261,6 @@ fun NightstandApp() {
             title = current.title,
             onBack = { route = Route.Home },
         )
-        Route.UploadBook -> Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text("Upload a book") },
-                    navigationIcon = {
-                        IconButton(onClick = { route = Route.Home }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                        }
-                    },
-                )
-            },
-        ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding)) {
-                UploadBookScreen(
-                    onBookAdded = {
-                        shelfReload++
-                        tab = 0
-                        route = Route.Home
-                    },
-                )
-            }
-        }
         Route.SearchBooks -> Scaffold(
             topBar = {
                 TopAppBar(
@@ -439,7 +479,9 @@ fun NightstandApp() {
                                 icon = Icons.Filled.FileUpload,
                                 onClick = {
                                     booksFabExpanded = false
-                                    route = Route.UploadBook
+                                    uploadLauncher.launch(
+                                        arrayOf("application/pdf", "application/epub+zip", "application/octet-stream"),
+                                    )
                                 },
                             )
                         }
@@ -718,4 +760,24 @@ internal fun ShelfSearchField(
             }
         },
     )
+}
+
+private fun uploadDisplayName(context: Context, uri: Uri): String {
+    var name = "book"
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) name = cursor.getString(index) ?: name
+                }
+            }
+    }
+    return name
+}
+
+private fun uploadMime(context: Context, uri: Uri, name: String): String {
+    val resolved = context.contentResolver.getType(uri)
+    if (!resolved.isNullOrBlank() && resolved != "application/octet-stream") return resolved
+    return if (name.endsWith(".epub", ignoreCase = true)) "application/epub+zip" else "application/pdf"
 }
