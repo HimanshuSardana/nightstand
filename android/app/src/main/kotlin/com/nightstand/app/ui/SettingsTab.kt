@@ -2,6 +2,18 @@
 
 package com.nightstand.app.ui
 
+import com.nightstand.app.R
+
+import androidx.compose.ui.res.painterResource
+
+import androidx.compose.ui.layout.ContentScale
+
+import androidx.compose.foundation.Image
+
+import android.content.pm.PackageManager
+
+import android.content.ComponentName
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,6 +46,7 @@ import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.ViewModule
@@ -51,6 +64,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.filled.FormatBold
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -100,6 +115,7 @@ enum class SettingsPage(val pageTitle: String) {
     Books("Books Page"),
     Manga("Manga Page"),
     Feeds("Feeds Page"),
+    AppIcon("App Icon"),
 }
 
 @Composable
@@ -195,6 +211,12 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             onCheckedChange = { ServerConfig.updateDynamicColor(it) },
                         )
                     },
+                )
+                SettingsRow(
+                    icon = Icons.Filled.Star,
+                    title = "App icon",
+                    value = appIconLabel(ServerConfig.appIconKey),
+                    onClick = { onPageChange(SettingsPage.AppIcon) },
                 )
                 SettingsRow(
                     icon = Icons.Filled.Contrast,
@@ -349,6 +371,154 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             value = ServerConfig.mangaLayout.label,
                             onClick = { showMangaLayout = true },
                         )
+                    }
+                }
+                SettingsPage.AppIcon -> {
+                    SettingsSection(title = "Icon") {
+                        AppIconVariantRow(
+                            label = "Owl",
+                            preview = {
+                                Image(
+                                    painterResource(R.mipmap.ic_launcher_foreground),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(48.dp).clip(ereaderAwareShape(RoundedCornerShape(12.dp))).background(Color(0xFFFBF5EA)),
+                                )
+                            },
+                            selected = ServerConfig.appIconKey == "owl",
+                            onClick = { applyAppIcon(context, "owl") },
+                        )
+                        AppIconVariantRow(
+                            label = "Forest",
+                            preview = {
+                                Image(
+                                    painterResource(R.drawable.ic_launcher_forest),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(48.dp).clip(ereaderAwareShape(RoundedCornerShape(12.dp))),
+                                )
+                            },
+                            selected = ServerConfig.appIconKey == "forest",
+                            onClick = { applyAppIcon(context, "forest") },
+                        )
+                        AppIconVariantRow(
+                            label = "Mono Dark",
+                            preview = {
+                                Image(
+                                    painterResource(R.drawable.ic_launcher_mono_dark),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(48.dp).clip(ereaderAwareShape(RoundedCornerShape(12.dp))),
+                                )
+                            },
+                            selected = ServerConfig.appIconKey == "mono_dark",
+                            onClick = { applyAppIcon(context, "mono_dark") },
+                        )
+                        AppIconVariantRow(
+                            label = "Mono Light",
+                            preview = {
+                                Image(
+                                    painterResource(R.drawable.ic_launcher_mono_light),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.size(48.dp).clip(ereaderAwareShape(RoundedCornerShape(12.dp))),
+                                )
+                            },
+                            selected = ServerConfig.appIconKey == "mono_light",
+                            onClick = { applyAppIcon(context, "mono_light") },
+                        )
+                        Text(
+                            "With Themed icons enabled in your launcher, the Owl icon tints to your wallpaper automatically.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        )
+                    }
+
+                    SettingsSection(title = "DIY") {
+                        val owlOption = DiyOwlColors.firstOrNull { it.key == ServerConfig.diyOwlKey } ?: DiyOwlColors.first()
+                        val bgOption = DiyBgColors.firstOrNull { it.key == ServerConfig.diyBgKey } ?: DiyBgColors.first()
+                        val contrastOk = owlOption.key != bgOption.key
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(72.dp)
+                                    .clip(ereaderAwareShape(RoundedCornerShape(16.dp)))
+                                    .background(bgOption.color),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Image(
+                                    painterResource(R.drawable.ic_launcher_mono),
+                                    contentDescription = null,
+                                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(owlOption.color),
+                                    modifier = Modifier.fillMaxSize().padding(10.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(16.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Custom", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${owlOption.label} on ${bgOption.label}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (ServerConfig.appIconKey == "diy") {
+                                Icon(Icons.Filled.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Text("Owl color", style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(8.dp))
+                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(DiyOwlColors, key = { "owl-" + it.key }) { option ->
+                                IconColorSwatch(
+                                    option = option,
+                                    selected = ServerConfig.diyOwlKey == option.key,
+                                    onClick = { ServerConfig.updateDiyIconColors(option.key, ServerConfig.diyBgKey) },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text("Background", style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(8.dp))
+                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(DiyBgColors, key = { "bg-" + it.key }) { option ->
+                                IconColorSwatch(
+                                    option = option,
+                                    selected = ServerConfig.diyBgKey == option.key,
+                                    onClick = { ServerConfig.updateDiyIconColors(ServerConfig.diyOwlKey, option.key) },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Text("Theme", style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(onClick = { ServerConfig.updateDiyIconColors("black", "cream") }) {
+                                Text("Light")
+                            }
+                            OutlinedButton(onClick = { ServerConfig.updateDiyIconColors("white", "black") }) {
+                                Text("Dark")
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        FilledTonalButton(
+                            onClick = { applyAppIcon(context, "diy") },
+                            enabled = contrastOk,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Use this icon")
+                        }
+                        if (!contrastOk) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Pick contrasting owl and background colors.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
                     }
                 }
                 SettingsPage.Feeds -> {
@@ -888,4 +1058,113 @@ private fun ChoiceDialog(
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+private fun appIconLabel(key: String): String = when (key) {
+    "forest" -> "Forest"
+    "mono_dark" -> "Mono Dark"
+    "mono_light" -> "Mono Light"
+    "diy" -> "DIY"
+    else -> "Owl"
+}
+
+private data class IconColorOption(val key: String, val label: String, val color: androidx.compose.ui.graphics.Color)
+
+private val DiyOwlColors = listOf(
+    IconColorOption("black", "Black", androidx.compose.ui.graphics.Color(0xFF111111)),
+    IconColorOption("white", "White", androidx.compose.ui.graphics.Color(0xFFFFFFFF)),
+    IconColorOption("green", "Green", androidx.compose.ui.graphics.Color(0xFF7CB342)),
+    IconColorOption("blue", "Blue", androidx.compose.ui.graphics.Color(0xFF42A5F5)),
+    IconColorOption("purple", "Purple", androidx.compose.ui.graphics.Color(0xFF9575CD)),
+    IconColorOption("red", "Red", androidx.compose.ui.graphics.Color(0xFFEF5350)),
+    IconColorOption("orange", "Orange", androidx.compose.ui.graphics.Color(0xFFFFA726)),
+    IconColorOption("teal", "Teal", androidx.compose.ui.graphics.Color(0xFF26A69A)),
+)
+
+private val DiyBgColors = listOf(
+    IconColorOption("white", "White", androidx.compose.ui.graphics.Color(0xFFFFFFFF)),
+    IconColorOption("black", "Black", androidx.compose.ui.graphics.Color(0xFF000000)),
+    IconColorOption("cream", "Cream", androidx.compose.ui.graphics.Color(0xFFFBF5EA)),
+    IconColorOption("forest", "Forest", androidx.compose.ui.graphics.Color(0xFF14261A)),
+    IconColorOption("navy", "Navy", androidx.compose.ui.graphics.Color(0xFF16283F)),
+)
+
+private fun applyAppIcon(context: android.content.Context, key: String) {
+    ServerConfig.updateAppIcon(key)
+    val pm = context.packageManager
+    val pkg = context.packageName
+    val components = mutableListOf(
+        "owl" to ComponentName(pkg, "$pkg.MainActivity"),
+        "forest" to ComponentName(pkg, "$pkg.ForestIconActivity"),
+        "mono_dark" to ComponentName(pkg, "$pkg.MonoDarkIconActivity"),
+        "mono_light" to ComponentName(pkg, "$pkg.MonoLightIconActivity"),
+    )
+    for (owl in DiyOwlColors) {
+        for (bg in DiyBgColors) {
+            if (owl.key == bg.key) continue
+            components += "diy/${owl.key}/${bg.key}" to
+                ComponentName(pkg, "$pkg.Diy_${owl.key}_${bg.key}Activity")
+        }
+    }
+    val targetKey = if (key == "diy") "diy/${ServerConfig.diyOwlKey}/${ServerConfig.diyBgKey}" else key
+    components.forEach { (componentKey, component) ->
+        pm.setComponentEnabledSetting(
+            component,
+            if (componentKey == targetKey) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP,
+        )
+    }
+}
+
+@Composable
+private fun AppIconVariantRow(
+    label: String,
+    preview: @Composable () -> Unit,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(ereaderAwareShape(RoundedCornerShape(12.dp)))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+    ) {
+        preview()
+        Spacer(Modifier.width(16.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        if (selected) {
+            Icon(Icons.Filled.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
+        }
+        RadioButton(selected = selected, onClick = onClick)
+    }
+}
+
+@Composable
+private fun IconColorSwatch(option: IconColorOption, selected: Boolean, onClick: () -> Unit) {
+    val shape = ereaderAwareShape(CircleShape)
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(shape)
+            .background(option.color)
+            .border(
+                if (selected) 2.5.dp else 1.dp,
+                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                shape,
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (selected) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = option.label,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
 }
