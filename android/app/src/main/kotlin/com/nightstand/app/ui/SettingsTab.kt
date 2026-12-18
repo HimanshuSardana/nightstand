@@ -50,6 +50,16 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.IconButton
+import androidx.compose.material.icons.filled.LibraryBooks
+import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,8 +85,15 @@ import com.nightstand.app.data.TtsManager
 import com.nightstand.app.data.TtsVoiceInfo
 import java.io.File
 
+enum class SettingsPage(val pageTitle: String) {
+    Books("Books Page"),
+    Manga("Manga Page"),
+    Feeds("Feeds Page"),
+    Reader("Reader Page"),
+}
+
 @Composable
-fun SettingsTab() {
+fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
     val context = LocalContext.current
     var showPdfDir by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
@@ -104,6 +121,33 @@ fun SettingsTab() {
         if (ttsManager.isReady) ttsVoices = ttsManager.voices()
     }
 
+    androidx.activity.compose.BackHandler(enabled = page != null) {
+        onPageChange(null)
+    }
+
+    AnimatedContent(
+        targetState = page,
+        transitionSpec = {
+            val easeOut = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+            val forward = targetState != null
+            val enter = if (forward) {
+                androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(300, easing = easeOut)) { it } +
+                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, easing = easeOut))
+            } else {
+                androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(300, easing = easeOut)) { -it / 4 } +
+                    androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240, easing = easeOut))
+            }
+            val exit = if (forward) {
+                androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(300, easing = easeOut)) { -it / 4 } +
+                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200))
+            } else {
+                androidx.compose.animation.slideOutHorizontally(androidx.compose.animation.core.tween(300, easing = easeOut)) { it } +
+                    androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200))
+            }
+            enter.togetherWith(exit)
+        },
+        label = "settingsPage",
+    ) { page ->
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -111,146 +155,185 @@ fun SettingsTab() {
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        SettingsSection(title = "Reading") {
+        if (page == null) {
+            SettingsSection(title = "Appearance") {
+                SettingsRow(
+                    icon = Icons.Filled.Wallpaper,
+                    title = "Wallpaper colors",
+                    subtitle = "Follow Material You",
+                    trailing = {
+                        Switch(
+                            checked = ServerConfig.dynamicColor,
+                            onCheckedChange = { ServerConfig.updateDynamicColor(it) },
+                        )
+                    },
+                )
+            SettingsRow(
+                icon = Icons.Filled.LibraryBooks,
+                title = "Books Page",
+                value = ServerConfig.booksLayout.label,
+                onClick = { onPageChange(SettingsPage.Books) },
+            )
             SettingsRow(
                 icon = Icons.AutoMirrored.Filled.MenuBook,
-                title = "PDF pages",
-                value = ServerConfig.pdfDirection.label,
-                onClick = { showPdfDir = true },
-            )
-            SettingsRow(
-                icon = Icons.Filled.Palette,
-                title = "Reader theme",
-                value = currentReaderTheme().label,
-                onClick = { showTheme = true },
-            )
-            SettingsRow(
-                icon = Icons.Filled.TextFields,
-                title = "Text size",
-                value = "${(ServerConfig.readerFontScale * 17).toInt()} pt",
-                onClick = { showTextSize = true },
-            )
-        }
-
-        SettingsSection(title = "Narration") {
-            SettingsRow(
-                icon = Icons.Filled.RecordVoiceOver,
-                title = "Voice",
-                value = ttsVoices.firstOrNull { it.name == ServerConfig.ttsVoiceName }?.label
-                    ?: ServerConfig.ttsVoiceName.ifBlank { "Default" },
-                onClick = { showTtsVoice = true },
-            )
-            SettingsRow(
-                icon = Icons.Filled.Speed,
-                title = "Speed",
-                value = "%.2fx".format(ServerConfig.ttsRate),
-                onClick = { showTtsSpeed = true },
-            )
-        }
-
-        SettingsSection(title = "RSS reader") {
-            SettingsRow(
-                icon = Icons.Filled.Palette,
-                title = "Theme",
-                value = currentReaderTheme().label,
-                onClick = { showRssTheme = true },
-            )
-            SettingsRow(
-                icon = Icons.Filled.TextFields,
-                title = "Text size",
-                value = "${(ServerConfig.rssFontScale * 19).toInt()} pt",
-                onClick = { showRssTextSize = true },
-            )
-            SettingsRow(
-                icon = Icons.Filled.FormatColorFill,
-                title = "Line spacing",
-                value = "%.2fx".format(ServerConfig.rssLineScale),
-                onClick = { showRssLine = true },
+                title = "Manga Page",
+                value = ServerConfig.mangaLayout.label,
+                onClick = { onPageChange(SettingsPage.Manga) },
             )
             SettingsRow(
                 icon = Icons.Filled.RssFeed,
-                title = "Font",
-                value = if (ServerConfig.rssSerif) "Serif" else "Sans-serif",
-                onClick = { showRssFont = true },
+                title = "Feeds Page",
+                onClick = { onPageChange(SettingsPage.Feeds) },
             )
-        }
+            SettingsRow(
+                icon = Icons.Filled.Headphones,
+                title = "Reader Page",
+                value = currentReaderTheme().label,
+                onClick = { onPageChange(SettingsPage.Reader) },
+            )
+            }
 
-        SettingsSection(title = "Highlight options") {
-            SettingsRow(
-                icon = Icons.Filled.FormatColorFill,
-                title = "Default color",
-                subtitle = "Applied when you tap Highlight",
-                onClick = { showHighlightColor = true },
-                trailing = {
-                    Box(
-                        Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(highlightColor(ServerConfig.highlightColorName))
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        ServerConfig.highlightColorName.replaceFirstChar { it.uppercase() },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                },
-            )
-        }
+            SettingsSection(title = "Server") {
+                SettingsRow(
+                    icon = Icons.Filled.Dns,
+                    title = "API URL",
+                    value = ServerConfig.baseUrl.removePrefix("http://").removePrefix("https://").ifBlank { "Not set" },
+                    onClick = {
+                        scratchBase = ServerConfig.baseUrl
+                        showServer = true
+                    },
+                )
+            }
 
-        SettingsSection(title = "Appearance") {
-            SettingsRow(
-                icon = Icons.Filled.Wallpaper,
-                title = "Wallpaper colors",
-                subtitle = "Follow Material You",
-                trailing = {
-                    Switch(
-                        checked = ServerConfig.dynamicColor,
-                        onCheckedChange = { ServerConfig.updateDynamicColor(it) },
-                    )
-                },
-            )
-            SettingsRow(
-                icon = Icons.Filled.ViewModule,
-                title = "Books view",
-                value = ServerConfig.booksLayout.label,
-                onClick = { showBooksLayout = true },
-            )
-            SettingsRow(
-                icon = Icons.Filled.ViewModule,
-                title = "Manga view",
-                value = ServerConfig.mangaLayout.label,
-                onClick = { showMangaLayout = true },
-            )
-        }
+            SettingsSection(title = "Storage") {
+                SettingsRow(
+                    icon = Icons.Filled.Archive,
+                    title = "Clear downloads",
+                    subtitle = clearedMessage ?: "Cached book files on this phone",
+                    onClick = { showClear = true },
+                )
+            }
+        } else {
+            when (page) {
+                SettingsPage.Books -> {
+                    SettingsSection(title = "Books") {
+                        SettingsRow(
+                            icon = Icons.Filled.ViewModule,
+                            title = "Books view",
+                            value = ServerConfig.booksLayout.label,
+                            onClick = { showBooksLayout = true },
+                        )
+                    }
+                }
+                SettingsPage.Manga -> {
+                    SettingsSection(title = "Manga") {
+                        SettingsRow(
+                            icon = Icons.Filled.ViewModule,
+                            title = "Manga view",
+                            value = ServerConfig.mangaLayout.label,
+                            onClick = { showMangaLayout = true },
+                        )
+                    }
+                }
+                SettingsPage.Feeds -> {
+                    SettingsSection(title = "RSS reader") {
+                        SettingsRow(
+                            icon = Icons.Filled.Palette,
+                            title = "Theme",
+                            value = currentReaderTheme().label,
+                            onClick = { showRssTheme = true },
+                        )
+                        SettingsRow(
+                            icon = Icons.Filled.TextFields,
+                            title = "Text size",
+                            value = "${(ServerConfig.rssFontScale * 19).toInt()} pt",
+                            onClick = { showRssTextSize = true },
+                        )
+                        SettingsRow(
+                            icon = Icons.Filled.FormatColorFill,
+                            title = "Line spacing",
+                            value = "%.2fx".format(ServerConfig.rssLineScale),
+                            onClick = { showRssLine = true },
+                        )
+                        SettingsRow(
+                            icon = Icons.Filled.RssFeed,
+                            title = "Font",
+                            value = if (ServerConfig.rssSerif) "Serif" else "Sans-serif",
+                            onClick = { showRssFont = true },
+                        )
+                    }
+                }
+                SettingsPage.Reader -> {
+                    SettingsSection(title = "Reading") {
+                        SettingsRow(
+                            icon = Icons.AutoMirrored.Filled.MenuBook,
+                            title = "PDF pages",
+                            value = ServerConfig.pdfDirection.label,
+                            onClick = { showPdfDir = true },
+                        )
+                        SettingsRow(
+                            icon = Icons.Filled.Palette,
+                            title = "Reader theme",
+                            value = currentReaderTheme().label,
+                            onClick = { showTheme = true },
+                        )
+                        SettingsRow(
+                            icon = Icons.Filled.TextFields,
+                            title = "Text size",
+                            value = "${(ServerConfig.readerFontScale * 17).toInt()} pt",
+                            onClick = { showTextSize = true },
+                        )
+                    }
 
-        SettingsSection(title = "Server") {
-            SettingsRow(
-                icon = Icons.Filled.Dns,
-                title = "API URL",
-                value = ServerConfig.baseUrl.removePrefix("http://").removePrefix("https://").ifBlank { "Not set" },
-                onClick = {
-                    scratchBase = ServerConfig.baseUrl
-                    showServer = true
-                },
-            )
-        }
+                    SettingsSection(title = "Highlight options") {
+                        SettingsRow(
+                            icon = Icons.Filled.FormatColorFill,
+                            title = "Default color",
+                            subtitle = "Applied when you tap Highlight",
+                            onClick = { showHighlightColor = true },
+                            trailing = {
+                                Box(
+                                    Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(highlightColor(ServerConfig.highlightColorName))
+                                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    ServerConfig.highlightColorName.replaceFirstChar { it.uppercase() },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            },
+                        )
+                    }
 
-        SettingsSection(title = "Storage") {
-            SettingsRow(
-                icon = Icons.Filled.Archive,
-                title = "Clear downloads",
-                subtitle = clearedMessage ?: "Cached book files on this phone",
-                onClick = { showClear = true },
-            )
+                    SettingsSection(title = "Narration") {
+                        SettingsRow(
+                            icon = Icons.Filled.RecordVoiceOver,
+                            title = "Voice",
+                            value = ttsVoices.firstOrNull { it.name == ServerConfig.ttsVoiceName }?.label
+                                ?: ServerConfig.ttsVoiceName.ifBlank { "Default" },
+                            onClick = { showTtsVoice = true },
+                        )
+                        SettingsRow(
+                            icon = Icons.Filled.Speed,
+                            title = "Speed",
+                            value = "%.2fx".format(ServerConfig.ttsRate),
+                            onClick = { showTtsSpeed = true },
+                        )
+                    }
+                }
+            }
         }
+    }
     }
 
     if (showPdfDir) {
