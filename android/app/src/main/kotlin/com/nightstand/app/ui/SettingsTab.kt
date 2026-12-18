@@ -51,6 +51,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.LibraryBooks
@@ -157,6 +161,32 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
     ) {
         if (page == null) {
             SettingsSection(title = "Appearance") {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                ) {
+                    ThemeModeCard(
+                        modifier = Modifier.weight(1f),
+                        selected = ServerConfig.themeModeKey == "system",
+                        icon = Icons.Filled.BrightnessAuto,
+                        label = "System",
+                        onClick = { ServerConfig.updateThemeMode("system") },
+                    )
+                    ThemeModeCard(
+                        modifier = Modifier.weight(1f),
+                        selected = ServerConfig.themeModeKey == "light",
+                        icon = Icons.Filled.LightMode,
+                        label = "Light",
+                        onClick = { ServerConfig.updateThemeMode("light") },
+                    )
+                    ThemeModeCard(
+                        modifier = Modifier.weight(1f),
+                        selected = ServerConfig.themeModeKey == "dark",
+                        icon = Icons.Filled.DarkMode,
+                        label = "Dark",
+                        onClick = { ServerConfig.updateThemeMode("dark") },
+                    )
+                }
                 SettingsRow(
                     icon = Icons.Filled.Wallpaper,
                     title = "Wallpaper colors",
@@ -660,6 +690,41 @@ private fun VoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
         RadioButton(selected = selected, onClick = onClick)
         Spacer(Modifier.width(10.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun ThemeModeCard(
+    modifier: Modifier = Modifier,
+    selected: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+        else MaterialTheme.colorScheme.surfaceContainerHighest,
+        border = BorderStroke(
+            if (selected) 2.dp else 1.dp,
+            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
+        modifier = modifier.height(84.dp),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxSize().padding(8.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = selected, onClick = onClick, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(label, style = MaterialTheme.typography.labelLarge)
+            }
+        }
     }
 }
 

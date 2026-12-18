@@ -22,7 +22,12 @@ class MainActivity : ComponentActivity() {
         PapersStore.init(applicationContext)
         enableEdgeToEdge()
         setContent {
-            NightstandTheme(dynamicColor = ServerConfig.dynamicColor) {
+            val darkTheme = when (ServerConfig.themeModeKey) {
+                "light" -> false
+                "dark" -> true
+                else -> androidx.compose.foundation.isSystemInDarkTheme()
+            }
+            NightstandTheme(darkTheme = darkTheme, dynamicColor = ServerConfig.dynamicColor) {
                 NightstandApp()
             }
         }
