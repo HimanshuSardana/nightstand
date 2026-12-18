@@ -51,6 +51,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -190,6 +191,17 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                         Switch(
                             checked = ServerConfig.dynamicColor,
                             onCheckedChange = { ServerConfig.updateDynamicColor(it) },
+                        )
+                    },
+                )
+                SettingsRow(
+                    icon = Icons.Filled.Contrast,
+                    title = "E-reader mode",
+                    subtitle = "Monochrome, no animations — for e-ink screens",
+                    trailing = {
+                        Switch(
+                            checked = ServerConfig.ereaderMode,
+                            onCheckedChange = { ServerConfig.updateEreaderMode(it) },
                         )
                     },
                 )

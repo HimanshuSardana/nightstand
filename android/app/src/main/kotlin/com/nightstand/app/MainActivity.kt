@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
                 "dark" -> true
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
             }
-            NightstandTheme(darkTheme = darkTheme, dynamicColor = ServerConfig.dynamicColor) {
+            NightstandTheme(darkTheme = darkTheme, dynamicColor = ServerConfig.dynamicColor, einkMode = ServerConfig.ereaderMode) {
                 NightstandApp()
             }
         }
