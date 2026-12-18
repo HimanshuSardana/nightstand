@@ -51,6 +51,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.BrightnessAuto
@@ -161,32 +165,11 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
     ) {
         if (page == null) {
             SettingsSection(title = "Appearance") {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                ) {
-                    ThemeModeCard(
-                        modifier = Modifier.weight(1f),
-                        selected = ServerConfig.themeModeKey == "system",
-                        icon = Icons.Filled.BrightnessAuto,
-                        label = "System",
-                        onClick = { ServerConfig.updateThemeMode("system") },
-                    )
-                    ThemeModeCard(
-                        modifier = Modifier.weight(1f),
-                        selected = ServerConfig.themeModeKey == "light",
-                        icon = Icons.Filled.LightMode,
-                        label = "Light",
-                        onClick = { ServerConfig.updateThemeMode("light") },
-                    )
-                    ThemeModeCard(
-                        modifier = Modifier.weight(1f),
-                        selected = ServerConfig.themeModeKey == "dark",
-                        icon = Icons.Filled.DarkMode,
-                        label = "Dark",
-                        onClick = { ServerConfig.updateThemeMode("dark") },
-                    )
-                }
+                ThemeModeSegmentedControl(
+                    selectedKey = ServerConfig.themeModeKey,
+                    onSelect = { ServerConfig.updateThemeMode(it) },
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
                 SettingsRow(
                     icon = Icons.Filled.Wallpaper,
                     title = "Wallpaper colors",
@@ -694,37 +677,98 @@ private fun VoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ThemeModeCard(
+private fun ThemeModeSegmentedControl(
+    selectedKey: String,
+    onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+) {
+    val options = listOf(
+        Triple("system", "System", Icons.Filled.BrightnessAuto),
+        Triple("light", "Light", Icons.Filled.LightMode),
+        Triple("dark", "Dark", Icons.Filled.DarkMode),
+    )
+    val selectedIndex = options.indexOfFirst { it.first == selectedKey }.coerceAtLeast(0)
+    val easeOut = androidx.compose.animation.core.CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(50))
+            .padding(4.dp),
+    ) {
+        val segmentWidth = maxWidth / options.size
+        val indicatorOffset by androidx.compose.animation.core.animateDpAsState(
+            targetValue = segmentWidth * selectedIndex,
+            animationSpec = androidx.compose.animation.core.spring<androidx.compose.ui.unit.Dp>(
+                dampingRatio = 0.8f,
+                stiffness = 380f,
+            ),
+            label = "themeIndicatorOffset",
+        )
+        Box(
+            Modifier
+                .width(segmentWidth)
+                .fillMaxHeight()
+                .graphicsLayer { translationX = indicatorOffset.toPx() }
+                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
+        )
+        Row(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, (key, label, icon) ->
+                ThemeSegment(
+                    selected = index == selectedIndex,
+                    icon = icon,
+                    label = label,
+                    easeOut = easeOut,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelect(key) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeSegment(
     selected: Boolean,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
+    easeOut: androidx.compose.animation.core.CubicBezierEasing,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer
-        else MaterialTheme.colorScheme.surfaceContainerHighest,
-        border = BorderStroke(
-            if (selected) 2.dp else 1.dp,
-            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-        ),
-        modifier = modifier.height(84.dp),
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.fillMaxSize().padding(8.dp),
-        ) {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = selected, onClick = onClick, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(label, style = MaterialTheme.typography.labelLarge)
+    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = androidx.compose.animation.core.tween(160, easing = easeOut),
+        label = "themeSegmentPressScale",
+    )
+    val contentColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = androidx.compose.animation.core.tween(200, easing = easeOut),
+        label = "themeSegmentColor",
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = modifier
+            .height(44.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
             }
-        }
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.RadioButton,
+                indication = null,
+                interactionSource = interactionSource,
+            )
+            .padding(horizontal = 8.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = contentColor, maxLines = 1)
     }
 }
 
