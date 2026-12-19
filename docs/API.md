@@ -29,6 +29,27 @@ single-user and unauthenticated.
 | --- | --- |
 | `GET /api/search?q=...&page=` | search Library Genesis for PDFs and EPUBs |
 | `POST /api/import` | resolve a search result and fetch it into the library |
+| `POST /api/import/stream` | same import, streaming NDJSON `progress` / `done` / `error` events |
+
+## Papers
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/papers` | saved arXiv papers, newest first |
+| `POST /api/papers` | multipart PDF upload with `id`, `title`, `authors`, `summary`, `published`, `absUrl`, `pdfUrl` fields and `file` |
+| `GET /api/papers/{id}` | one saved paper |
+| `PATCH /api/papers/{id}` | update paper metadata |
+| `DELETE /api/papers/{id}` | delete the paper row and PDF |
+| `GET /api/papers/{id}/file` | the stored PDF |
+
+## Feeds
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/feeds` | subscribed RSS/Atom feeds, oldest first |
+| `POST /api/feeds` | upsert `{"url": "...", "title": "...", "scrapeFull": false}` |
+| `PATCH /api/feeds` | update `title` / `scrapeFull` for `{"url": "..."}` |
+| `DELETE /api/feeds?url=...` | unsubscribe a feed |
 
 ## Manga
 

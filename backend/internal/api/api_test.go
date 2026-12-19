@@ -2,12 +2,14 @@ package api
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -628,6 +630,76 @@ func TestSearchAndImport(t *testing.T) {
 		t.Errorf("short query status = %d, want 502", res.StatusCode)
 	}
 	closeBody(t, res)
+}
+
+func TestImportStreamProgress(t *testing.T) {
+	pdf := []byte("%PDF-1.7\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n" + strings.Repeat("% padding\n", 5000))
+	library := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ads.php":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = w.Write([]byte(`<a href="/get.php?md5=abc123&amp;key=K">GET</a>`))
+		case "/get.php":
+			w.Header().Set("Content-Type", "application/pdf")
+			w.Header().Set("Content-Length", strconv.Itoa(len(pdf)))
+			_, _ = w.Write(pdf)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(library.Close)
+
+	srv, _ := newTestServer(t, WithLibgen(&libgen.Client{
+		Mirrors:  []string{library.URL},
+		HTTP:     library.Client(),
+		Download: library.Client(),
+	}))
+	res := do(t, http.MethodPost, srv.URL+"/api/import/stream", map[string]any{
+		"mirror": library.URL + "/ads.php?md5=abc123",
+		"md5":    "abc123",
+		"title":  "Piranesi",
+		"format": "pdf",
+	})
+	defer closeBody(t, res)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("stream status = %d, want 200", res.StatusCode)
+	}
+	if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/x-ndjson") {
+		t.Errorf("content type = %q", ct)
+	}
+	var progressTotal, progressLoaded int64
+	var doneBook bookJSON
+	scanner := bufio.NewScanner(res.Body)
+	for scanner.Scan() {
+		var event struct {
+			Type    string   `json:"type"`
+			Loaded  int64    `json:"loaded"`
+			Total   int64    `json:"total"`
+			Message string   `json:"message"`
+			Book    bookJSON `json:"book"`
+		}
+		if err := json.Unmarshal(scanner.Bytes(), &event); err != nil {
+			t.Fatalf("event %q: %v", scanner.Text(), err)
+		}
+		switch event.Type {
+		case "progress":
+			progressLoaded = event.Loaded
+			progressTotal = event.Total
+		case "done":
+			doneBook = event.Book
+		case "error":
+			t.Fatalf("stream error: %s", event.Message)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if progressTotal != int64(len(pdf)) || progressLoaded != int64(len(pdf)) {
+		t.Errorf("progress = %d/%d, want %d/%d", progressLoaded, progressTotal, len(pdf), len(pdf))
+	}
+	if doneBook.ID == "" || doneBook.Title == "" {
+		t.Errorf("done book = %+v", doneBook)
+	}
 }
 
 func TestCORS(t *testing.T) {

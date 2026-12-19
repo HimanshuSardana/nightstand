@@ -40,9 +40,10 @@ Or run it straight from the repo: `go run ./tui`.
 - **Manga chapters** fetch page images concurrently, bind them into a PDF with
   a small built-in PDF writer, and open at the last page read. Non-JPEG pages
   are converted with ImageMagick.
-- **Papers** use the public arXiv API; the chosen PDF is downloaded and opened.
-- **Feeds** are stored locally in `~/.config/nightstand-tui/config.json`. An
-  article is rendered to PDF with `pandoc --pdf-engine=typst`, then opened.
+- **Papers** are listed from the server; `/` searches the public arXiv API,
+  and opening a result downloads its PDF, saves it to the server, and opens it.
+- **Feeds** are stored on the server and synced across clients. An article is
+  rendered to PDF with `pandoc --pdf-engine=typst`, then opened.
 
 Zathura is launched with `--fork`, so the TUI stays open while you read and can
 open the next item.
@@ -53,12 +54,11 @@ open the next item.
 
 ```json
 {
-  "server_url": "http://127.0.0.1:8000",
-  "feeds": [
-    { "url": "https://hnrss.org/frontpage", "title": "Hacker News: Front Page" }
-  ]
+  "server_url": "http://127.0.0.1:8000"
 }
 ```
+
+Older configs with a `feeds` list are migrated to the server on next start.
 
 Precedence for the server address: `-server` flag, `NIGHTSTAND_URL` env var,
 `server_url` in the config, then `http://127.0.0.1:8000`. Use `-zathura` or

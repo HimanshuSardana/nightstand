@@ -101,6 +101,9 @@ import kotlinx.coroutines.launch
 fun RssScreen(onOpenFeed: (RssFeed) -> Unit, addTick: Int = 0) {
     val feeds = RssStore.feeds
     var showAdd by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        RssStore.refresh()
+    }
     LaunchedEffect(addTick) {
         if (addTick > 0) showAdd = true
     }
@@ -177,7 +180,9 @@ fun RssScreen(onOpenFeed: (RssFeed) -> Unit, addTick: Int = 0) {
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        IconButton(onClick = { RssStore.remove(feed.url) }) {
+                        IconButton(onClick = {
+                            scope.launch { runCatching { RssStore.remove(feed.url) } }
+                        }) {
                             Icon(
                                 Icons.Filled.Delete,
                                 contentDescription = "Remove feed",

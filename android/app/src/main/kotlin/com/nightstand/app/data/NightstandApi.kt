@@ -33,7 +33,12 @@ object Api {
 
     private sealed interface Body {
         data class Text(val value: String) : Body
-        data class FilePart(val file: File, val mime: String, val fileName: String) : Body
+        data class FilePart(
+            val file: File,
+            val mime: String,
+            val fileName: String,
+            val fields: Map<String, String> = emptyMap(),
+        ) : Body
     }
 
     private suspend fun call(
@@ -57,6 +62,12 @@ object Api {
                     val boundary = "----NightstandBoundary${System.nanoTime()}"
                     conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
                     conn.outputStream.use { out ->
+                        body.fields.forEach { (key, value) ->
+                            out.write("--$boundary\r\n".toByteArray())
+                            out.write("Content-Disposition: form-data; name=\"$key\"\r\n\r\n".toByteArray())
+                            out.write(value.toByteArray())
+                            out.write("\r\n".toByteArray())
+                        }
                         out.write("--$boundary\r\n".toByteArray())
                         out.write(
                             ("Content-Disposition: form-data; name=\"file\"; filename=\"${body.fileName}\"\r\n" +
@@ -250,6 +261,120 @@ object Api {
         send("PUT", "/api/books/${enc(bookId)}/progress", body)
     }
 
+    private fun parsePaper(o: JSONObject): SavedPaper {
+        val id = o.optString("id")
+        return SavedPaper(
+            id = id,
+            title = o.optString("title"),
+            authors = o.optString("authors"),
+            published = o.optString("published"),
+            absUrl = o.optString("absUrl"),
+            fileName = id.replace("/", "_") + ".pdf",
+            summary = o.optString("summary"),
+        )
+    }
+
+    suspend fun listPapers(): List<SavedPaper> {
+        val arr = JSONArray(get("/api/papers"))
+        return List(arr.length()) { parsePaper(arr.getJSONObject(it)) }
+    }
+
+    suspend fun uploadPaper(
+        paper: SavedPaper,
+        file: File,
+        pdfUrl: String = "",
+    ): SavedPaper {
+        val fields = mutableMapOf(
+            "id" to paper.id,
+            "title" to paper.title,
+            "authors" to paper.authors,
+            "published" to paper.published,
+            "absUrl" to paper.absUrl,
+        )
+        if (paper.summary.isNotBlank()) fields["summary"] = paper.summary
+        if (pdfUrl.isNotBlank()) fields["pdfUrl"] = pdfUrl
+        val text = call("POST", "/api/papers", Body.FilePart(file, "application/pdf", file.name, fields))
+        return parsePaper(JSONObject(text))
+    }
+
+    suspend fun updatePaperMeta(id: String, title: String, authors: String, published: String): SavedPaper {
+        val body = JSONObject()
+            .put("title", title)
+            .put("authors", authors)
+            .put("published", published)
+        return parsePaper(JSONObject(send("PATCH", "/api/papers/${enc(id)}", body)))
+    }
+
+    suspend fun deletePaper(id: String) {
+        call("DELETE", "/api/papers/${enc(id)}")
+    }
+
+    suspend fun downloadPaper(id: String, dest: File, onProgress: (Float?) -> Unit = {}): File =
+        withContext(Dispatchers.IO) {
+            if (dest.exists() && dest.length() > 0) return@withContext dest
+            dest.parentFile?.mkdirs()
+            val tmp = File(dest.parentFile, dest.name + ".part")
+            val conn = url("/api/papers/${enc(id)}/file").openConnection() as HttpURLConnection
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 120_000
+            try {
+                val code = conn.responseCode
+                if (code !in 200..299) throw ApiException("download failed ($code)")
+                val total = conn.contentLengthLong
+                var read = 0L
+                conn.inputStream.use { input ->
+                    tmp.outputStream().use { output ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            output.write(buf, 0, n)
+                            read += n
+                            onProgress(if (total > 0) read.toFloat() / total else null)
+                        }
+                    }
+                }
+                if (tmp.length() == 0L) throw ApiException("the paper file is empty")
+                if (dest.exists()) dest.delete()
+                if (!tmp.renameTo(dest)) {
+                    tmp.copyTo(dest, overwrite = true)
+                    tmp.delete()
+                }
+                dest
+            } catch (e: ApiException) {
+                tmp.delete()
+                throw e
+            } catch (e: Exception) {
+                tmp.delete()
+                throw ApiException(e.message ?: "could not download the paper")
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+    private fun parseFeed(o: JSONObject) = RssFeed(
+        url = o.optString("url"),
+        title = o.optString("title"),
+        scrapeFull = o.optBoolean("scrapeFull", false),
+    )
+
+    suspend fun listFeeds(): List<RssFeed> {
+        val arr = JSONArray(get("/api/feeds"))
+        return List(arr.length()) { parseFeed(arr.getJSONObject(it)) }
+    }
+
+    suspend fun saveFeed(feed: RssFeed): RssFeed {
+        val body = JSONObject()
+            .put("url", feed.url)
+            .put("title", feed.title)
+            .put("scrapeFull", feed.scrapeFull)
+        return parseFeed(JSONObject(send("POST", "/api/feeds", body)))
+    }
+
+    suspend fun deleteFeed(url: String) {
+        call("DELETE", "/api/feeds?url=${enc(url)}")
+    }
+
     suspend fun downloadBook(book: Book, dest: File, onProgress: (Float?) -> Unit): File = withContext(Dispatchers.IO) {
         if (dest.exists() && dest.length() > 0) return@withContext dest
         dest.parentFile?.mkdirs()
@@ -314,15 +439,66 @@ object Api {
         return body.optInt("page", page) to results
     }
 
-    suspend fun importResult(result: SearchResult): Book {
-        val body = JSONObject()
-            .put("mirror", result.mirror)
-            .put("md5", result.md5)
-            .put("title", result.title)
-            .put("author", result.author)
-            .put("format", result.format)
-        return parseBook(JSONObject(send("POST", "/api/import", body)))
-    }
+    suspend fun importResult(result: SearchResult, onProgress: (Float?) -> Unit = {}): Book =
+        withContext(Dispatchers.IO) {
+            if (baseUrl.isBlank()) throw ApiException("No server address set")
+            val body = JSONObject()
+                .put("mirror", result.mirror)
+                .put("md5", result.md5)
+                .put("title", result.title)
+                .put("author", result.author)
+                .put("format", result.format)
+            val conn = url("/api/import/stream").openConnection() as HttpURLConnection
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 300_000
+            conn.setRequestProperty("Content-Type", "application/json")
+            conn.setRequestProperty("Accept", "application/x-ndjson")
+            try {
+                conn.doOutput = true
+                conn.outputStream.use { it.write(body.toString().toByteArray()) }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    val text = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    val message = runCatching { JSONObject(text).optString("error") }
+                        .getOrNull()?.takeIf { it.isNotBlank() } ?: "request failed ($code)"
+                    throw ApiException(message)
+                }
+                var book: Book? = null
+                conn.inputStream.bufferedReader().use { reader ->
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isBlank()) continue
+                        val event = JSONObject(line)
+                        when (event.optString("type")) {
+                            "progress" -> {
+                                val total = event.optLong("total", -1L)
+                                val loaded = event.optLong("loaded", 0L)
+                                val fraction = if (total > 0L) {
+                                    (loaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                                } else {
+                                    null
+                                }
+                                withContext(Dispatchers.Main) { onProgress(fraction) }
+                            }
+                            "done" -> book = parseBook(event.getJSONObject("book"))
+                            "error" -> throw ApiException(
+                                event.optString("message").ifBlank { "the import failed" },
+                            )
+                        }
+                    }
+                }
+                book ?: throw ApiException("the import ended without a book")
+            } catch (e: ApiException) {
+                throw e
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                throw ApiException(e.message ?: "could not reach the server")
+            } finally {
+                conn.disconnect()
+            }
+        }
 
     private fun parseBrowse(text: String): BrowsePage {
         val body = JSONObject(text)
