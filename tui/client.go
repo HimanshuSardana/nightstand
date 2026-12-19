@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
@@ -131,12 +133,13 @@ type ChapterResponse struct {
 }
 
 type ArxivPaper struct {
-	ID        string
-	Title     string
-	Authors   string
-	Published string
-	Summary   string
-	PDFURL    string
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Authors   string `json:"authors"`
+	Published string `json:"published"`
+	Summary   string `json:"summary"`
+	PDFURL    string `json:"pdfUrl"`
+	FileURL   string `json:"fileUrl"`
 }
 
 type Client struct {
@@ -161,19 +164,34 @@ func (c *Client) urlFor(path string) string {
 }
 
 func (c *Client) getJSON(ctx context.Context, path string, out any) error {
+	return c.doJSON(ctx, http.MethodGet, path, nil, out)
+}
+
+func (c *Client) doJSON(ctx context.Context, method, path string, payload any, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.urlFor(path), nil)
+	var body io.Reader
+	if payload != nil {
+		data, err := json.Marshal(payload)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(data)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.urlFor(path), body)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return fmt.Errorf("could not reach the server: %w", err)
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
 		return err
 	}
@@ -181,13 +199,93 @@ func (c *Client) getJSON(ctx context.Context, path string, out any) error {
 		var msg struct {
 			Error string `json:"error"`
 		}
-		if json.Unmarshal(body, &msg) == nil && msg.Error != "" {
+		if json.Unmarshal(data, &msg) == nil && msg.Error != "" {
 			return errors.New(msg.Error)
 		}
 		return fmt.Errorf("server answered %s", resp.Status)
 	}
-	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("unexpected server response: %w", err)
+	if out != nil && len(data) > 0 {
+		if err := json.Unmarshal(data, out); err != nil {
+			return fmt.Errorf("unexpected server response: %w", err)
+		}
+	}
+	return nil
+}
+
+func (c *Client) ListPapers(ctx context.Context) ([]ArxivPaper, error) {
+	var papers []ArxivPaper
+	err := c.getJSON(ctx, "/api/papers", &papers)
+	return papers, err
+}
+
+func (c *Client) ListFeeds(ctx context.Context) ([]Feed, error) {
+	var feeds []Feed
+	err := c.getJSON(ctx, "/api/feeds", &feeds)
+	return feeds, err
+}
+
+func (c *Client) SaveFeed(ctx context.Context, feed Feed) (Feed, error) {
+	var saved Feed
+	err := c.doJSON(ctx, http.MethodPost, "/api/feeds", feed, &saved)
+	return saved, err
+}
+
+func (c *Client) DeleteFeed(ctx context.Context, feedURL string) error {
+	return c.doJSON(ctx, http.MethodDelete, "/api/feeds?url="+url.QueryEscape(feedURL), nil, nil)
+}
+
+func (c *Client) UploadPaper(ctx context.Context, p ArxivPaper, path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	fields := map[string]string{
+		"id":        p.ID,
+		"title":     p.Title,
+		"authors":   p.Authors,
+		"summary":   p.Summary,
+		"published": p.Published,
+		"absUrl":    "https://arxiv.org/abs/" + p.ID,
+		"pdfUrl":    p.PDFURL,
+	}
+	for k, v := range fields {
+		if err := mw.WriteField(k, v); err != nil {
+			return err
+		}
+	}
+	part, err := mw.CreateFormFile("file", safeFilePart(p.ID)+".pdf")
+	if err != nil {
+		return err
+	}
+	if _, err := part.Write(data); err != nil {
+		return err
+	}
+	if err := mw.Close(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.urlFor("/api/papers"), &body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("could not reach the server: %w", err)
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var msg struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(respBody, &msg) == nil && msg.Error != "" {
+			return errors.New(msg.Error)
+		}
+		return fmt.Errorf("server answered %s", resp.Status)
 	}
 	return nil
 }

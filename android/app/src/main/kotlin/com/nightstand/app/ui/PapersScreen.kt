@@ -81,16 +81,19 @@ fun PapersScreen(
     val downloading = remember { mutableStateMapOf<String, Float?>() }
 
     LaunchedEffect(Unit) {
+        PapersStore.refresh()
         val missing = PapersStore.entries.filter { it.title == it.id }.map { it.id }
         if (missing.isNotEmpty()) {
             val papers = runCatching { ArxivApi.fetchByIds(missing) }.getOrDefault(emptyMap())
             papers.values.forEach { paper ->
-                PapersStore.updateMeta(
-                    paper.id,
-                    paper.title,
-                    paper.authors.take(3).joinToString(", "),
-                    paper.published,
-                )
+                runCatching {
+                    PapersStore.updateMeta(
+                        paper.id,
+                        paper.title,
+                        paper.authors.take(3).joinToString(", "),
+                        paper.published,
+                    )
+                }
             }
         }
     }
@@ -128,7 +131,7 @@ fun PapersScreen(
                         scope.launch { downloading[paper.id] = progress }
                     }
                 }
-                PapersStore.save(paper, file.name)
+                PapersStore.save(paper, file)
                 onOpenPdf(file, paper.title)
             } catch (e: Exception) {
                 failure = e.message ?: "the download failed"
@@ -180,8 +183,26 @@ fun PapersScreen(
                         items(saved, key = { it.id }) { entry ->
                             SavedPaperRow(
                                 entry = entry,
-                                onOpen = { onOpenPdf(PapersStore.fileFor(entry), entry.title) },
-                                onDelete = { PapersStore.remove(entry.id) },
+                                onOpen = {
+                                    if (!downloading.containsKey(entry.id)) {
+                                        downloading[entry.id] = null
+                                        scope.launch {
+                                            try {
+                                                val file = PapersStore.ensureFile(entry)
+                                                onOpenPdf(file, entry.title)
+                                            } catch (e: Exception) {
+                                                failure = e.message ?: "the download failed"
+                                            } finally {
+                                                downloading.remove(entry.id)
+                                            }
+                                        }
+                                    }
+                                },
+                                onDelete = {
+                                    scope.launch {
+                                        runCatching { PapersStore.remove(entry.id) }
+                                    }
+                                },
                             )
                         }
                     }

@@ -19,7 +19,7 @@ var (
 	ErrDuplicate = errors.New("book already exists")
 )
 
-const schemaVersion = 3
+const schemaVersion = 4
 
 // sqliteConstraintUnique is SQLITE_CONSTRAINT_UNIQUE.
 const sqliteConstraintUnique = 2067
@@ -50,7 +50,7 @@ type Store struct {
 }
 
 func Open(dir string) (*Store, error) {
-	for _, sub := range []string{"books", "covers"} {
+	for _, sub := range []string{"books", "covers", "papers"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
 			return nil, err
 		}
@@ -162,6 +162,28 @@ create table if not exists manga_chapters (
 	unique (series_id, source_chapter_id)
 );
 create index if not exists manga_chapters_series on manga_chapters (series_id, number desc);
+`},
+	{4, `
+create table if not exists papers (
+	id          text primary key,
+	title       text not null,
+	authors     text not null default '',
+	summary     text not null default '',
+	published   text not null default '',
+	abs_url     text not null default '',
+	pdf_url     text not null default '',
+	size        integer not null default 0,
+	created_at  integer not null,
+	updated_at  integer not null
+);
+create index if not exists papers_created_at on papers (created_at desc);
+create table if not exists feeds (
+	url          text primary key,
+	title        text not null default '',
+	scrape_full  integer not null default 0,
+	created_at   integer not null,
+	updated_at   integer not null
+);
 `},
 }
 

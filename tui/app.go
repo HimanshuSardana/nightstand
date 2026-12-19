@@ -77,6 +77,7 @@ type App struct {
 	papers        []ArxivPaper
 	paperSel      int
 	paperScroll   int
+	feeds         []Feed
 	posts         []FeedPost
 	feedFilter    string
 	postSel       int
@@ -308,17 +309,29 @@ func (a *App) start() {
 	a.busy = true
 	a.setStatus("Loading your nightstand…")
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
+		if len(a.cfg.Feeds) > 0 {
+			migrated := true
+			for _, feed := range a.cfg.Feeds {
+				if _, err := a.client.SaveFeed(ctx, feed); err != nil {
+					migrated = false
+					break
+				}
+			}
+			if migrated {
+				a.cfg.Feeds = nil
+				_ = saveConfig(a.configPath, a.cfg)
+			}
+		}
 		books, bookErr := a.client.ListBooks(ctx)
 		series, seriesErr := a.client.ListSeries(ctx)
+		feeds, feedsErr := a.client.ListFeeds(ctx)
+		papers, papersErr := a.client.ListPapers(ctx)
 		a.post(func() {
 			a.busy = false
-			if bookErr != nil && seriesErr != nil {
+			if bookErr != nil && seriesErr != nil && feedsErr != nil && papersErr != nil {
 				a.setError("Could not reach " + a.client.BaseURL() + ": " + bookErr.Error())
-				if len(a.cfg.Feeds) > 0 {
-					a.refreshFeeds()
-				}
 				return
 			}
 			if bookErr == nil {
@@ -332,15 +345,26 @@ func (a *App) start() {
 				a.series = series
 				a.seriesSel, a.seriesScroll = 0, 0
 			}
+			if feedsErr == nil {
+				a.feeds = feeds
+			}
+			if papersErr == nil {
+				a.papers = papers
+				a.paperSel, a.paperScroll = 0, 0
+			}
 			switch {
 			case bookErr != nil:
 				a.setError("Books: " + bookErr.Error())
 			case seriesErr != nil:
 				a.setError("Manga: " + seriesErr.Error())
+			case feedsErr != nil:
+				a.setError("Feeds: " + feedsErr.Error())
+			case papersErr != nil:
+				a.setError("Papers: " + papersErr.Error())
 			default:
 				a.setStatus("")
 			}
-			if len(a.cfg.Feeds) > 0 {
+			if len(a.feeds) > 0 {
 				a.refreshFeeds()
 			}
 		})
@@ -449,11 +473,38 @@ func (a *App) refreshCurrent() {
 		if strings.TrimSpace(a.paperQuery) != "" {
 			a.searchArxiv(a.paperQuery)
 		} else {
-			a.setStatus("Press / to search arXiv")
+			a.loadPapers()
 		}
 	case viewFeeds:
 		a.refreshFeeds()
 	}
+}
+
+func (a *App) loadPapers() {
+	if a.busy {
+		return
+	}
+	a.busy = true
+	a.setStatus("Loading saved papers…")
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		papers, err := a.client.ListPapers(ctx)
+		a.post(func() {
+			a.busy = false
+			if err != nil {
+				a.setError("Papers: " + err.Error())
+				return
+			}
+			a.papers = papers
+			a.paperSel = clampInt(a.paperSel, 0, maxInt(0, len(a.papers)-1))
+			if len(papers) == 0 {
+				a.setStatus("No saved papers · press / to search arXiv")
+			} else {
+				a.setStatus(fmt.Sprintf("%d saved papers · press / to search arXiv", len(papers)))
+			}
+		})
+	}()
 }
 
 func (a *App) searchArxiv(query string) {
@@ -649,7 +700,8 @@ func (a *App) openChapter(ch MangaChapter) {
 
 func (a *App) openPaper(p ArxivPaper) {
 	dest := filepath.Join(a.cacheDir, "papers", safeFilePart(p.ID)+".pdf")
-	if fileExists(dest) {
+	needsSave := p.FileURL == ""
+	if fileExists(dest) && !needsSave {
 		a.openInZathura(dest, 0)
 		return
 	}
@@ -659,19 +711,37 @@ func (a *App) openPaper(p ArxivPaper) {
 	a.busy = true
 	a.setStatus("Downloading paper PDF…")
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 		defer cancel()
-		err := a.client.Download(ctx, p.PDFURL, dest, func(done, total int64) {
+		var err error
+		if !fileExists(dest) {
+			source := p.FileURL
+			if source == "" {
+				source = p.PDFURL
+			}
+			if source == "" {
+				source = "https://arxiv.org/pdf/" + p.ID + ".pdf"
+			}
+			err = a.client.Download(ctx, source, dest, func(done, total int64) {
+				a.post(func() {
+					if a.busy {
+						if total > 0 {
+							a.setStatus(fmt.Sprintf("Downloading paper · %s/%s", humanBytes(done), humanBytes(total)))
+						} else {
+							a.setStatus("Downloading paper · " + humanBytes(done))
+						}
+					}
+				})
+			})
+		}
+		if err == nil && needsSave {
 			a.post(func() {
 				if a.busy {
-					if total > 0 {
-						a.setStatus(fmt.Sprintf("Downloading paper · %s/%s", humanBytes(done), humanBytes(total)))
-					} else {
-						a.setStatus("Downloading paper · " + humanBytes(done))
-					}
+					a.setStatus("Saving paper to the server…")
 				}
 			})
-		})
+			err = a.client.UploadPaper(ctx, p, dest)
+		}
 		a.post(func() {
 			a.busy = false
 			if err != nil {
@@ -687,7 +757,7 @@ func (a *App) refreshFeeds() {
 	if a.busy {
 		return
 	}
-	feeds := append([]Feed(nil), a.cfg.Feeds...)
+	feeds := append([]Feed(nil), a.feeds...)
 	if len(feeds) == 0 {
 		a.posts = nil
 		a.setStatus("No feeds yet · press a to add one")
@@ -711,7 +781,12 @@ func (a *App) refreshFeeds() {
 				continue
 			}
 			if title != "" {
-				updated[i].Title = title
+				if title != updated[i].Title {
+					updated[i].Title = title
+					if saved, saveErr := a.client.SaveFeed(ctx, updated[i]); saveErr == nil {
+						updated[i] = saved
+					}
+				}
 				for _, post := range posts {
 					post.FeedTitle = title
 					all = append(all, post)
@@ -720,8 +795,7 @@ func (a *App) refreshFeeds() {
 		}
 		a.post(func() {
 			a.busy = false
-			a.cfg.Feeds = updated
-			_ = saveConfig(a.configPath, a.cfg)
+			a.feeds = updated
 			a.posts = all
 			a.postSel = clampInt(a.postSel, 0, maxInt(0, len(a.posts)-1))
 			switch {
@@ -746,7 +820,7 @@ func (a *App) addFeed(rawURL string) {
 		a.setError("Feed URL must start with http:// or https://")
 		return
 	}
-	for _, f := range a.cfg.Feeds {
+	for _, f := range a.feeds {
 		if f.URL == rawURL {
 			a.setStatus("That feed is already subscribed")
 			return
@@ -761,20 +835,20 @@ func (a *App) addFeed(rawURL string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		title, posts, err := FetchFeed(ctx, rawURL)
+		var saved Feed
+		if err == nil {
+			if title == "" {
+				title = rawURL
+			}
+			saved, err = a.client.SaveFeed(ctx, Feed{URL: rawURL, Title: title})
+		}
 		a.post(func() {
 			a.busy = false
 			if err != nil {
 				a.setError("Feed: " + err.Error())
 				return
 			}
-			if title == "" {
-				title = rawURL
-			}
-			a.cfg.Feeds = append(a.cfg.Feeds, Feed{URL: rawURL, Title: title})
-			if err := saveConfig(a.configPath, a.cfg); err != nil {
-				a.setError("Could not save feed: " + err.Error())
-				return
-			}
+			a.feeds = append(a.feeds, saved)
 			for _, post := range posts {
 				post.FeedTitle = title
 				a.posts = append(a.posts, post)

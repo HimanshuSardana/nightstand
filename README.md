@@ -26,8 +26,9 @@ One binary. No database server, no accounts, no cloud.
 - **Android app** (`android/`): native shelf, AndroidX PdfView PDF reader,
   hand-written EPUB reader, synced progress/highlights, TTS narration with
   word highlighting, manga chapters streamed as progressively built PDFs,
-  arXiv Papers, and RSS Feeds with article scraping and KaTeX math. Includes
-  an e-reader mode (monochrome, square, unanimated, Kindle-style tap zones).
+  saved arXiv Papers and RSS subscriptions (both persisted server-side), with
+  article scraping and KaTeX math. Includes an e-reader mode (monochrome,
+  square, unanimated, Kindle-style tap zones).
 - **Desktop TUI** (`tui/`): terminal UI (Go + tcell) for books, followed manga,
   arXiv papers, and RSS/Atom feeds, opening everything in zathura. PDFs open
   directly, EPUBs and feed articles convert with pandoc + typst, and manga pages
@@ -92,4 +93,4 @@ by hand on a device.
   narrate.
 - Manga is streamed, not downloaded (the Android app caches built chapter
   PDFs on-device under a 150 MB cap), so reading needs the network.
-- Schema is versioned with `PRAGMA user_version` (currently 3).
+- Schema is versioned with `PRAGMA user_version` (currently 4).

@@ -35,8 +35,8 @@ data class RssPost(
 )
 
 /**
- * Device-local feed subscriptions. Kept on the phone (like other settings)
- * so feeds work without any server round-trip.
+ * Feed subscriptions, stored on the Nightstand server with a local cache so
+ * the list still renders offline.
  */
 object RssStore {
     private lateinit var prefs: SharedPreferences
@@ -62,19 +62,45 @@ object RssStore {
         prefs.edit().putString("feeds", arr.toString()).apply()
     }
 
-    fun add(feed: RssFeed) {
+    suspend fun refresh() {
+        try {
+            val migrated = prefs.getBoolean("synced", false)
+            if (!migrated) {
+                for (feed in feeds) {
+                    withContext(Dispatchers.IO) { Api.saveFeed(feed) }
+                }
+            }
+            val remote = withContext(Dispatchers.IO) { Api.listFeeds() }
+            feeds = remote
+            persist()
+            if (!migrated) prefs.edit().putBoolean("synced", true).apply()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun add(feed: RssFeed) {
         if (feeds.any { it.url == feed.url }) return
-        feeds = feeds + feed
+        val saved = withContext(Dispatchers.IO) { Api.saveFeed(feed) }
+        feeds = feeds + saved
         persist()
     }
 
-    fun remove(url: String) {
+    suspend fun remove(url: String) {
+        withContext(Dispatchers.IO) { Api.deleteFeed(url) }
         feeds = feeds.filterNot { it.url == url }
         persist()
     }
 
-    fun rename(url: String, title: String) {
-        feeds = feeds.map { if (it.url == url) it.copy(title = title) else it }
+    suspend fun rename(url: String, title: String) {
+        val existing = feeds.firstOrNull { it.url == url } ?: RssFeed(url, title)
+        val saved = withContext(Dispatchers.IO) { Api.saveFeed(existing.copy(title = title)) }
+        feeds = if (feeds.any { it.url == url }) {
+            feeds.map { if (it.url == url) saved else it }
+        } else {
+            feeds + saved
+        }
         persist()
     }
 }

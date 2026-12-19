@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -76,6 +77,7 @@ fun SearchBooksScreen(onBookAdded: () -> Unit) {
     var loading by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     var importingId by remember { mutableStateOf<String?>(null) }
+    var importProgress by remember { mutableStateOf<Float?>(null) }
     var searchNonce by remember { mutableIntStateOf(0) }
     var page by remember { mutableIntStateOf(1) }
     var loadingMore by remember { mutableStateOf(false) }
@@ -182,18 +184,22 @@ fun SearchBooksScreen(onBookAdded: () -> Unit) {
                     SearchResultRow(
                         result = result,
                         busy = importingId == result.md5,
+                        progress = if (importingId == result.md5) importProgress else null,
                         enabled = importingId == null,
                         onImport = {
                             importingId = result.md5
+                            importProgress = 0f
                             failure = null
                             scope.launch {
                                 try {
-                                    Api.importResult(result)
+                                    Api.importResult(result) { progress -> importProgress = progress }
                                     importingId = null
+                                    importProgress = null
                                     onBookAdded()
                                 } catch (e: Exception) {
                                     failure = e.message ?: "the import failed"
                                     importingId = null
+                                    importProgress = null
                                 }
                             }
                         },
@@ -238,6 +244,7 @@ fun SearchBooksScreen(onBookAdded: () -> Unit) {
 private fun SearchResultRow(
     result: SearchResult,
     busy: Boolean,
+    progress: Float?,
     enabled: Boolean,
     onImport: () -> Unit,
 ) {
@@ -268,11 +275,37 @@ private fun SearchResultRow(
             }
         }
         Spacer(Modifier.height(8.dp))
+        val canImport = enabled && result.mirror.isNotBlank() && result.md5.isNotBlank()
         OutlinedButton(
-            onClick = onImport,
-            enabled = enabled && result.mirror.isNotBlank() && result.md5.isNotBlank(),
+            onClick = { if (!busy && canImport) onImport() },
+            enabled = busy || canImport,
+            contentPadding = PaddingValues(0.dp),
+            modifier = Modifier.width(96.dp),
         ) {
-            Text(if (busy) "Importing…" else "Import")
+            Box(
+                modifier = Modifier.fillMaxWidth().height(40.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (busy) {
+                    val filled = (progress ?: 0f).coerceIn(0f, 1f)
+                    if (filled > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .height(40.dp)
+                                .fillMaxWidth(filled)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                        )
+                    }
+                    Text(
+                        if (progress != null) "${(filled * 100).toInt()}%" else "Importing",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                    )
+                } else {
+                    Text("Import", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+            }
         }
     }
 }

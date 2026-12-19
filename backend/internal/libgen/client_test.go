@@ -65,6 +65,18 @@ func fakeLibrary(t *testing.T) *httptest.Server {
 		if cookie, err := r.Cookie("covers"); err != nil || cookie.Value != "on" {
 			t.Errorf("covers cookie missing: %v", err)
 		}
+		topics := r.URL.Query()["topics[]"]
+		for _, want := range []string{"l", "f"} {
+			found := false
+			for _, topic := range topics {
+				if topic == want {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("search topics = %v, missing %q (Fiction books live outside Libgen)", topics, want)
+			}
+		}
 		_, _ = io.WriteString(w, searchPage)
 	})
 	mux.HandleFunc("/ads.php", func(w http.ResponseWriter, r *http.Request) {

@@ -261,7 +261,7 @@ func (a *App) listTitle() string {
 		if a.paperQuery != "" {
 			return fmt.Sprintf("arXiv · %s", a.paperQuery)
 		}
-		return "arXiv"
+		return fmt.Sprintf("Papers · %d", len(a.papers))
 	default:
 		if a.feedFilter != "" {
 			return fmt.Sprintf("Feeds · %d/%d", len(a.filteredPosts()), len(a.posts))
@@ -388,11 +388,15 @@ func (a *App) currentItems() ([]listItem, *int, *int, string) {
 		}
 		if len(a.papers) == 0 {
 			if a.busy {
-				empty = "Searching arXiv…"
+				if a.paperQuery != "" {
+					empty = "Searching arXiv…"
+				} else {
+					empty = "Loading saved papers…"
+				}
 			} else if a.paperQuery != "" {
 				empty = fmt.Sprintf("No papers found for “%s”", a.paperQuery)
 			} else {
-				empty = "Press / to search arXiv"
+				empty = "No saved papers · press / to search arXiv"
 			}
 		}
 		return items, &a.paperSel, &a.paperScroll, empty
@@ -409,7 +413,7 @@ func (a *App) currentItems() ([]listItem, *int, *int, string) {
 		if len(a.posts) == 0 {
 			if a.busy {
 				empty = "Loading feeds…"
-			} else if len(a.cfg.Feeds) == 0 {
+			} else if len(a.feeds) == 0 {
 				empty = "No feeds yet · press a to add one"
 			} else {
 				empty = "No articles loaded · press r to refresh"
@@ -869,27 +873,29 @@ func (a *App) drawEmptyDetails(c *canvas, x, y, w, h int, view viewKind) {
 			lines = []string{"Press Esc to go back to the series list, or r to refresh."}
 		}
 	case viewPapers:
-		if a.busy {
+		if a.busy && a.paperQuery != "" {
 			heading = "Searching arXiv…"
 			lines = []string{"Query: " + a.paperQuery}
+		} else if a.busy {
+			heading = "Loading saved papers…"
 		} else if a.paperQuery != "" {
 			heading = "No papers found"
 			lines = []string{"Try a broader query or clear the search with /."}
 		} else {
-			heading = "Search arXiv"
+			heading = "No saved papers"
 			lines = []string{
-				"Press / to search by title, abstract, author, or category.",
+				"Press / to search arXiv by title, abstract, author, or category.",
 				"",
 				"Examples:  transformer   ·   cat:cs.AI   ·   attention",
 				"",
-				"Selected papers download as PDFs and open in zathura.",
+				"Opened papers are saved to your Nightstand server.",
 			}
 		}
 	default:
 		if a.busy {
 			heading = "Loading feeds…"
-			lines = []string{fmt.Sprintf("%d subscribed feeds", len(a.cfg.Feeds))}
-		} else if len(a.cfg.Feeds) == 0 {
+			lines = []string{fmt.Sprintf("%d subscribed feeds", len(a.feeds))}
+		} else if len(a.feeds) == 0 {
 			heading = "No feeds yet"
 			lines = []string{
 				"Press a to add an RSS or Atom feed URL.",
@@ -897,7 +903,7 @@ func (a *App) drawEmptyDetails(c *canvas, x, y, w, h int, view viewKind) {
 				"Articles are fetched here, rendered as a PDF with pandoc,",
 				"and opened in zathura.",
 				"",
-				"Feeds live in ~/.config/nightstand-tui/config.json.",
+				"Feeds are saved on your Nightstand server.",
 			}
 		} else if a.feedFilter != "" {
 			heading = "No articles match"

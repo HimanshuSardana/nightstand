@@ -91,7 +91,9 @@ func (c *Client) searchAt(ctx context.Context, mirror, query string, page int) (
 	for _, object := range []string{"f", "e", "s", "a", "p", "w"} {
 		params.Add("objects[]", object)
 	}
-	params.Add("topics[]", "l")
+	for _, topic := range []string{"l", "c", "f", "a", "m", "r", "s"} {
+		params.Add("topics[]", topic)
+	}
 	params.Set("filesuns", "all")
 	params.Set("page", fmt.Sprint(page))
 
@@ -180,21 +182,28 @@ func (c *Client) Resolve(ctx context.Context, result Result) (string, error) {
 
 // Open fetches a resolved download, with the headers the cdn insists on.
 func (c *Client) Open(ctx context.Context, downloadURL string) (io.ReadCloser, error) {
+	body, _, err := c.OpenWithSize(ctx, downloadURL)
+	return body, err
+}
+
+// OpenWithSize is Open, also reporting the Content-Length when the cdn sends
+// one so callers can show download progress.
+func (c *Client) OpenWithSize(ctx context.Context, downloadURL string) (io.ReadCloser, int64, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, downloadURL, nil)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	request.Header.Set("User-Agent", userAgent)
 	request.Header.Set("Referer", "https://libgen.li/")
 	response, err := c.Download.Do(request)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if response.StatusCode != http.StatusOK {
 		_ = response.Body.Close()
-		return nil, fmt.Errorf("the download answered %d", response.StatusCode)
+		return nil, 0, fmt.Errorf("the download answered %d", response.StatusCode)
 	}
-	return response.Body, nil
+	return response.Body, response.ContentLength, nil
 }
 
 // Allowed reports whether a url belongs to a mirror or its cdn, so a client

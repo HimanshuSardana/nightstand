@@ -70,8 +70,19 @@ func New(st *store.Store, web fs.FS, maxUpload int64, options ...Option) http.Ha
 	mux.HandleFunc("DELETE /api/highlights/{id}", s.deleteHighlight)
 	mux.HandleFunc("GET /api/search", s.searchBooks)
 	mux.HandleFunc("POST /api/import", s.importBook)
+	mux.HandleFunc("POST /api/import/stream", s.importBookStream)
 	mux.HandleFunc("GET /api/books/{id}/progress", s.getProgress)
 	mux.HandleFunc("PUT /api/books/{id}/progress", s.putProgress)
+	mux.HandleFunc("GET /api/papers", s.listPapers)
+	mux.HandleFunc("POST /api/papers", s.uploadPaper)
+	mux.HandleFunc("GET /api/papers/{id}", s.getPaper)
+	mux.HandleFunc("PATCH /api/papers/{id}", s.patchPaper)
+	mux.HandleFunc("DELETE /api/papers/{id}", s.deletePaper)
+	mux.HandleFunc("GET /api/papers/{id}/file", s.paperFile)
+	mux.HandleFunc("GET /api/feeds", s.listFeeds)
+	mux.HandleFunc("POST /api/feeds", s.saveFeed)
+	mux.HandleFunc("PATCH /api/feeds", s.patchFeed)
+	mux.HandleFunc("DELETE /api/feeds", s.deleteFeed)
 	// Manga via Weeb Central (Go port of the Keiyoushi Mihon extension).
 	mux.HandleFunc("GET /api/manga/popular", s.mangaPopular)
 	mux.HandleFunc("GET /api/manga/latest", s.mangaLatest)
@@ -241,10 +252,42 @@ func (s *Server) uploadBook(w http.ResponseWriter, r *http.Request) {
 // saveUpload streams a book to a temp file, hashes it, reads its metadata and
 // files it. An upload and an import differ only in where the bytes come from.
 func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request, body io.Reader, filename string) {
+	book, err := s.saveUploadBook(r, body, filename, -1, nil)
+	if err != nil {
+		s.writeUploadError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, newBookJSON(book))
+}
+
+type uploadHTTPError struct {
+	status  int
+	message string
+}
+
+func (e *uploadHTTPError) Error() string { return e.message }
+
+func (s *Server) writeUploadError(w http.ResponseWriter, err error) {
+	var ue *uploadHTTPError
+	if errors.As(err, &ue) {
+		writeError(w, ue.status, ue.message)
+		return
+	}
+	s.fail(w, err)
+}
+
+func (s *Server) uploadStreamError(err error) error {
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		return &uploadHTTPError{http.StatusRequestEntityTooLarge, fmt.Sprintf("file exceeds %d bytes", s.maxUpload)}
+	}
+	return &uploadHTTPError{http.StatusBadRequest, "upload failed: " + err.Error()}
+}
+
+func (s *Server) saveUploadBook(r *http.Request, body io.Reader, filename string, total int64, onProgress func(loaded, total int64)) (store.Book, error) {
 	tmp, err := s.store.TempFile()
 	if err != nil {
-		s.fail(w, err)
-		return
+		return store.Book{}, err
 	}
 	keepTemp := false
 	defer func() {
@@ -255,18 +298,33 @@ func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request, body io.Read
 	}()
 
 	hash := sha256.New()
-	size, err := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(body, s.maxUpload+1))
-	if err != nil {
-		s.uploadError(w, err)
-		return
+	limited := io.LimitReader(body, s.maxUpload+1)
+	buf := make([]byte, 64*1024)
+	var size int64
+	for {
+		n, readErr := limited.Read(buf)
+		if n > 0 {
+			if _, err := tmp.Write(buf[:n]); err != nil {
+				return store.Book{}, err
+			}
+			_, _ = hash.Write(buf[:n])
+			size += int64(n)
+			if onProgress != nil {
+				onProgress(size, total)
+			}
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return store.Book{}, s.uploadStreamError(readErr)
+		}
 	}
 	if size > s.maxUpload {
-		writeError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file exceeds %d bytes", s.maxUpload))
-		return
+		return store.Book{}, &uploadHTTPError{http.StatusRequestEntityTooLarge, fmt.Sprintf("file exceeds %d bytes", s.maxUpload)}
 	}
 	if size == 0 {
-		writeError(w, http.StatusBadRequest, "empty file")
-		return
+		return store.Book{}, &uploadHTTPError{http.StatusBadRequest, "empty file"}
 	}
 
 	name := filepath.Base(filename)
@@ -274,11 +332,9 @@ func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request, body io.Read
 	meta, err := ebook.Inspect(tmp, size, fallbackTitle)
 	if err != nil {
 		if errors.Is(err, ebook.ErrUnsupported) {
-			writeError(w, http.StatusUnsupportedMediaType, "only PDF and EPUB files are supported")
-			return
+			return store.Book{}, &uploadHTTPError{http.StatusUnsupportedMediaType, "only PDF and EPUB files are supported"}
 		}
-		s.fail(w, err)
-		return
+		return store.Book{}, err
 	}
 
 	book := store.Book{
@@ -293,16 +349,13 @@ func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request, body io.Read
 	}
 	if err := s.store.Add(r.Context(), &book); err != nil {
 		if errors.Is(err, store.ErrDuplicate) {
-			writeError(w, http.StatusConflict, "this book is already in the library")
-			return
+			return store.Book{}, &uploadHTTPError{http.StatusConflict, "this book is already in the library"}
 		}
-		s.fail(w, err)
-		return
+		return store.Book{}, err
 	}
 	if err := os.Rename(tmp.Name(), s.store.BookPath(book)); err != nil {
 		_ = s.store.Delete(r.Context(), book.ID)
-		s.fail(w, err)
-		return
+		return store.Book{}, err
 	}
 	keepTemp = true
 	if len(meta.Cover) > 0 {
@@ -310,9 +363,8 @@ func (s *Server) saveUpload(w http.ResponseWriter, r *http.Request, body io.Read
 			log.Printf("write cover for %s: %v", book.ID, err)
 		}
 	}
-	writeJSON(w, http.StatusCreated, newBookJSON(book))
+	return book, nil
 }
-
 func (s *Server) bookFile(w http.ResponseWriter, r *http.Request) {
 	if name := r.PathValue("name"); name != "file" && !strings.HasPrefix(name, "file.") {
 		writeError(w, http.StatusNotFound, "not found")

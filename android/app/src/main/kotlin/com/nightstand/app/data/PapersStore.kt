@@ -4,6 +4,9 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -15,12 +18,12 @@ data class SavedPaper(
     val published: String,
     val absUrl: String,
     val fileName: String,
+    val summary: String = "",
 )
 
 /**
- * Papers downloaded on this device, newest first. Persisted locally;
- * entries for files downloaded before this store existed are seeded
- * from the papers directory on first init.
+ * Saved papers, backed by the Nightstand server. Metadata is cached locally so
+ * the shelf is visible offline; PDFs stay in the files dir as a read cache.
  */
 object PapersStore {
     private lateinit var prefs: SharedPreferences
@@ -45,6 +48,7 @@ object PapersStore {
                         published = o.optString("published"),
                         absUrl = o.optString("absUrl"),
                         fileName = o.optString("fileName"),
+                        summary = o.optString("summary"),
                     )
                 }.filter { it.id.isNotBlank() && it.fileName.isNotBlank() }
             }.getOrDefault(emptyList())
@@ -66,9 +70,7 @@ object PapersStore {
                     fileName = name,
                 )
             }
-        entries = (loaded.filter { it.fileName in existingFiles } + seeded)
-            .distinctBy { it.id }
-        persist()
+        entries = (loaded + seeded).distinctBy { it.id }
     }
 
     private fun persist() {
@@ -81,37 +83,81 @@ object PapersStore {
                     .put("authors", it.authors)
                     .put("published", it.published)
                     .put("absUrl", it.absUrl)
-                    .put("fileName", it.fileName),
+                    .put("fileName", it.fileName)
+                    .put("summary", it.summary),
             )
         }
         prefs.edit().putString("saved", arr.toString()).apply()
     }
 
-    fun save(paper: ArxivPaper, fileName: String) {
-        val entry = SavedPaper(
+    suspend fun refresh() {
+        try {
+            var remote = withContext(Dispatchers.IO) { Api.listPapers() }
+            val remoteIds = remote.map { it.id }.toSet()
+            val localOnly = entries.filter { entry ->
+                entry.id !in remoteIds && File(papersDir, entry.fileName).let { it.exists() && it.length() > 0 }
+            }
+            var uploaded = false
+            for (entry in localOnly) {
+                try {
+                    withContext(Dispatchers.IO) {
+                        Api.uploadPaper(entry, File(papersDir, entry.fileName))
+                    }
+                    uploaded = true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                }
+            }
+            if (uploaded) {
+                remote = withContext(Dispatchers.IO) { Api.listPapers() }
+            }
+            entries = remote
+            persist()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun save(paper: ArxivPaper, file: File): SavedPaper {
+        val draft = SavedPaper(
             id = paper.id,
             title = paper.title,
             authors = paper.authors.take(3).joinToString(", "),
             published = paper.published,
             absUrl = paper.absUrl,
-            fileName = fileName,
+            fileName = file.name,
+            summary = paper.summary,
         )
-        entries = listOf(entry) + entries.filterNot { it.id == entry.id }
+        val saved = withContext(Dispatchers.IO) { Api.uploadPaper(draft, file, paper.pdfUrl) }
+        entries = listOf(saved) + entries.filterNot { it.id == saved.id }
         persist()
+        return saved
     }
 
-    fun updateMeta(id: String, title: String, authors: String, published: String) {
+    suspend fun updateMeta(id: String, title: String, authors: String, published: String) {
+        val updated = withContext(Dispatchers.IO) {
+            Api.updatePaperMeta(id, title, authors, published)
+        }
         entries = entries.map { entry ->
-            if (entry.id == id) entry.copy(title = title, authors = authors, published = published) else entry
+            if (entry.id == id) updated.copy(summary = entry.summary.ifBlank { updated.summary }) else entry
         }
         persist()
     }
 
-    fun remove(id: String) {
-        val removed = entries.firstOrNull { it.id == id } ?: return
-        runCatching { File(papersDir, removed.fileName).delete() }
+    suspend fun remove(id: String) {
+        withContext(Dispatchers.IO) { Api.deletePaper(id) }
+        val removed = entries.firstOrNull { it.id == id }
+        if (removed != null) runCatching { File(papersDir, removed.fileName).delete() }
         entries = entries.filterNot { it.id == id }
         persist()
+    }
+
+    suspend fun ensureFile(entry: SavedPaper): File {
+        val dest = File(papersDir, entry.fileName)
+        if (dest.exists() && dest.length() > 0) return dest
+        return Api.downloadPaper(entry.id, dest)
     }
 
     fun fileFor(entry: SavedPaper): File = File(papersDir, entry.fileName)
