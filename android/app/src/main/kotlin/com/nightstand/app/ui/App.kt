@@ -4,6 +4,7 @@ package com.nightstand.app.ui
 
 import androidx.activity.compose.BackHandler
 import android.content.Context
+import android.content.res.Configuration
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
@@ -78,6 +79,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -305,7 +307,16 @@ fun NightstandApp() {
                 )
             }
         }
-        Route.Home -> Scaffold(
+        Route.Home -> {
+            val configuration = LocalConfiguration.current
+            val useRail = configuration.screenWidthDp >= 840 &&
+                configuration.screenWidthDp > configuration.screenHeightDp
+            Row(Modifier.fillMaxSize()) {
+                if (useRail) {
+                    NightstandNavigationRail(tab = tab, onTabChange = { tab = it })
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                Scaffold(
             topBar = {
                 TopAppBar(
                     navigationIcon = {
@@ -329,7 +340,7 @@ fun NightstandApp() {
                                         "Books",
                                         modifier = Modifier.alpha(titleAlpha),
                                     )
-                                    AnimatedVisibility(
+                                    androidx.compose.animation.AnimatedVisibility(
                                         visible = shelfSearchOpen,
                                         enter = fadeIn(tween(240, easing = easeOut)) +
                                             expandHorizontally(
@@ -450,7 +461,9 @@ fun NightstandApp() {
                 )
             },
             bottomBar = {
-                NightstandNavigationBar(tab = tab, onTabChange = { tab = it })
+                if (!useRail) {
+                    NightstandNavigationBar(tab = tab, onTabChange = { tab = it })
+                }
             },
             floatingActionButton = {
                 if (tab == 1) {
@@ -486,7 +499,7 @@ fun NightstandApp() {
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        AnimatedVisibility(
+                        androidx.compose.animation.AnimatedVisibility(
                             visible = booksFabExpanded,
                             enter = fadeIn(tween(140, delayMillis = 50, easing = NightstandMotion.EaseOut)) +
                                 slideInVertically(tween(180, delayMillis = 50, easing = NightstandMotion.EaseOut)) { it / 2 },
@@ -502,7 +515,7 @@ fun NightstandApp() {
                                 },
                             )
                         }
-                        AnimatedVisibility(
+                        androidx.compose.animation.AnimatedVisibility(
                             visible = booksFabExpanded,
                             enter = fadeIn(tween(140, easing = NightstandMotion.EaseOut)) +
                                 slideInVertically(tween(180, easing = NightstandMotion.EaseOut)) { it / 2 },
@@ -582,7 +595,10 @@ fun NightstandApp() {
                 }
             }
         }
+                }
+            }
         }
+    }
     }
 }
 
