@@ -270,9 +270,51 @@ class TtsManager(context: Context) {
                         val model = selectedNeuralModel()
                         if (model != null) {
                             if (model == NeuralTtsModel.PHONON_31M) {
-                                pending?.audio?.cancel()
+                                val cached = pending
                                 pending = null
-                                speakPhononStreaming(model, item, sentenceStart, sentenceText)
+                                val prefetched = if (
+                                    cached != null &&
+                                    cached.modelKey == model.key &&
+                                    cached.item == item &&
+                                    cached.start == sentenceStart &&
+                                    cached.text == sentenceText
+                                ) {
+                                    cached.audio
+                                } else {
+                                    cached?.audio?.cancel()
+                                    null
+                                }
+                                if (prefetched != null) {
+                                    val audio = prefetched.await()
+                                    val next = nextSentenceAfter(itemCount, provider, item, sentences, index)
+                                    pending = next?.let { (nextItem, nextStart, nextText) ->
+                                        PrefetchedSentence(
+                                            modelKey = model.key,
+                                            item = nextItem,
+                                            start = nextStart,
+                                            text = nextText,
+                                            audio = async(Dispatchers.IO) { synthesize(model, nextText) },
+                                        )
+                                    }
+                                    val playbackRate = ServerConfig.ttsRate
+                                    speakNeuralAudio(audio, item, sentenceStart, sentenceText, playbackRate)
+                                } else {
+                                    val next = nextSentenceAfter(itemCount, provider, item, sentences, index)
+                                    val prefetchHolder = arrayOf<PrefetchedSentence?>(null)
+                                    speakPhononStreaming(model, item, sentenceStart, sentenceText) {
+                                        if (prefetchHolder[0] == null && next != null) {
+                                            val (nextItem, nextStart, nextText) = next
+                                            prefetchHolder[0] = PrefetchedSentence(
+                                                modelKey = model.key,
+                                                item = nextItem,
+                                                start = nextStart,
+                                                text = nextText,
+                                                audio = async(Dispatchers.IO) { synthesize(model, nextText) },
+                                            )
+                                        }
+                                    }
+                                    pending = prefetchHolder[0]
+                                }
                             } else {
                                 val cached = pending
                                 pending = null
@@ -588,6 +630,7 @@ class TtsManager(context: Context) {
         item: Int,
         sentenceStart: Int,
         sentenceText: String,
+        onSynthesisDone: () -> Unit = {},
     ) {
         val clean = sentenceText.trim()
         if (clean.isEmpty() || !clean.any { it.isLetterOrDigit() }) return
@@ -662,6 +705,7 @@ class TtsManager(context: Context) {
                     if (e.message?.contains("nothing to synthesize", ignoreCase = true) != true) throw e
                 } finally {
                     synthesisDone.set(true)
+                    onSynthesisDone()
                 }
                 highlightJob.join()
             }
