@@ -337,25 +337,27 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                     subtitle = "Applied when you tap Highlight",
                     onClick = { showHighlightColor = true },
                     trailing = {
-                        Box(
-                            Modifier
-                                .size(22.dp)
-                                .clip(ereaderAwareShape(CircleShape))
-                                .background(highlightColor(ServerConfig.highlightColorName))
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, ereaderAwareShape(CircleShape)),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            ServerConfig.highlightColorName.replaceFirstChar { it.uppercase() },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier
+                                    .size(22.dp)
+                                    .clip(ereaderAwareShape(CircleShape))
+                                    .background(highlightColor(ServerConfig.highlightColorName))
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, ereaderAwareShape(CircleShape)),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                ServerConfig.highlightColorName.replaceFirstChar { it.uppercase() },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     },
                 )
             }
