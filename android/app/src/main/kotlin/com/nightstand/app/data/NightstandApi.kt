@@ -640,6 +640,8 @@ object ServerConfig {
         private set
     var ttsVoiceName by mutableStateOf("")
         private set
+    var ttsModelKey by mutableStateOf("system")
+        private set
     var themeModeKey by mutableStateOf("system")
         private set
     var ereaderMode by mutableStateOf(false)
@@ -675,6 +677,7 @@ object ServerConfig {
         rssLineScale = prefs.getFloat("rss_line_scale", 1f)
         ttsRate = prefs.getFloat("tts_rate", 1f)
         ttsVoiceName = prefs.getString("tts_voice", "") ?: ""
+        ttsModelKey = prefs.getString("tts_model", "system") ?: "system"
         themeModeKey = prefs.getString("theme_mode", "system") ?: "system"
         ereaderMode = prefs.getBoolean("ereader_mode", false)
         appIconKey = prefs.getString("app_icon", "owl") ?: "owl"
@@ -783,6 +786,11 @@ object ServerConfig {
     fun updateTtsVoice(name: String) {
         prefs.edit().putString("tts_voice", name).apply()
         ttsVoiceName = name
+    }
+
+    fun updateTtsModel(key: String) {
+        prefs.edit().putString("tts_model", key).apply()
+        ttsModelKey = key
     }
 
     fun updateDefaultHighlightColor(color: String) {

@@ -41,7 +41,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FormatColorFill
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -52,6 +54,7 @@ import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -89,8 +92,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,10 +111,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nightstand.app.data.LibraryLayout
 import com.nightstand.app.data.MangaReadingMode
+import com.nightstand.app.data.NeuralTtsModel
+import com.nightstand.app.data.NeuralTtsStore
 import com.nightstand.app.data.PdfDirection
 import com.nightstand.app.data.ServerConfig
 import com.nightstand.app.data.TtsManager
 import com.nightstand.app.data.TtsVoiceInfo
+import kotlinx.coroutines.launch
 import java.io.File
 
 enum class SettingsPage(val pageTitle: String) {
@@ -138,9 +146,15 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
     var showRssLine by remember { mutableStateOf(false) }
     var clearedMessage by remember { mutableStateOf<String?>(null) }
     var showTtsVoice by remember { mutableStateOf(false) }
+    var showTtsNeural by remember { mutableStateOf(false) }
     var showTtsSpeed by remember { mutableStateOf(false) }
     var showThemeMode by remember { mutableStateOf(false) }
     var showEpubLine by remember { mutableStateOf(false) }
+    var downloadingModel by remember { mutableStateOf<String?>(null) }
+    var downloadProgress by remember { mutableStateOf<Float?>(null) }
+    var downloadError by remember { mutableStateOf<String?>(null) }
+    var modelRevision by remember { mutableIntStateOf(0) }
+    val settingsScope = rememberCoroutineScope()
     val ttsManager = remember { TtsManager(context) }
     var ttsVoices by remember { mutableStateOf<List<TtsVoiceInfo>>(emptyList()) }
     DisposableEffect(Unit) {
@@ -149,6 +163,27 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
     LaunchedEffect(Unit) {
         ttsManager.onReady = { ttsVoices = ttsManager.voices() }
         if (ttsManager.isReady) ttsVoices = ttsManager.voices()
+    }
+
+    fun startNeuralDownload(model: NeuralTtsModel) {
+        if (downloadingModel != null) return
+        downloadingModel = model.key
+        downloadProgress = 0f
+        downloadError = null
+        settingsScope.launch {
+            try {
+                NeuralTtsStore.download(context, model) { progress -> downloadProgress = progress }
+                modelRevision++
+                ServerConfig.updateTtsModel(model.key)
+                ttsManager.applySettings()
+                showTtsNeural = false
+            } catch (e: Exception) {
+                downloadError = e.message ?: "could not download the voice"
+            } finally {
+                downloadingModel = null
+                downloadProgress = null
+            }
+        }
     }
 
     androidx.activity.compose.BackHandler(enabled = page != null) {
@@ -319,8 +354,18 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
 
             SettingsSection(title = "Narration") {
                 SettingsRow(
+                    icon = Icons.Filled.Headphones,
+                    title = "Neural voice",
+                    subtitle = "Downloadable on-device models",
+                    value = NeuralTtsModel.fromKey(ServerConfig.ttsModelKey)?.label ?: "Off",
+                    onClick = {
+                        downloadError = null
+                        showTtsNeural = true
+                    },
+                )
+                SettingsRow(
                     icon = Icons.Filled.RecordVoiceOver,
-                    title = "Voice",
+                    title = "System voice",
                     value = ttsVoices.firstOrNull { it.name == ServerConfig.ttsVoiceName }?.label
                         ?: ServerConfig.ttsVoiceName.ifBlank { "Default" },
                     onClick = { showTtsVoice = true },
@@ -887,6 +932,143 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                 }
             },
             confirmButton = { TextButton(onClick = { showTtsSpeed = false }) { Text("Done") } },
+        )
+    }
+
+    if (showTtsNeural) {
+        AlertDialog(
+            onDismissRequest = { if (downloadingModel == null) showTtsNeural = false },
+            title = { Text("Neural narration") },
+            text = {
+                val revision = modelRevision
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Download an on-device voice. Models stay on this phone and run offline.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = downloadingModel == null) {
+                                ServerConfig.updateTtsModel("system")
+                                ttsManager.applySettings()
+                                showTtsNeural = false
+                            }
+                            .padding(vertical = 8.dp),
+                    ) {
+                        RadioButton(
+                            selected = NeuralTtsModel.fromKey(ServerConfig.ttsModelKey) == null,
+                            onClick = {
+                                if (downloadingModel == null) {
+                                    ServerConfig.updateTtsModel("system")
+                                    ttsManager.applySettings()
+                                    showTtsNeural = false
+                                }
+                            },
+                        )
+                        Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                            Text("Off", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Use Android's built-in system voice",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    NeuralTtsModel.entries.forEach { model ->
+                        val installed = remember(revision, model.key) {
+                            NeuralTtsStore.isInstalled(context, model)
+                        }
+                        val downloading = downloadingModel == model.key
+                        val selected = ServerConfig.ttsModelKey == model.key && installed
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        ) {
+                            RadioButton(
+                                selected = selected,
+                                enabled = installed && downloadingModel == null && !downloading,
+                                onClick = {
+                                    ServerConfig.updateTtsModel(model.key)
+                                    ttsManager.applySettings()
+                                    showTtsNeural = false
+                                },
+                            )
+                            Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                                Text(model.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    when {
+                                        downloading -> downloadProgress?.let {
+                                            "Downloading ${(it * 100).toInt()}%"
+                                        } ?: "Downloading…"
+                                        installed -> "${model.description} · ${model.sizeLabel}"
+                                        else -> "${model.description} · ${model.sizeLabel}"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (downloading) {
+                                    Spacer(Modifier.height(6.dp))
+                                    val progress = downloadProgress
+                                    if (progress != null) {
+                                        LinearProgressIndicator(
+                                            progress = { progress.coerceIn(0f, 1f) },
+                                            modifier = Modifier.fillMaxWidth().height(4.dp),
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp))
+                                    }
+                                }
+                            }
+                            when {
+                                downloading -> Spacer(Modifier.width(40.dp))
+                                installed -> IconButton(
+                                    enabled = downloadingModel == null,
+                                    onClick = {
+                                        if (selected) {
+                                            ServerConfig.updateTtsModel("system")
+                                            ttsManager.applySettings()
+                                        }
+                                        NeuralTtsStore.delete(context, model)
+                                        modelRevision++
+                                    },
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Delete,
+                                        contentDescription = "Delete ${model.label}",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                else -> TextButton(
+                                    onClick = { startNeuralDownload(model) },
+                                    enabled = downloadingModel == null,
+                                ) {
+                                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Download")
+                                }
+                            }
+                        }
+                    }
+                    downloadError?.let { message ->
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showTtsNeural = false },
+                    enabled = downloadingModel == null,
+                ) { Text("Done") }
+            },
         )
     }
 

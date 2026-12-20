@@ -1,10 +1,17 @@
 package com.nightstand.app.data
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import com.k2fsa.sherpa.onnx.GenerationConfig
+import com.k2fsa.sherpa.onnx.GeneratedAudio
+import com.k2fsa.sherpa.onnx.OfflineTts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -12,9 +19,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -31,9 +42,15 @@ class TtsManager(context: Context) {
     var onPlayingChanged: ((Boolean) -> Unit)? = null
     var onReady: (() -> Unit)? = null
 
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val readyDeferred = CompletableDeferred<TextToSpeech>()
     private var engine: TextToSpeech? = null
+    private var neuralTts: OfflineTts? = null
+    private var neuralModelKey: String? = null
+    private var activeAudioTrack: AudioTrack? = null
+    private var previewJob: Job? = null
+    private var previewTrack: AudioTrack? = null
     private var playJob: Job? = null
     private var isPlaying = false
     private var currentUtteranceId: String? = null
@@ -115,11 +132,22 @@ class TtsManager(context: Context) {
     }
 
     fun preview() {
+        val previewText = "The quick brown fox jumps over the lazy dog. This is how narration will sound at this speed."
+        val model = selectedNeuralModel()
+        if (model != null) {
+            previewJob?.cancel()
+            previewJob = scope.launch {
+                if (!previewNeural(model, previewText)) {
+                    runCatching { engine?.speak(previewText, TextToSpeech.QUEUE_FLUSH, Bundle(), "preview") }
+                }
+            }
+            return
+        }
         val tts = engine ?: return
         if (!readyDeferred.isCompleted || readyDeferred.isCancelled) return
         runCatching {
             tts.speak(
-                "The quick brown fox jumps over the lazy dog. This is how narration will sound at this speed.",
+                previewText,
                 TextToSpeech.QUEUE_FLUSH,
                 Bundle(),
                 "preview",
@@ -144,6 +172,9 @@ class TtsManager(context: Context) {
                 ?: voices?.filter { it.locale.language == "en" }?.sortedBy { it.name }?.firstOrNull()
             if (chosen != null) tts.voice = chosen
         }
+        if (selectedNeuralModel()?.key != neuralModelKey) {
+            releaseNeural()
+        }
     }
 
     fun play(itemCount: Int, startItem: Int, provider: suspend (Int) -> String) {
@@ -163,6 +194,9 @@ class TtsManager(context: Context) {
         resumeSentenceStart = currentSentenceStart
         playJob?.cancel()
         playJob = null
+        activeAudioTrack?.let { runCatching { it.pause() } }
+        previewJob?.cancel()
+        previewTrack?.let { runCatching { it.pause() } }
         runCatching { engine?.stop() }
         setPlaying(false)
     }
@@ -170,6 +204,9 @@ class TtsManager(context: Context) {
     fun stop() {
         playJob?.cancel()
         playJob = null
+        activeAudioTrack?.let { runCatching { it.stop() } }
+        previewJob?.cancel()
+        previewTrack?.let { runCatching { it.stop() } }
         runCatching { engine?.stop() }
         resumeItem = startItemStored
         resumeSentenceStart = -1
@@ -179,6 +216,9 @@ class TtsManager(context: Context) {
     fun shutdown() {
         playJob?.cancel()
         playJob = null
+        previewJob?.cancel()
+        previewJob = null
+        releaseNeural()
         runCatching { engine?.stop(); engine?.shutdown() }
         engine = null
         scope.cancel()
@@ -228,6 +268,11 @@ class TtsManager(context: Context) {
     }
 
     private suspend fun speakAndAwait(item: Int, sentenceStart: Int, sentenceText: String) {
+        val model = selectedNeuralModel()
+        if (model != null) {
+            speakNeuralAndAwait(model, item, sentenceStart, sentenceText)
+            return
+        }
         val tts = readyDeferred.await()
         suspendCancellableCoroutine<Unit> { cont ->
             val id = "$item:$sentenceStart"
@@ -244,6 +289,151 @@ class TtsManager(context: Context) {
             }
         }
     }
+
+    private fun selectedNeuralModel(): NeuralTtsModel? {
+        val model = NeuralTtsModel.fromKey(ServerConfig.ttsModelKey) ?: return null
+        return model.takeIf { NeuralTtsStore.isInstalled(appContext, it) }
+    }
+
+    private fun releaseNeural() {
+        activeAudioTrack?.let { runCatching { it.stop() } }
+        activeAudioTrack = null
+        previewTrack?.let { runCatching { it.stop(); it.release() } }
+        previewTrack = null
+        runCatching { neuralTts?.release() }
+        neuralTts = null
+        neuralModelKey = null
+    }
+
+    private suspend fun neuralEngine(model: NeuralTtsModel): OfflineTts {
+        synchronized(this) {
+            val existing = neuralTts
+            if (existing != null && neuralModelKey == model.key) return existing
+        }
+        val created = withContext(Dispatchers.IO) {
+            NeuralTtsStore.createEngine(appContext, model)
+        }
+        synchronized(this) {
+            val existing = neuralTts
+            if (existing != null && neuralModelKey == model.key) {
+                runCatching { created.release() }
+                return existing
+            }
+            runCatching { neuralTts?.release() }
+            neuralTts = created
+            neuralModelKey = model.key
+            return created
+        }
+    }
+
+    private suspend fun synthesize(model: NeuralTtsModel, text: String): GeneratedAudio {
+        val tts = neuralEngine(model)
+        return withContext(Dispatchers.IO) {
+            when (model) {
+                NeuralTtsModel.SUPERTONIC_3 -> tts.generateWithConfig(
+                    text,
+                    GenerationConfig(
+                        sid = 6,
+                        speed = ServerConfig.ttsRate,
+                        numSteps = 5,
+                        extra = mapOf("lang" to "en"),
+                    ),
+                )
+                NeuralTtsModel.PIPER_LESSAC -> tts.generate(
+                    text = text,
+                    sid = 0,
+                    speed = ServerConfig.ttsRate,
+                )
+            }
+        }
+    }
+
+    private fun samplesToPcm(samples: FloatArray): ShortArray =
+        ShortArray(samples.size) { i ->
+            (samples[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+        }
+
+    private fun createTrack(audio: GeneratedAudio): AudioTrack? {
+        if (audio.samples.isEmpty() || audio.sampleRate <= 0) return null
+        return AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(audio.sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build(),
+            )
+            .setBufferSizeInBytes(audio.samples.size * 2)
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .build()
+    }
+
+    private suspend fun speakNeuralAndAwait(
+        model: NeuralTtsModel,
+        item: Int,
+        sentenceStart: Int,
+        sentenceText: String,
+    ) {
+        val audio = synthesize(model, sentenceText)
+        val pcm = samplesToPcm(audio.samples)
+        if (pcm.isEmpty()) return
+        val track = createTrack(audio) ?: return
+        activeAudioTrack = track
+        try {
+            track.write(pcm, 0, pcm.size)
+            val words = wordRanges(sentenceText)
+            val totalMs = (pcm.size * 1000L / audio.sampleRate).coerceAtLeast(1L)
+            val startedAt = SystemClock.elapsedRealtime()
+            var lastWord = -1
+            track.play()
+            while (true) {
+                coroutineContext.ensureActive()
+                val elapsed = SystemClock.elapsedRealtime() - startedAt
+                if (words.isNotEmpty() && elapsed < totalMs) {
+                    val index = ((elapsed.toFloat() / totalMs) * words.size)
+                        .toInt().coerceIn(0, words.size - 1)
+                    if (index != lastWord) {
+                        lastWord = index
+                        val (start, end) = words[index]
+                        listener?.onWord(item, sentenceStart + start, sentenceStart + end)
+                    }
+                }
+                if (elapsed >= totalMs) break
+                delay(40)
+            }
+        } finally {
+            if (activeAudioTrack === track) activeAudioTrack = null
+            runCatching { track.stop() }
+            runCatching { track.release() }
+        }
+    }
+
+    private suspend fun previewNeural(model: NeuralTtsModel, text: String): Boolean {
+        val audio = runCatching { synthesize(model, text) }.getOrNull() ?: return false
+        val pcm = samplesToPcm(audio.samples)
+        if (pcm.isEmpty()) return false
+        val track = createTrack(audio) ?: return false
+        previewTrack = track
+        try {
+            track.write(pcm, 0, pcm.size)
+            track.play()
+            delay((pcm.size * 1000L / audio.sampleRate).coerceAtLeast(1L))
+            return true
+        } finally {
+            if (previewTrack === track) previewTrack = null
+            runCatching { track.stop() }
+            runCatching { track.release() }
+        }
+    }
+
+    private fun wordRanges(text: String): List<Pair<Int, Int>> =
+        Regex("\\S+").findAll(text).map { it.range.first to it.range.last + 1 }.toList()
 
     companion object {
         fun splitSentences(text: String): List<Pair<Int, String>> {

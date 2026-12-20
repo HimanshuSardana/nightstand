@@ -25,7 +25,7 @@ One binary. No database server, no accounts, no cloud.
   highlights as CFI ranges (EPUB) or page rectangles (PDF).
 - **Android app** (`android/`): native shelf, AndroidX PdfView PDF reader,
   hand-written EPUB reader, synced progress/highlights, TTS narration with
-  word highlighting, manga chapters streamed as progressively built PDFs,
+  word highlighting and downloadable on-device neural voices, manga chapters streamed as progressively built PDFs,
   saved arXiv Papers and RSS subscriptions (both persisted server-side), with
   article scraping and KaTeX math. Includes an e-reader mode (monochrome,
   square, unanimated, Kindle-style tap zones).

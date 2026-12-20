@@ -13,6 +13,7 @@
 /android/.gradle/
 /android/.kotlin/
 /android/local.properties
+/android/app/libs/
 /android/**/build/
 
 # tui
