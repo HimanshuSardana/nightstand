@@ -152,7 +152,6 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
     var showRssLine by remember { mutableStateOf(false) }
     var clearedMessage by remember { mutableStateOf<String?>(null) }
     var showTtsVoice by remember { mutableStateOf(false) }
-    var showTtsNeural by remember { mutableStateOf(false) }
     var showTtsSpeed by remember { mutableStateOf(false) }
     var showThemeMode by remember { mutableStateOf(false) }
     var showEpubLine by remember { mutableStateOf(false) }
@@ -170,6 +169,9 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
         ttsManager.onReady = { ttsVoices = ttsManager.voices() }
         if (ttsManager.isReady) ttsVoices = ttsManager.voices()
     }
+    val activeNeuralModel = remember(ServerConfig.ttsModelKey, modelRevision) {
+        NeuralTtsModel.fromKey(ServerConfig.ttsModelKey)?.takeIf { NeuralTtsStore.isInstalled(context, it) }
+    }
 
     fun startNeuralDownload(model: NeuralTtsModel) {
         if (downloadingModel != null) return
@@ -182,7 +184,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                 modelRevision++
                 ServerConfig.updateTtsModel(model.key)
                 ttsManager.applySettings()
-                showTtsNeural = false
+                showTtsVoice = false
             } catch (e: Exception) {
                 downloadError = e.message ?: "could not download the voice"
             } finally {
@@ -360,21 +362,15 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
 
             SettingsSection(title = "Narration") {
                 SettingsRow(
-                    icon = Icons.Filled.Headphones,
-                    title = "Neural voice",
-                    subtitle = "Downloadable on-device models",
-                    value = NeuralTtsModel.fromKey(ServerConfig.ttsModelKey)?.label ?: "Off",
+                    icon = Icons.Filled.RecordVoiceOver,
+                    title = "Voice",
+                    value = activeNeuralModel?.label
+                        ?: ttsVoices.firstOrNull { it.name == ServerConfig.ttsVoiceName }?.label
+                        ?: ServerConfig.ttsVoiceName.ifBlank { "Default" },
                     onClick = {
                         downloadError = null
-                        showTtsNeural = true
+                        showTtsVoice = true
                     },
-                )
-                SettingsRow(
-                    icon = Icons.Filled.RecordVoiceOver,
-                    title = "System voice",
-                    value = ttsVoices.firstOrNull { it.name == ServerConfig.ttsVoiceName }?.label
-                        ?: ServerConfig.ttsVoiceName.ifBlank { "Default" },
-                    onClick = { showTtsVoice = true },
                 )
                 SettingsRow(
                     icon = Icons.Filled.Speed,
@@ -949,132 +945,159 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
         )
     }
 
-    if (showTtsNeural) {
+    if (showTtsVoice) {
         AlertDialog(
-            onDismissRequest = { if (downloadingModel == null) showTtsNeural = false },
-            title = { Text("Neural narration") },
+            onDismissRequest = { if (downloadingModel == null) showTtsVoice = false },
+            title = { Text("Narration voice") },
             text = {
                 val revision = modelRevision
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        "Download an on-device voice. Models stay on this phone and run offline.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    ListItem(
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = NeuralTtsModel.fromKey(ServerConfig.ttsModelKey) == null,
-                                enabled = downloadingModel == null,
-                                role = Role.RadioButton,
-                                onClick = {
-                                    ServerConfig.updateTtsModel("system")
-                                    ttsManager.applySettings()
-                                    showTtsNeural = false
-                                },
-                            ),
-                        leadingContent = {
-                            RadioButton(
-                                selected = NeuralTtsModel.fromKey(ServerConfig.ttsModelKey) == null,
-                                onClick = null,
+                val usingSystemVoice = NeuralTtsModel.fromKey(ServerConfig.ttsModelKey) == null
+                Column {
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+                        item(key = "neural-header") {
+                            Text(
+                                "On-device",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
                             )
-                        },
-                        headlineContent = { Text("Off") },
-                        supportingContent = { Text("Use Android's built-in system voice") },
-                    )
-                    NeuralTtsModel.entries.forEach { model ->
-                        val installed = remember(revision, model.key) {
-                            NeuralTtsStore.isInstalled(context, model)
                         }
-                        val downloading = downloadingModel == model.key
-                        val selected = ServerConfig.ttsModelKey == model.key && installed
-                        val canSelect = installed && downloadingModel == null && !downloading
-                        ListItem(
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .selectable(
-                                    selected = selected,
-                                    enabled = canSelect,
-                                    role = Role.RadioButton,
-                                    onClick = {
-                                        ServerConfig.updateTtsModel(model.key)
-                                        ttsManager.applySettings()
-                                        showTtsNeural = false
-                                    },
-                                ),
-                            leadingContent = {
-                                RadioButton(selected = selected, enabled = canSelect, onClick = null)
-                            },
-                            headlineContent = { Text(model.label) },
-                            supportingContent = {
-                                Column {
-                                    Text(
-                                        when {
-                                            downloading -> downloadProgress?.let {
-                                                "Downloading ${(it * 100).toInt()}%"
-                                            } ?: "Downloading…"
-                                            else -> "${model.description} · ${model.sizeLabel}"
+                        items(NeuralTtsModel.entries, key = { "model-" + it.key }) { model ->
+                            val installed = remember(revision, model.key) {
+                                NeuralTtsStore.isInstalled(context, model)
+                            }
+                            val downloading = downloadingModel == model.key
+                            val selected = ServerConfig.ttsModelKey == model.key && installed
+                            val canSelect = installed && downloadingModel == null && !downloading
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .selectable(
+                                        selected = selected,
+                                        enabled = canSelect,
+                                        role = Role.RadioButton,
+                                        onClick = {
+                                            ServerConfig.updateTtsModel(model.key)
+                                            ttsManager.applySettings()
+                                            showTtsVoice = false
                                         },
-                                    )
-                                    if (downloading) {
-                                        Spacer(Modifier.height(6.dp))
-                                        val progress = downloadProgress
-                                        if (progress != null) {
-                                            LinearProgressIndicator(
-                                                progress = { progress.coerceIn(0f, 1f) },
-                                                modifier = Modifier.fillMaxWidth().height(4.dp),
-                                            )
-                                        } else {
-                                            LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp))
-                                        }
-                                    }
-                                }
-                            },
-                            trailingContent = when {
-                                downloading -> null
-                                installed -> {
-                                    {
-                                        IconButton(
-                                            enabled = downloadingModel == null,
-                                            onClick = {
-                                                if (selected) {
-                                                    ServerConfig.updateTtsModel("system")
-                                                    ttsManager.applySettings()
-                                                }
-                                                NeuralTtsStore.delete(context, model)
-                                                modelRevision++
+                                    ),
+                                leadingContent = {
+                                    RadioButton(selected = selected, enabled = canSelect, onClick = null)
+                                },
+                                headlineContent = { Text(model.label) },
+                                supportingContent = {
+                                    Column {
+                                        Text(
+                                            when {
+                                                downloading -> downloadProgress?.let {
+                                                    "Downloading ${(it * 100).toInt()}%"
+                                                } ?: "Downloading…"
+                                                else -> "${model.description} · ${model.sizeLabel}"
                                             },
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.Delete,
-                                                contentDescription = "Delete ${model.label}",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
+                                        )
+                                        if (downloading) {
+                                            Spacer(Modifier.height(6.dp))
+                                            val progress = downloadProgress
+                                            if (progress != null) {
+                                                LinearProgressIndicator(
+                                                    progress = { progress.coerceIn(0f, 1f) },
+                                                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                                                )
+                                            } else {
+                                                LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp))
+                                            }
                                         }
                                     }
-                                }
-                                else -> {
-                                    {
-                                        TextButton(
-                                            onClick = { startNeuralDownload(model) },
-                                            enabled = downloadingModel == null,
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.Download,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("Download")
+                                },
+                                trailingContent = when {
+                                    downloading -> null
+                                    installed -> {
+                                        {
+                                            IconButton(
+                                                enabled = downloadingModel == null,
+                                                onClick = {
+                                                    if (selected) {
+                                                        ServerConfig.updateTtsModel("system")
+                                                        ttsManager.applySettings()
+                                                    }
+                                                    NeuralTtsStore.delete(context, model)
+                                                    modelRevision++
+                                                },
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.Delete,
+                                                    contentDescription = "Delete ${model.label}",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
                                         }
                                     }
+                                    else -> {
+                                        {
+                                            TextButton(
+                                                onClick = { startNeuralDownload(model) },
+                                                enabled = downloadingModel == null,
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.Download,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("Download")
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        item(key = "system-header") {
+                            Text(
+                                "System",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                            )
+                        }
+                        if (ttsVoices.isEmpty() && !ttsManager.isReady) {
+                            item(key = "voices-loading") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(vertical = 8.dp),
+                                ) {
+                                    LoadingIndicator(Modifier.size(24.dp))
+                                    Spacer(Modifier.width(12.dp))
+                                    Text("Loading voices…")
                                 }
-                            },
-                        )
+                            }
+                        } else {
+                            item(key = "default-voice") {
+                                VoiceRow(
+                                    label = "Default",
+                                    selected = usingSystemVoice && ServerConfig.ttsVoiceName.isBlank(),
+                                    onClick = {
+                                        ServerConfig.updateTtsModel("system")
+                                        ServerConfig.updateTtsVoice("")
+                                        ttsManager.applySettings()
+                                        showTtsVoice = false
+                                    },
+                                )
+                            }
+                            items(ttsVoices, key = { it.name }) { voice ->
+                                VoiceRow(
+                                    label = voice.label,
+                                    selected = usingSystemVoice && ServerConfig.ttsVoiceName == voice.name,
+                                    onClick = {
+                                        ServerConfig.updateTtsModel("system")
+                                        ServerConfig.updateTtsVoice(voice.name)
+                                        ttsManager.applySettings()
+                                        showTtsVoice = false
+                                    },
+                                )
+                            }
+                        }
                     }
                     downloadError?.let { message ->
                         Text(
@@ -1088,52 +1111,10 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
             },
             confirmButton = {
                 TextButton(
-                    onClick = { showTtsNeural = false },
+                    onClick = { showTtsVoice = false },
                     enabled = downloadingModel == null,
                 ) { Text("Done") }
             },
-        )
-    }
-
-    if (showTtsVoice) {
-        AlertDialog(
-            onDismissRequest = { showTtsVoice = false },
-            title = { Text("Narration voice") },
-            text = {
-                if (ttsVoices.isEmpty() && !ttsManager.isReady) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        LoadingIndicator(Modifier.size(28.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Text("Loading voices…")
-                    }
-                } else {
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-                        item(key = "default-voice") {
-                            VoiceRow(
-                                label = "Default",
-                                selected = ServerConfig.ttsVoiceName.isBlank(),
-                                onClick = {
-                                    ServerConfig.updateTtsVoice("")
-                                    ttsManager.applySettings()
-                                    showTtsVoice = false
-                                },
-                            )
-                        }
-                        items(ttsVoices, key = { it.name }) { voice ->
-                            VoiceRow(
-                                label = voice.label,
-                                selected = ServerConfig.ttsVoiceName == voice.name,
-                                onClick = {
-                                    ServerConfig.updateTtsVoice(voice.name)
-                                    ttsManager.applySettings()
-                                    showTtsVoice = false
-                                },
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showTtsVoice = false }) { Text("Cancel") } },
         )
     }
 
