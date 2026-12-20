@@ -71,8 +71,6 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -638,23 +636,83 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
         Triple(3, "Feeds", com.nightstand.app.R.drawable.ic_lucide_rss),
         Triple(4, "Settings", com.nightstand.app.R.drawable.ic_lucide_settings),
     )
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 0.dp,
-    ) {
-        items.forEach { (index, label, icon) ->
-            NavigationBarItem(
-                selected = tab == index,
-                onClick = { onTabChange(index) },
-                icon = {
-                    Icon(
-                        androidx.compose.ui.res.painterResource(icon),
-                        contentDescription = label,
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
+            items.forEach { (index, label, icon) ->
+                val selected = tab == index
+                // Asymmetric on purpose: a symmetric slow spring leaves the
+                // outgoing pill visible for ~0.5s next to the incoming one.
+                val progress by animateFloatAsState(
+                    targetValue = if (selected) 1f else 0f,
+                    animationSpec = if (ServerConfig.ereaderMode) {
+                        androidx.compose.animation.core.snap()
+                    } else if (selected) {
+                        NightstandMotion.Spring
+                    } else {
+                        tween(durationMillis = 120)
+                    },
+                    label = "tabIndicator-$index",
+                )
+                val iconTint = androidx.compose.ui.graphics.lerp(
+                    MaterialTheme.colorScheme.onSurfaceVariant,
+                    MaterialTheme.colorScheme.onSurface,
+                    progress,
+                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { this.selected = selected }
+                        .selectable(
+                            selected = selected,
+                            onClick = { onTabChange(index) },
+                            role = Role.Tab,
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                        )
+                        .padding(vertical = 4.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(width = 64.dp, height = 32.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    alpha = progress
+                                    val s = 0.75f + 0.25f * progress
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                                .background(
+                                    MaterialTheme.colorScheme.secondaryContainer,
+                                    ereaderAwareShape(RoundedCornerShape(50)),
+                                ),
+                        )
+                        Icon(
+                            androidx.compose.ui.res.painterResource(icon),
+                            contentDescription = null,
+                            tint = iconTint,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        label,
+                        style = if (selected) {
+                            MaterialTheme.typography.labelMedium
+                        } else {
+                            MaterialTheme.typography.labelSmall
+                        },
+                        color = iconTint,
                     )
-                },
-                label = { Text(label, maxLines = 1) },
-                alwaysShowLabel = false,
-            )
+                }
+            }
         }
     }
 }
