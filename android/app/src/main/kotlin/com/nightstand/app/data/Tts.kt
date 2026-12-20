@@ -15,7 +15,9 @@ import com.k2fsa.sherpa.onnx.OfflineTts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -235,24 +237,65 @@ class TtsManager(context: Context) {
         }
     }
 
+    private data class PrefetchedSentence(
+        val modelKey: String,
+        val item: Int,
+        val start: Int,
+        val text: String,
+        val audio: Deferred<GeneratedAudio>,
+    )
+
     private fun launchLoop(itemCount: Int, provider: suspend (Int) -> String) {
         lastProvider = provider
         lastItemCount = itemCount
         playJob?.cancel()
         setPlaying(true)
         playJob = scope.launch {
+            var pending: PrefetchedSentence? = null
             try {
                 var item = resumeItem
                 while (item < itemCount) {
                     val text = runCatching { provider(item) }.getOrDefault("")
                     val sentences = splitSentences(text)
-                    for ((sentenceStart, sentenceText) in sentences) {
+                    for (index in sentences.indices) {
+                        val (sentenceStart, sentenceText) = sentences[index]
                         if (item == resumeItem && resumeSentenceStart >= 0 && sentenceStart < resumeSentenceStart) {
                             continue
                         }
                         currentItem = item
                         currentSentenceStart = sentenceStart
-                        speakAndAwait(item, sentenceStart, sentenceText)
+                        val model = selectedNeuralModel()
+                        if (model != null) {
+                            val cached = pending
+                            pending = null
+                            val audio = if (
+                                cached != null &&
+                                cached.modelKey == model.key &&
+                                cached.item == item &&
+                                cached.start == sentenceStart &&
+                                cached.text == sentenceText
+                            ) {
+                                cached.audio.await()
+                            } else {
+                                cached?.audio?.cancel()
+                                synthesize(model, sentenceText)
+                            }
+                            val next = nextSentenceAfter(itemCount, provider, item, sentences, index)
+                            pending = next?.let { (nextItem, nextStart, nextText) ->
+                                PrefetchedSentence(
+                                    modelKey = model.key,
+                                    item = nextItem,
+                                    start = nextStart,
+                                    text = nextText,
+                                    audio = async(Dispatchers.IO) { synthesize(model, nextText) },
+                                )
+                            }
+                            speakNeuralAudio(audio, item, sentenceStart, sentenceText)
+                        } else {
+                            pending?.audio?.cancel()
+                            pending = null
+                            speakSystemAndAwait(item, sentenceStart, sentenceText)
+                        }
                     }
                     if (item == resumeItem) resumeSentenceStart = -1
                     item++
@@ -260,20 +303,43 @@ class TtsManager(context: Context) {
                 setPlaying(false)
                 listener?.onFinished()
             } catch (e: CancellationException) {
+                pending?.audio?.cancel()
                 throw e
             } catch (e: Exception) {
+                pending?.audio?.cancel()
                 setPlaying(false)
                 listener?.onError(e.message ?: "narration failed")
+            } finally {
+                pending?.audio?.cancel()
             }
         }
     }
 
-    private suspend fun speakAndAwait(item: Int, sentenceStart: Int, sentenceText: String) {
-        val model = selectedNeuralModel()
-        if (model != null) {
-            speakNeuralAndAwait(model, item, sentenceStart, sentenceText)
-            return
+    private suspend fun nextSentenceAfter(
+        itemCount: Int,
+        provider: suspend (Int) -> String,
+        item: Int,
+        sentences: List<Pair<Int, String>>,
+        index: Int,
+    ): Triple<Int, Int, String>? {
+        if (index + 1 < sentences.size) {
+            val (start, text) = sentences[index + 1]
+            return Triple(item, start, text)
         }
+        var nextItem = item + 1
+        while (nextItem < itemCount) {
+            val text = runCatching { provider(nextItem) }.getOrDefault("")
+            val nextSentences = splitSentences(text)
+            if (nextSentences.isNotEmpty()) {
+                val (start, sentence) = nextSentences[0]
+                return Triple(nextItem, start, sentence)
+            }
+            nextItem++
+        }
+        return null
+    }
+
+    private suspend fun speakSystemAndAwait(item: Int, sentenceStart: Int, sentenceText: String) {
         val tts = readyDeferred.await()
         suspendCancellableCoroutine<Unit> { cont ->
             val id = "$item:$sentenceStart"
@@ -422,13 +488,12 @@ class TtsManager(context: Context) {
             .build()
     }
 
-    private suspend fun speakNeuralAndAwait(
-        model: NeuralTtsModel,
+    private suspend fun speakNeuralAudio(
+        audio: GeneratedAudio,
         item: Int,
         sentenceStart: Int,
         sentenceText: String,
     ) {
-        val audio = synthesize(model, sentenceText)
         val pcm = samplesToPcm(audio.samples)
         if (pcm.isEmpty()) return
         val track = createTrack(audio) ?: return
