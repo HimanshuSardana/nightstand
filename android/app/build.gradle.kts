@@ -87,6 +87,7 @@ tasks.named("preBuild") { dependsOn(downloadSherpaOnnx) }
 dependencies {
     implementation(files(sherpaOnnxAar))
     implementation("org.apache.commons:commons-compress:1.21")
+    implementation("org.jsoup:jsoup:1.18.3")
     implementation(compose.runtime)
     implementation(compose.foundation)
     implementation("androidx.compose.material3:material3-android:1.5.0-alpha01")

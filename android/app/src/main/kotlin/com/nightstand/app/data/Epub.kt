@@ -3,7 +3,12 @@ package com.nightstand.app.data
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Xml
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
+import org.jsoup.nodes.TextNode
+import org.jsoup.parser.Parser
 import org.xmlpull.v1.XmlPullParser
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.InputStream
 import java.net.URLDecoder
@@ -64,7 +69,8 @@ object EpubParser {
                 val href = manifest[idref] ?: continue
                 val entryPath = resolve(opfDir, href)
                 val entry = findEntry(zip, entryPath) ?: continue
-                val blocks = parseChapter(zip, entryPath, zip.getInputStream(entry))
+                val chapterBytes = zip.getInputStream(entry).use { it.readBytes() }
+                val blocks = parseChapter(zip, entryPath, chapterBytes)
                 if (blocks.isEmpty()) continue
                 val title = blocks.firstOrNull { it.heading > 0 && it.text.isNotBlank() }?.text?.trim()
                     ?: blocks.firstOrNull { it.text.isNotBlank() }?.text?.take(60)?.trim()
@@ -97,7 +103,55 @@ object EpubParser {
             setInput(stream, null)
         }
 
-    private fun parseChapter(zip: ZipFile, entryPath: String, stream: InputStream): List<EpubBlock> {
+    private fun parseChapter(zip: ZipFile, entryPath: String, bytes: ByteArray): List<EpubBlock> {
+        return try {
+            parseChapterXml(zip, entryPath, ByteArrayInputStream(bytes))
+        } catch (_: Exception) {
+            parseChapterHtml(zip, entryPath, bytes)
+        }
+    }
+
+    private fun parseChapterHtml(zip: ZipFile, entryPath: String, bytes: ByteArray): List<EpubBlock> {
+        val chapterDir = entryPath.substringBeforeLast('/', "")
+        val document = Jsoup.parse(String(bytes, Charsets.UTF_8), "", Parser.htmlParser())
+        val blocks = mutableListOf<EpubBlock>()
+        fun appendText(element: Element, heading: Int = 0) {
+            val text = element.text().replace(Regex("\\s+"), " ").trim()
+            if (text.isNotEmpty()) blocks.add(EpubBlock(text = text, heading = heading))
+        }
+        fun appendImage(element: Element) {
+            val src = element.attr("src").ifBlank { element.attr("xlink:href") }
+            if (src.isBlank()) return
+            val data = readEntry(zip, resolve(chapterDir, src)) ?: return
+            BitmapFactory.decodeByteArray(data, 0, data.size)?.let { bitmap ->
+                blocks.add(EpubBlock(image = bitmap))
+            }
+        }
+        fun walk(element: Element) {
+            for (node in element.childNodes()) {
+                when (node) {
+                    is TextNode -> {
+                        val text = node.text().replace(Regex("\\s+"), " ").trim()
+                        if (text.isNotEmpty()) blocks.add(EpubBlock(text = text))
+                    }
+                    is Element -> {
+                        val tag = node.tagName().lowercase()
+                        when {
+                            tag == "head" || tag == "script" || tag == "style" -> Unit
+                            tag == "img" -> appendImage(node)
+                            tag.matches(Regex("h[1-6]")) -> appendText(node, tag.substring(1).toInt())
+                            tag == "p" || tag == "li" || tag == "blockquote" -> appendText(node)
+                            else -> walk(node)
+                        }
+                    }
+                }
+            }
+        }
+        document.body()?.let { walk(it) }
+        return blocks
+    }
+
+    private fun parseChapterXml(zip: ZipFile, entryPath: String, stream: InputStream): List<EpubBlock> {
         val chapterDir = entryPath.substringBeforeLast('/', "")
         val blocks = mutableListOf<EpubBlock>()
         var buffer = StringBuilder()
