@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -96,7 +97,7 @@ fun SearchBooksScreen(onBookAdded: () -> Unit) {
             try {
                 val (p, found) = Api.searchLibrary(q)
                 page = p
-                results = found
+                results = found.distinctBy { it.md5 + "|" + it.mirror }
                 hasMore = found.isNotEmpty()
             } catch (e: Exception) {
                 failure = e.message ?: "the search failed"
@@ -180,7 +181,10 @@ fun SearchBooksScreen(onBookAdded: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(results!!, key = { it.md5 + it.mirror }) { result ->
+                itemsIndexed(
+                    results!!,
+                    key = { index, result -> "${result.md5}|${result.mirror}|$index" },
+                ) { _, result ->
                     SearchResultRow(
                         result = result,
                         busy = importingId == result.md5,
