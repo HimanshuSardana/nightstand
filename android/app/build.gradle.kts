@@ -1,3 +1,6 @@
+import java.io.File
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -58,7 +61,32 @@ kotlin {
     }
 }
 
+
+val sherpaOnnxAar = layout.projectDirectory.file("libs/sherpa-onnx-1.13.4.aar")
+val downloadSherpaOnnx by tasks.registering {
+    outputs.file(sherpaOnnxAar)
+    doLast {
+        val file = sherpaOnnxAar.asFile
+        if (file.exists()) return@doLast
+        file.parentFile.mkdirs()
+        val part = File(file.parentFile, file.name + ".part")
+        val url = URI(
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4/sherpa-onnx-1.13.4.aar",
+        ).toURL()
+        url.openStream().use { input ->
+            part.outputStream().use { output -> input.copyTo(output) }
+        }
+        if (!part.renameTo(file)) {
+            part.copyTo(file, overwrite = true)
+            part.delete()
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(downloadSherpaOnnx) }
+
 dependencies {
+    implementation(files(sherpaOnnxAar))
+    implementation("org.apache.commons:commons-compress:1.21")
     implementation(compose.runtime)
     implementation(compose.foundation)
     implementation("androidx.compose.material3:material3-android:1.5.0-alpha01")
