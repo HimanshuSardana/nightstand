@@ -613,12 +613,19 @@ class TtsManager(context: Context) {
             withContext(Dispatchers.IO) {
                 val highlightJob = launch(Dispatchers.Main) {
                     var lastWord = -1
+                    val estimatedMs = (words.size * 350.0 / rate).toLong().coerceAtLeast(500L)
                     while (isActive && !cancelled.get()) {
                         val written = samplesWritten.get()
-                        val totalMs = (written * 1000L / sampleRate / rate).toLong().coerceAtLeast(1L)
+                        val playedMs = (track.playbackHeadPosition.toLong() * 1000L / sampleRate / rate).toLong()
+                        val totalMs = if (synthesisDone.get() && written > 0) {
+                            (written * 1000L / sampleRate / rate).toLong().coerceAtLeast(1L)
+                        } else {
+                            maxOf(estimatedMs, playedMs + 1L)
+                        }
                         if (words.isNotEmpty() && written > 0) {
-                            val elapsed = (track.playbackHeadPosition.toLong() * 1000L / sampleRate / rate).toLong()
-                            val index = ((elapsed.toFloat() / totalMs) * words.size).toInt().coerceIn(0, words.size - 1)
+                            val index = ((playedMs.toFloat() / totalMs) * words.size)
+                                .toInt()
+                                .coerceIn(0, words.size - 1)
                             if (index != lastWord) {
                                 lastWord = index
                                 val (start, end) = words[index]
@@ -626,8 +633,7 @@ class TtsManager(context: Context) {
                             }
                         }
                         if (synthesisDone.get()) {
-                            val head = track.playbackHeadPosition.toLong()
-                            if (head >= written) break
+                            if (track.playbackHeadPosition.toLong() >= written) break
                         }
                         delay(40)
                     }
