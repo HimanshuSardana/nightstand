@@ -32,7 +32,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,7 +81,6 @@ internal fun MangaPagedReader(
         pageCount = { pageCount },
     )
     val pageCache = remember { LruCache<Int, Bitmap>(4) }
-    val zoomedPages = remember { mutableStateMapOf<Int, Boolean>() }
     val currentOnPageSettled by rememberUpdatedState(onPageSettled)
     val currentOnPagerState by rememberUpdatedState(onPagerState)
     val currentOnTap by rememberUpdatedState(onTap)
@@ -98,7 +96,6 @@ internal fun MangaPagedReader(
             .collect { currentOnPageSettled(it) }
     }
 
-    val pagerLocked = zoomedPages[pagerState.currentPage] == true
     val pageContent: @Composable (Int) -> Unit = { page ->
         MangaPageImage(
             pageIndex = page,
@@ -110,7 +107,6 @@ internal fun MangaPagedReader(
             cache = pageCache,
             onTap = { currentOnTap() },
             onLongPress = { currentOnLongPress() },
-            onZoomChanged = { zoomed -> zoomedPages[page] = zoomed },
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -119,14 +115,12 @@ internal fun MangaPagedReader(
         HorizontalPager(
             state = pagerState,
             beyondViewportPageCount = 1,
-            userScrollEnabled = !pagerLocked,
             modifier = Modifier.fillMaxSize(),
         ) { page -> pageContent(page) }
     } else {
         VerticalPager(
             state = pagerState,
             beyondViewportPageCount = 1,
-            userScrollEnabled = !pagerLocked,
             modifier = Modifier.fillMaxSize(),
         ) { page -> pageContent(page) }
     }
@@ -149,7 +143,6 @@ private fun MangaPageImage(
     cache: LruCache<Int, Bitmap>,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
-    onZoomChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var bitmap by remember(pageIndex, pdfFile) { mutableStateOf(cache.get(pageIndex)) }
@@ -164,7 +157,6 @@ private fun MangaPageImage(
     val currentBitmap by rememberUpdatedState(bitmap)
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnLongPress by rememberUpdatedState(onLongPress)
-    val currentOnZoomChanged by rememberUpdatedState(onZoomChanged)
 
     LaunchedEffect(pageIndex, pdfFile, placeholderMode, store, pageVersion) {
         if (bitmap != null || failed) return@LaunchedEffect
@@ -204,14 +196,6 @@ private fun MangaPageImage(
         }
     }
 
-    LaunchedEffect(Unit) {
-        snapshotFlow { scale > 1.01f }
-            .distinctUntilChanged()
-            .collect { currentOnZoomChanged(it) }
-    }
-    DisposableEffect(pageIndex) {
-        onDispose { currentOnZoomChanged(false) }
-    }
 
     Box(
         modifier = modifier
@@ -231,6 +215,7 @@ private fun MangaPageImage(
                             val zoom = event.calculateZoom()
                             val pan = event.calculatePan()
                             val centroid = event.calculateCentroid(useCurrent = true)
+                            var consumed = false
                             if (!centroid.x.isNaN() && !centroid.y.isNaN() && (zoom != 1f || pan != Offset.Zero)) {
                                 animationJob?.cancel()
                                 animationJob = null
@@ -253,9 +238,13 @@ private fun MangaPageImage(
                                 scale = newScale
                                 offsetX = clamped.x
                                 offsetY = clamped.y
+                                val offsetChanged = clamped.x != oldOffset.x || clamped.y != oldOffset.y
+                                consumed = zoom != 1f || multiTouch || offsetChanged
                             }
-                            event.changes.forEach { change ->
-                                if (change.positionChanged()) change.consume()
+                            if (consumed) {
+                                event.changes.forEach { change ->
+                                    if (change.positionChanged()) change.consume()
+                                }
                             }
                         }
                     }
@@ -281,7 +270,6 @@ private fun MangaPageImage(
                             clampOffset(raw, targetScale, image, containerSize)
                         }
                         animationJob?.cancel()
-                        if (targetScale > 1.01f) currentOnZoomChanged(true)
                         val spec = tween<Float>(
                             durationMillis = 200,
                             easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f),
