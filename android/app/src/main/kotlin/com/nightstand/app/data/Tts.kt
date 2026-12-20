@@ -423,30 +423,40 @@ class TtsManager(context: Context) {
     }
 
     private suspend fun synthesize(model: NeuralTtsModel, text: String): GeneratedAudio {
+        val clean = text.trim()
+        if (clean.isEmpty()) return GeneratedAudio(FloatArray(0), 24000)
         val speed = ServerConfig.ttsRate
         if (model == NeuralTtsModel.PHONON_31M) {
             val engine = phononEngine(model)
             return withContext(Dispatchers.IO) {
-                val chunks = ArrayList<FloatArray>()
-                engine.speak(text) { pcm ->
-                    chunks.add(pcm)
-                    true
+                try {
+                    val chunks = ArrayList<FloatArray>()
+                    engine.speak(clean) { pcm ->
+                        chunks.add(pcm)
+                        true
+                    }
+                    val total = chunks.sumOf { it.size }
+                    val merged = FloatArray(total)
+                    var offset = 0
+                    for (chunk in chunks) {
+                        chunk.copyInto(merged, offset)
+                        offset += chunk.size
+                    }
+                    GeneratedAudio(merged, 24000)
+                } catch (e: IllegalStateException) {
+                    if (e.message?.contains("nothing to synthesize", ignoreCase = true) == true) {
+                        GeneratedAudio(FloatArray(0), 24000)
+                    } else {
+                        throw e
+                    }
                 }
-                val total = chunks.sumOf { it.size }
-                val merged = FloatArray(total)
-                var offset = 0
-                for (chunk in chunks) {
-                    chunk.copyInto(merged, offset)
-                    offset += chunk.size
-                }
-                GeneratedAudio(merged, 24000)
             }
         }
         val tts = neuralEngine(model)
         return withContext(Dispatchers.IO) {
             when (model) {
                 NeuralTtsModel.SUPERTONIC_3 -> tts.generateWithConfig(
-                    text,
+                    clean,
                     GenerationConfig(
                         sid = 6,
                         speed = speed,
@@ -455,7 +465,7 @@ class TtsManager(context: Context) {
                     ),
                 )
                 NeuralTtsModel.PIPER_LESSAC -> tts.generate(
-                    text = text,
+                    text = clean,
                     sid = 0,
                     speed = speed,
                 )
@@ -577,7 +587,7 @@ class TtsManager(context: Context) {
                 val raw = match.value
                 val leading = raw.takeWhile { it.isWhitespace() }.length
                 val trimmed = raw.trim()
-                if (trimmed.isNotEmpty()) {
+                if (trimmed.isNotEmpty() && trimmed.any { it.isLetterOrDigit() }) {
                     out += (match.range.first + leading) to trimmed
                 }
             }
