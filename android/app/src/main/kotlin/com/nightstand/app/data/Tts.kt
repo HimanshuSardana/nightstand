@@ -22,11 +22,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -266,32 +269,37 @@ class TtsManager(context: Context) {
                         currentSentenceStart = sentenceStart
                         val model = selectedNeuralModel()
                         if (model != null) {
-                            val cached = pending
-                            pending = null
-                            val audio = if (
-                                cached != null &&
-                                cached.modelKey == model.key &&
-                                cached.item == item &&
-                                cached.start == sentenceStart &&
-                                cached.text == sentenceText
-                            ) {
-                                cached.audio.await()
+                            if (model == NeuralTtsModel.PHONON_31M) {
+                                pending?.audio?.cancel()
+                                pending = null
+                                speakPhononStreaming(model, item, sentenceStart, sentenceText)
                             } else {
-                                cached?.audio?.cancel()
-                                synthesize(model, sentenceText)
+                                val cached = pending
+                                pending = null
+                                val audio = if (
+                                    cached != null &&
+                                    cached.modelKey == model.key &&
+                                    cached.item == item &&
+                                    cached.start == sentenceStart &&
+                                    cached.text == sentenceText
+                                ) {
+                                    cached.audio.await()
+                                } else {
+                                    cached?.audio?.cancel()
+                                    synthesize(model, sentenceText)
+                                }
+                                val next = nextSentenceAfter(itemCount, provider, item, sentences, index)
+                                pending = next?.let { (nextItem, nextStart, nextText) ->
+                                    PrefetchedSentence(
+                                        modelKey = model.key,
+                                        item = nextItem,
+                                        start = nextStart,
+                                        text = nextText,
+                                        audio = async(Dispatchers.IO) { synthesize(model, nextText) },
+                                    )
+                                }
+                                speakNeuralAudio(audio, item, sentenceStart, sentenceText, 1f)
                             }
-                            val next = nextSentenceAfter(itemCount, provider, item, sentences, index)
-                            pending = next?.let { (nextItem, nextStart, nextText) ->
-                                PrefetchedSentence(
-                                    modelKey = model.key,
-                                    item = nextItem,
-                                    start = nextStart,
-                                    text = nextText,
-                                    audio = async(Dispatchers.IO) { synthesize(model, nextText) },
-                                )
-                            }
-                            val playbackRate = if (model == NeuralTtsModel.PHONON_31M) ServerConfig.ttsRate else 1f
-                            speakNeuralAudio(audio, item, sentenceStart, sentenceText, playbackRate)
                         } else {
                             pending?.audio?.cancel()
                             pending = null
@@ -500,6 +508,32 @@ class TtsManager(context: Context) {
             .build()
     }
 
+    private fun createStreamingTrack(sampleRate: Int): AudioTrack {
+        val minBuffer = AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        )
+        val bufferSize = (minBuffer.coerceAtLeast(sampleRate / 4) * 2).coerceAtLeast(minBuffer)
+        return AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build(),
+            )
+            .setBufferSizeInBytes(bufferSize)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+    }
+
     private suspend fun speakNeuralAudio(
         audio: GeneratedAudio,
         item: Int,
@@ -542,6 +576,92 @@ class TtsManager(context: Context) {
                 if (elapsed >= totalMs) break
                 delay(40)
             }
+        } finally {
+            if (activeAudioTrack === track) activeAudioTrack = null
+            runCatching { track.stop() }
+            runCatching { track.release() }
+        }
+    }
+
+    private suspend fun speakPhononStreaming(
+        model: NeuralTtsModel,
+        item: Int,
+        sentenceStart: Int,
+        sentenceText: String,
+    ) {
+        val clean = sentenceText.trim()
+        if (clean.isEmpty() || !clean.any { it.isLetterOrDigit() }) return
+        val engine = phononEngine(model)
+        val sampleRate = 24000
+        val track = createStreamingTrack(sampleRate)
+        activeAudioTrack = track
+        val rate = ServerConfig.ttsRate.coerceIn(0.5f, 2f)
+        val samplesWritten = AtomicLong(0)
+        val synthesisDone = AtomicBoolean(false)
+        val words = wordRanges(sentenceText)
+        val cancelled = AtomicBoolean(false)
+        try {
+            if (rate != 1f) {
+                runCatching {
+                    val params = track.playbackParams
+                    params.speed = rate
+                    params.pitch = 1f
+                    track.playbackParams = params
+                }
+            }
+            track.play()
+            withContext(Dispatchers.IO) {
+                val highlightJob = launch(Dispatchers.Main) {
+                    var lastWord = -1
+                    while (isActive && !cancelled.get()) {
+                        val written = samplesWritten.get()
+                        val totalMs = (written * 1000L / sampleRate / rate).toLong().coerceAtLeast(1L)
+                        if (words.isNotEmpty() && written > 0) {
+                            val elapsed = (track.playbackHeadPosition.toLong() * 1000L / sampleRate / rate).toLong()
+                            val index = ((elapsed.toFloat() / totalMs) * words.size).toInt().coerceIn(0, words.size - 1)
+                            if (index != lastWord) {
+                                lastWord = index
+                                val (start, end) = words[index]
+                                listener?.onWord(item, sentenceStart + start, sentenceStart + end)
+                            }
+                        }
+                        if (synthesisDone.get()) {
+                            val head = track.playbackHeadPosition.toLong()
+                            if (head >= written) break
+                        }
+                        delay(40)
+                    }
+                    val written = samplesWritten.get()
+                    while (isActive && !cancelled.get() && written > 0 && track.playbackHeadPosition.toLong() < written) {
+                        delay(20)
+                    }
+                }
+                try {
+                    engine.speak(clean) { pcm ->
+                        if (cancelled.get() || !isActive) return@speak false
+                        val shortPcm = ShortArray(pcm.size) { i ->
+                            (pcm[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                        }
+                        var offset = 0
+                        while (offset < shortPcm.size) {
+                            if (cancelled.get() || !isActive) return@speak false
+                            val n = track.write(shortPcm, offset, shortPcm.size - offset)
+                            if (n <= 0) return@speak false
+                            offset += n
+                            samplesWritten.addAndGet(n.toLong())
+                        }
+                        !cancelled.get() && isActive
+                    }
+                } catch (e: IllegalStateException) {
+                    if (e.message?.contains("nothing to synthesize", ignoreCase = true) != true) throw e
+                } finally {
+                    synthesisDone.set(true)
+                }
+                highlightJob.join()
+            }
+        } catch (e: CancellationException) {
+            cancelled.set(true)
+            throw e
         } finally {
             if (activeAudioTrack === track) activeAudioTrack = null
             runCatching { track.stop() }
