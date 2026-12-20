@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -54,6 +55,10 @@ import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
@@ -492,34 +497,38 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                         val owlOption = DiyOwlColors.firstOrNull { it.key == ServerConfig.diyOwlKey } ?: DiyOwlColors.first()
                         val bgOption = DiyBgColors.firstOrNull { it.key == ServerConfig.diyBgKey } ?: DiyBgColors.first()
                         val contrastOk = owlOption.key != bgOption.key
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                Modifier
-                                    .size(72.dp)
-                                    .clip(ereaderAwareShape(RoundedCornerShape(16.dp)))
-                                    .background(bgOption.color),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Image(
-                                    painterResource(R.drawable.ic_launcher_mono),
-                                    contentDescription = null,
-                                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(owlOption.color),
-                                    modifier = Modifier.fillMaxSize().padding(10.dp),
-                                )
-                            }
-                            Spacer(Modifier.width(16.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("Custom", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    "${owlOption.label} on ${bgOption.label}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (ServerConfig.appIconKey == "diy") {
-                                Icon(Icons.Filled.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
-                            }
-                        }
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = {
+                                Box(
+                                    Modifier
+                                        .size(72.dp)
+                                        .clip(ereaderAwareShape(RoundedCornerShape(16.dp)))
+                                        .background(bgOption.color),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Image(
+                                        painterResource(R.drawable.ic_launcher_mono),
+                                        contentDescription = null,
+                                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(owlOption.color),
+                                        modifier = Modifier.fillMaxSize().padding(10.dp),
+                                    )
+                                }
+                            },
+                            headlineContent = { Text("Custom") },
+                            supportingContent = { Text("${owlOption.label} on ${bgOption.label}") },
+                            trailingContent = if (ServerConfig.appIconKey == "diy") {
+                                {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = "Selected",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        )
                         Spacer(Modifier.height(16.dp))
                         Text("Owl color", style = MaterialTheme.typography.titleSmall)
                         Spacer(Modifier.height(8.dp))
@@ -667,41 +676,23 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(16.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        HighlightColors.forEach { (name, color) ->
-                            val selected = ServerConfig.highlightColorName == name
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(ereaderAwareShape(CircleShape))
-                                    .background(color)
-                                    .then(
-                                        if (selected) {
-                                            Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, ereaderAwareShape(CircleShape))
-                                        } else {
-                                            Modifier
-                                        },
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(HighlightColors, key = { it.first }) { (name, color) ->
+                            FilterChip(
+                                selected = ServerConfig.highlightColorName == name,
+                                onClick = { ServerConfig.updateDefaultHighlightColor(name) },
+                                label = { Text(name.replaceFirstChar { it.uppercase() }) },
+                                leadingIcon = {
+                                    Box(
+                                        Modifier
+                                            .size(18.dp)
+                                            .clip(ereaderAwareShape(CircleShape))
+                                            .background(color),
                                     )
-                                    .clickable { ServerConfig.updateDefaultHighlightColor(name) },
-                            ) {
-                                if (selected) {
-                                    Icon(
-                                        Icons.Filled.Check,
-                                        contentDescription = "$name selected",
-                                        tint = Color(0xFF1F1F1C),
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                            }
+                                },
+                            )
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        ServerConfig.highlightColorName.replaceFirstChar { it.uppercase() },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             },
             confirmButton = { TextButton(onClick = { showHighlightColor = false }) { Text("Done") } },
@@ -948,110 +939,119 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(8.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = downloadingModel == null) {
-                                ServerConfig.updateTtsModel("system")
-                                ttsManager.applySettings()
-                                showTtsNeural = false
-                            }
-                            .padding(vertical = 8.dp),
-                    ) {
-                        RadioButton(
-                            selected = NeuralTtsModel.fromKey(ServerConfig.ttsModelKey) == null,
-                            onClick = {
-                                if (downloadingModel == null) {
+                            .selectable(
+                                selected = NeuralTtsModel.fromKey(ServerConfig.ttsModelKey) == null,
+                                enabled = downloadingModel == null,
+                                role = Role.RadioButton,
+                                onClick = {
                                     ServerConfig.updateTtsModel("system")
                                     ttsManager.applySettings()
                                     showTtsNeural = false
-                                }
-                            },
-                        )
-                        Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                            Text("Off", style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                "Use Android's built-in system voice",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                },
+                            ),
+                        leadingContent = {
+                            RadioButton(
+                                selected = NeuralTtsModel.fromKey(ServerConfig.ttsModelKey) == null,
+                                onClick = null,
                             )
-                        }
-                    }
+                        },
+                        headlineContent = { Text("Off") },
+                        supportingContent = { Text("Use Android's built-in system voice") },
+                    )
                     NeuralTtsModel.entries.forEach { model ->
                         val installed = remember(revision, model.key) {
                             NeuralTtsStore.isInstalled(context, model)
                         }
                         val downloading = downloadingModel == model.key
                         val selected = ServerConfig.ttsModelKey == model.key && installed
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        ) {
-                            RadioButton(
-                                selected = selected,
-                                enabled = installed && downloadingModel == null && !downloading,
-                                onClick = {
-                                    ServerConfig.updateTtsModel(model.key)
-                                    ttsManager.applySettings()
-                                    showTtsNeural = false
-                                },
-                            )
-                            Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                                Text(model.label, style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    when {
-                                        downloading -> downloadProgress?.let {
-                                            "Downloading ${(it * 100).toInt()}%"
-                                        } ?: "Downloading…"
-                                        installed -> "${model.description} · ${model.sizeLabel}"
-                                        else -> "${model.description} · ${model.sizeLabel}"
+                        val canSelect = installed && downloadingModel == null && !downloading
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .selectable(
+                                    selected = selected,
+                                    enabled = canSelect,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        ServerConfig.updateTtsModel(model.key)
+                                        ttsManager.applySettings()
+                                        showTtsNeural = false
                                     },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                if (downloading) {
-                                    Spacer(Modifier.height(6.dp))
-                                    val progress = downloadProgress
-                                    if (progress != null) {
-                                        LinearProgressIndicator(
-                                            progress = { progress.coerceIn(0f, 1f) },
-                                            modifier = Modifier.fillMaxWidth().height(4.dp),
-                                        )
-                                    } else {
-                                        LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp))
+                                ),
+                            leadingContent = {
+                                RadioButton(selected = selected, enabled = canSelect, onClick = null)
+                            },
+                            headlineContent = { Text(model.label) },
+                            supportingContent = {
+                                Column {
+                                    Text(
+                                        when {
+                                            downloading -> downloadProgress?.let {
+                                                "Downloading ${(it * 100).toInt()}%"
+                                            } ?: "Downloading…"
+                                            else -> "${model.description} · ${model.sizeLabel}"
+                                        },
+                                    )
+                                    if (downloading) {
+                                        Spacer(Modifier.height(6.dp))
+                                        val progress = downloadProgress
+                                        if (progress != null) {
+                                            LinearProgressIndicator(
+                                                progress = { progress.coerceIn(0f, 1f) },
+                                                modifier = Modifier.fillMaxWidth().height(4.dp),
+                                            )
+                                        } else {
+                                            LinearProgressIndicator(Modifier.fillMaxWidth().height(4.dp))
+                                        }
                                     }
                                 }
-                            }
-                            when {
-                                downloading -> Spacer(Modifier.width(40.dp))
-                                installed -> IconButton(
-                                    enabled = downloadingModel == null,
-                                    onClick = {
-                                        if (selected) {
-                                            ServerConfig.updateTtsModel("system")
-                                            ttsManager.applySettings()
+                            },
+                            trailingContent = when {
+                                downloading -> null
+                                installed -> {
+                                    {
+                                        IconButton(
+                                            enabled = downloadingModel == null,
+                                            onClick = {
+                                                if (selected) {
+                                                    ServerConfig.updateTtsModel("system")
+                                                    ttsManager.applySettings()
+                                                }
+                                                NeuralTtsStore.delete(context, model)
+                                                modelRevision++
+                                            },
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Delete,
+                                                contentDescription = "Delete ${model.label}",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
                                         }
-                                        NeuralTtsStore.delete(context, model)
-                                        modelRevision++
-                                    },
-                                ) {
-                                    Icon(
-                                        Icons.Filled.Delete,
-                                        contentDescription = "Delete ${model.label}",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    }
                                 }
-                                else -> TextButton(
-                                    onClick = { startNeuralDownload(model) },
-                                    enabled = downloadingModel == null,
-                                ) {
-                                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("Download")
+                                else -> {
+                                    {
+                                        TextButton(
+                                            onClick = { startNeuralDownload(model) },
+                                            enabled = downloadingModel == null,
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Download,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Download")
+                                        }
+                                    }
                                 }
-                            }
-                        }
+                            },
+                        )
                     }
                     downloadError?.let { message ->
                         Text(
@@ -1118,17 +1118,18 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
 
 @Composable
 private fun VoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    ListItem(
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
-    ) {
-        RadioButton(selected = selected, onClick = onClick)
-        Spacer(Modifier.width(10.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge)
-    }
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            ),
+        leadingContent = { RadioButton(selected = selected, onClick = null) },
+        headlineContent = { Text(label) },
+    )
 }
 
 @Composable
@@ -1136,20 +1137,16 @@ private fun SettingsSection(
     title: String,
     content: @Composable () -> Unit,
 ) {
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             title,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(start = 12.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 8.dp),
         )
-        Surface(
-            shape = ereaderAwareShape(RoundedCornerShape(28.dp)),
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) { content() }
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(vertical = 4.dp)) { content() }
         }
     }
 }
@@ -1163,59 +1160,55 @@ private fun SettingsRow(
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    val trailingContent: (@Composable () -> Unit)? = when {
+        trailing != null -> trailing
+        value != null || onClick != null -> {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!value.isNullOrBlank()) {
+                        Text(
+                            value,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.widthIn(max = 180.dp),
+                        )
+                    }
+                    if (onClick != null) {
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        else -> null
+    }
+    ListItem(
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 14.dp),
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.width(18.dp))
-        Column(Modifier.weight(1.4f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        leadingContent = {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurface,
             )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (trailing != null) {
-            trailing()
-        } else {
-            if (!value.isNullOrBlank()) {
-                Text(
-                    value,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(4.dp))
-            }
-            if (onClick != null) {
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+        },
+        headlineContent = {
+            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        },
+        supportingContent = subtitle?.takeIf { it.isNotBlank() }?.let { text ->
+            { Text(text) }
+        },
+        trailingContent = trailingContent,
+    )
 }
 
 @Composable
@@ -1233,29 +1226,21 @@ private fun ChoiceDialog(
             Column(Modifier.selectableGroup()) {
                 options.forEachIndexed { index, (label, description) ->
                     val selected = index == selectedIndex
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                         modifier = Modifier
                             .fillMaxWidth()
                             .selectable(
                                 selected = selected,
                                 onClick = { onPick(index) },
                                 role = Role.RadioButton,
-                            )
-                            .padding(vertical = 8.dp),
-                    ) {
-                        RadioButton(selected = selected, onClick = null)
-                        Column(Modifier.padding(start = 10.dp)) {
-                            Text(label, style = MaterialTheme.typography.bodyMedium)
-                            if (!description.isNullOrBlank()) {
-                                Text(
-                                    description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
+                            ),
+                        leadingContent = { RadioButton(selected = selected, onClick = null) },
+                        headlineContent = { Text(label) },
+                        supportingContent = description?.takeIf { it.isNotBlank() }?.let { text ->
+                            { Text(text) }
+                        },
+                    )
                 }
             }
         },
@@ -1327,47 +1312,34 @@ private fun AppIconVariantRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    ListItem(
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(ereaderAwareShape(RoundedCornerShape(12.dp)))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
-    ) {
-        preview()
-        Spacer(Modifier.width(16.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        if (selected) {
-            Icon(Icons.Filled.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.primary)
-        }
-        RadioButton(selected = selected, onClick = onClick)
-    }
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            ),
+        leadingContent = { preview() },
+        headlineContent = { Text(label) },
+        trailingContent = { RadioButton(selected = selected, onClick = null) },
+    )
 }
 
 @Composable
 private fun IconColorSwatch(option: IconColorOption, selected: Boolean, onClick: () -> Unit) {
-    val shape = ereaderAwareShape(CircleShape)
-    Box(
-        Modifier
-            .size(40.dp)
-            .clip(shape)
-            .background(option.color)
-            .border(
-                if (selected) 2.5.dp else 1.dp,
-                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                shape,
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(option.label) },
+        leadingIcon = {
+            Box(
+                Modifier
+                    .size(18.dp)
+                    .clip(ereaderAwareShape(CircleShape))
+                    .background(option.color),
             )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (selected) {
-            Icon(
-                Icons.Filled.Check,
-                contentDescription = option.label,
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
+        },
+    )
 }
