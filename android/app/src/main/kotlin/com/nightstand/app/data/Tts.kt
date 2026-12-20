@@ -47,6 +47,7 @@ class TtsManager(context: Context) {
     private val readyDeferred = CompletableDeferred<TextToSpeech>()
     private var engine: TextToSpeech? = null
     private var neuralTts: OfflineTts? = null
+    private var phononTts: PhononTTS? = null
     private var neuralModelKey: String? = null
     private var activeAudioTrack: AudioTrack? = null
     private var previewJob: Job? = null
@@ -302,6 +303,8 @@ class TtsManager(context: Context) {
         previewTrack = null
         runCatching { neuralTts?.release() }
         neuralTts = null
+        runCatching { phononTts?.close() }
+        phononTts = null
         neuralModelKey = null
     }
 
@@ -320,13 +323,57 @@ class TtsManager(context: Context) {
                 return existing
             }
             runCatching { neuralTts?.release() }
+            neuralTts = null
+            runCatching { phononTts?.close() }
+            phononTts = null
             neuralTts = created
             neuralModelKey = model.key
             return created
         }
     }
 
+    private suspend fun phononEngine(model: NeuralTtsModel): PhononTTS {
+        synchronized(this) {
+            val existing = phononTts
+            if (existing != null && neuralModelKey == model.key) return existing
+        }
+        val created = withContext(Dispatchers.IO) {
+            NeuralTtsStore.createPhononEngine(appContext, model)
+        }
+        synchronized(this) {
+            val existing = phononTts
+            if (existing != null && neuralModelKey == model.key) {
+                runCatching { created.close() }
+                return existing
+            }
+            runCatching { neuralTts?.release() }
+            neuralTts = null
+            runCatching { phononTts?.close() }
+            phononTts = created
+            neuralModelKey = model.key
+            return created
+        }
+    }
+
     private suspend fun synthesize(model: NeuralTtsModel, text: String): GeneratedAudio {
+        if (model == NeuralTtsModel.PHONON_31M) {
+            val engine = phononEngine(model)
+            return withContext(Dispatchers.IO) {
+                val chunks = ArrayList<FloatArray>()
+                engine.speak(text) { pcm ->
+                    chunks.add(pcm)
+                    true
+                }
+                val total = chunks.sumOf { it.size }
+                val merged = FloatArray(total)
+                var offset = 0
+                for (chunk in chunks) {
+                    chunk.copyInto(merged, offset)
+                    offset += chunk.size
+                }
+                GeneratedAudio(merged, 24000)
+            }
+        }
         val tts = neuralEngine(model)
         return withContext(Dispatchers.IO) {
             when (model) {
@@ -344,6 +391,7 @@ class TtsManager(context: Context) {
                     sid = 0,
                     speed = ServerConfig.ttsRate,
                 )
+                NeuralTtsModel.PHONON_31M -> error("handled above")
             }
         }
     }

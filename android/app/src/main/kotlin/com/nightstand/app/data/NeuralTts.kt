@@ -25,6 +25,8 @@ enum class NeuralTtsModel(
     val sizeLabel: String,
     val url: String,
     val dirName: String,
+    val files: List<String> = emptyList(),
+    val fileSizes: Map<String, Long> = emptyMap(),
 ) {
     SUPERTONIC_3(
         key = "supertonic3",
@@ -33,6 +35,28 @@ enum class NeuralTtsModel(
         sizeLabel = "122 MB",
         url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
         dirName = "supertonic3",
+    ),
+    PHONON_31M(
+        key = "phonon_31m",
+        label = "Phonon 31M",
+        description = "Streaming, natural",
+        sizeLabel = "62 MB",
+        url = "https://huggingface.co/gradium/phonon-31m-en/resolve/main/",
+        dirName = "phonon_31m",
+        files = listOf(
+            "config.json",
+            "tokenizer.json",
+            "tokenizer.model",
+            "model.q8.gguf",
+            "default-voice.safetensors",
+        ),
+        fileSizes = mapOf(
+            "config.json" to 4_634L,
+            "tokenizer.json" to 277_967L,
+            "tokenizer.model" to 65_045L,
+            "model.q8.gguf" to 64_512_352L,
+            "default-voice.safetensors" to 256_136L,
+        ),
     ),
     PIPER_LESSAC(
         key = "piper_lessac",
@@ -64,6 +88,12 @@ object NeuralTtsStore {
                 "unicode_indexer.bin",
                 "voice.bin",
             )
+            NeuralTtsModel.PHONON_31M -> listOf(
+                "config.json",
+                "tokenizer.json",
+                "model.q8.gguf",
+                "default-voice.safetensors",
+            )
             NeuralTtsModel.PIPER_LESSAC -> listOf(
                 "en_US-lessac-medium.onnx",
                 "tokens.txt",
@@ -81,6 +111,10 @@ object NeuralTtsStore {
         val finalDir = modelDir(context, model)
         if (isInstalled(context, model)) {
             withContext(Dispatchers.Main.immediate) { onProgress(1f) }
+            return@withContext
+        }
+        if (model.files.isNotEmpty()) {
+            downloadFiles(context, model, onProgress)
             return@withContext
         }
         val cacheRoot = File(context.cacheDir, "tts-models").apply { mkdirs() }
@@ -148,6 +182,82 @@ object NeuralTtsStore {
         }
     }
 
+    private suspend fun downloadFiles(
+        context: Context,
+        model: NeuralTtsModel,
+        onProgress: (Float?) -> Unit,
+    ) {
+        val finalDir = modelDir(context, model)
+        val tmpDir = File(finalDir.parentFile, "${finalDir.name}.tmp")
+        if (tmpDir.exists()) tmpDir.deleteRecursively()
+        tmpDir.mkdirs()
+        val total = model.fileSizes.values.sum().coerceAtLeast(1L)
+        var completed = 0L
+        var lastReport = 0L
+        try {
+            for (name in model.files) {
+                val dest = File(tmpDir, name)
+                val conn = URL(model.url + name).openConnection() as HttpURLConnection
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 180_000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", "NightstandAndroid/0.1 (personal e-reader)")
+                try {
+                    val code = conn.responseCode
+                    if (code !in 200..299) throw ApiException("$name answered $code")
+                    conn.inputStream.use { input ->
+                        dest.outputStream().use { output ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                output.write(buf, 0, n)
+                                completed += n
+                                val now = System.currentTimeMillis()
+                                if (now - lastReport > 100) {
+                                    lastReport = now
+                                    val progress = (completed.toFloat() / total * 0.95f).coerceIn(0f, 0.95f)
+                                    withContext(Dispatchers.Main.immediate) { onProgress(progress) }
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }
+            withContext(Dispatchers.Main.immediate) { onProgress(0.95f) }
+            if (finalDir.exists()) finalDir.deleteRecursively()
+            finalDir.parentFile?.mkdirs()
+            if (!tmpDir.renameTo(finalDir)) {
+                tmpDir.copyRecursively(finalDir, overwrite = true)
+                tmpDir.deleteRecursively()
+            }
+            if (!isInstalled(context, model)) {
+                finalDir.deleteRecursively()
+                throw ApiException("the downloaded voice is incomplete")
+            }
+            withContext(Dispatchers.Main.immediate) { onProgress(1f) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: Exception) {
+            throw ApiException(e.message ?: "could not download the voice")
+        } finally {
+            if (tmpDir.exists()) tmpDir.deleteRecursively()
+        }
+    }
+
+    fun createPhononEngine(context: Context, model: NeuralTtsModel): PhononTTS {
+        android.system.Os.setenv("RAYON_NUM_THREADS", "2", true)
+        val tts = PhononTTS(modelDir(context, model).absolutePath, "en")
+        val voices = runCatching { tts.voices }.getOrElse { emptyList() }
+        val chosen = voices.firstOrNull { it == "default" } ?: voices.firstOrNull()
+        if (chosen != null) runCatching { tts.setVoice(chosen) }
+        return tts
+    }
+
     fun delete(context: Context, model: NeuralTtsModel) {
         modelDir(context, model).deleteRecursively()
     }
@@ -170,6 +280,7 @@ object NeuralTtsStore {
                     debug = false,
                 ),
             )
+            NeuralTtsModel.PHONON_31M -> throw IllegalArgumentException("Phonon uses PhononTTS")
             NeuralTtsModel.PIPER_LESSAC -> OfflineTtsConfig(
                 model = OfflineTtsModelConfig(
                     vits = OfflineTtsVitsModelConfig(
