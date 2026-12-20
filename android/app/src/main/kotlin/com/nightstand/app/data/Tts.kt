@@ -290,7 +290,8 @@ class TtsManager(context: Context) {
                                     audio = async(Dispatchers.IO) { synthesize(model, nextText) },
                                 )
                             }
-                            speakNeuralAudio(audio, item, sentenceStart, sentenceText)
+                            val playbackRate = if (model == NeuralTtsModel.PHONON_31M) ServerConfig.ttsRate else 1f
+                            speakNeuralAudio(audio, item, sentenceStart, sentenceText, playbackRate)
                         } else {
                             pending?.audio?.cancel()
                             pending = null
@@ -422,6 +423,7 @@ class TtsManager(context: Context) {
     }
 
     private suspend fun synthesize(model: NeuralTtsModel, text: String): GeneratedAudio {
+        val speed = ServerConfig.ttsRate
         if (model == NeuralTtsModel.PHONON_31M) {
             val engine = phononEngine(model)
             return withContext(Dispatchers.IO) {
@@ -447,7 +449,7 @@ class TtsManager(context: Context) {
                     text,
                     GenerationConfig(
                         sid = 6,
-                        speed = ServerConfig.ttsRate,
+                        speed = speed,
                         numSteps = 5,
                         extra = mapOf("lang" to "en"),
                     ),
@@ -455,7 +457,7 @@ class TtsManager(context: Context) {
                 NeuralTtsModel.PIPER_LESSAC -> tts.generate(
                     text = text,
                     sid = 0,
-                    speed = ServerConfig.ttsRate,
+                    speed = speed,
                 )
                 NeuralTtsModel.PHONON_31M -> error("handled above")
             }
@@ -493,15 +495,25 @@ class TtsManager(context: Context) {
         item: Int,
         sentenceStart: Int,
         sentenceText: String,
+        playbackRate: Float = 1f,
     ) {
         val pcm = samplesToPcm(audio.samples)
         if (pcm.isEmpty()) return
         val track = createTrack(audio) ?: return
         activeAudioTrack = track
+        val rate = playbackRate.coerceIn(0.5f, 2f)
         try {
             track.write(pcm, 0, pcm.size)
+            if (rate != 1f) {
+                runCatching {
+                    val params = track.playbackParams
+                    params.speed = rate
+                    params.pitch = 1f
+                    track.playbackParams = params
+                }
+            }
             val words = wordRanges(sentenceText)
-            val totalMs = (pcm.size * 1000L / audio.sampleRate).coerceAtLeast(1L)
+            val totalMs = (pcm.size * 1000L / audio.sampleRate / rate).toLong().coerceAtLeast(1L)
             val startedAt = SystemClock.elapsedRealtime()
             var lastWord = -1
             track.play()
@@ -532,11 +544,20 @@ class TtsManager(context: Context) {
         val pcm = samplesToPcm(audio.samples)
         if (pcm.isEmpty()) return false
         val track = createTrack(audio) ?: return false
+        val rate = if (model == NeuralTtsModel.PHONON_31M) ServerConfig.ttsRate.coerceIn(0.5f, 2f) else 1f
         previewTrack = track
         try {
             track.write(pcm, 0, pcm.size)
+            if (rate != 1f) {
+                runCatching {
+                    val params = track.playbackParams
+                    params.speed = rate
+                    params.pitch = 1f
+                    track.playbackParams = params
+                }
+            }
             track.play()
-            delay((pcm.size * 1000L / audio.sampleRate).coerceAtLeast(1L))
+            delay((pcm.size * 1000L / audio.sampleRate / rate).toLong().coerceAtLeast(1L))
             return true
         } finally {
             if (previewTrack === track) previewTrack = null
