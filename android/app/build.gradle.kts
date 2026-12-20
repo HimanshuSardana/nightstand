@@ -20,6 +20,9 @@ android {
         targetSdk = 36
         versionCode = 4
         versionName = "0.4.0"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
 
     buildFeatures {
@@ -88,6 +91,7 @@ dependencies {
     implementation(files(sherpaOnnxAar))
     implementation("org.apache.commons:commons-compress:1.21")
     implementation("org.jsoup:jsoup:1.18.3")
+    implementation("net.java.dev.jna:jna:5.17.0@aar")
     implementation(compose.runtime)
     implementation(compose.foundation)
     implementation("androidx.compose.material3:material3-android:1.5.0-alpha01")
