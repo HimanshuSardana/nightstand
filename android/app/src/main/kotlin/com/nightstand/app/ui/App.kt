@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -71,6 +72,8 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -579,7 +582,7 @@ fun NightstandApp() {
                 }
             }
         }
-    }
+        }
     }
 }
 
@@ -623,6 +626,35 @@ private fun BooksFabMenuRow(label: String, icon: androidx.compose.ui.graphics.ve
         ) {
             Icon(icon, contentDescription = label)
         }
+    }
+}
+
+@Composable
+private fun NightstandNavigationRail(tab: Int, onTabChange: (Int) -> Unit) {
+    val items = listOf(
+        Triple(0, "Books", com.nightstand.app.R.drawable.ic_lucide_library),
+        Triple(1, "Manga", com.nightstand.app.R.drawable.ic_lucide_book_open),
+        Triple(2, "Papers", com.nightstand.app.R.drawable.ic_lucide_file_text),
+        Triple(3, "Feeds", com.nightstand.app.R.drawable.ic_lucide_rss),
+        Triple(4, "Settings", com.nightstand.app.R.drawable.ic_lucide_settings),
+    )
+    NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        Spacer(Modifier.weight(1f))
+        items.forEach { (index, label, icon) ->
+            NavigationRailItem(
+                selected = tab == index,
+                onClick = { onTabChange(index) },
+                icon = {
+                    Icon(
+                        androidx.compose.ui.res.painterResource(icon),
+                        contentDescription = label,
+                    )
+                },
+                label = { Text(label) },
+                alwaysShowLabel = true,
+            )
+        }
+        Spacer(Modifier.weight(1f))
     }
 }
 
