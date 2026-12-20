@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -489,7 +490,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             "With Themed icons enabled in your launcher, the Owl icon tints to your wallpaper automatically.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                         )
                     }
 
@@ -530,9 +531,16 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             },
                         )
                         Spacer(Modifier.height(16.dp))
-                        Text("Owl color", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Owl color",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
                         Spacer(Modifier.height(8.dp))
-                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        androidx.compose.foundation.lazy.LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             items(DiyOwlColors, key = { "owl-" + it.key }) { option ->
                                 IconColorSwatch(
                                     option = option,
@@ -542,9 +550,16 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             }
                         }
                         Spacer(Modifier.height(14.dp))
-                        Text("Background", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Background",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
                         Spacer(Modifier.height(8.dp))
-                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        androidx.compose.foundation.lazy.LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             items(DiyBgColors, key = { "bg-" + it.key }) { option ->
                                 IconColorSwatch(
                                     option = option,
@@ -554,9 +569,16 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             }
                         }
                         Spacer(Modifier.height(16.dp))
-                        Text("Theme", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Theme",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
                         Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        ) {
                             OutlinedButton(onClick = { ServerConfig.updateDiyIconColors("black", "cream") }) {
                                 Text("Light")
                             }
@@ -568,7 +590,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                         FilledTonalButton(
                             onClick = { applyAppIcon(context, "diy") },
                             enabled = contrastOk,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                         ) {
                             Text("Use this icon")
                         }
@@ -578,6 +600,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                                 "Pick contrasting owl and background colors.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp),
                             )
                         }
                         Spacer(Modifier.height(8.dp))
