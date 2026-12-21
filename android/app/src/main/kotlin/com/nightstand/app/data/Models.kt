@@ -64,6 +64,7 @@ data class MangaSeries(
     val status: String? = null,
     val type: String? = null,
     val genres: List<String> = emptyList(),
+    val lastReadAt: String? = null,
 )
 
 data class MangaChapter(

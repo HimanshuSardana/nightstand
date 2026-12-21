@@ -35,6 +35,7 @@ type seriesJSON struct {
 	RemoteUpdated int64    `json:"remoteUpdated,omitempty"`
 	CreatedAt     string   `json:"createdAt"`
 	UpdatedAt     string   `json:"updatedAt"`
+	LastReadAt    string   `json:"lastReadAt,omitempty"`
 }
 
 type chapterJSON struct {
@@ -86,6 +87,9 @@ func newSeriesJSON(m store.MangaSeries) seriesJSON {
 		RemoteUpdated: m.RemoteUpdated,
 		CreatedAt:     m.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		UpdatedAt:     m.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+	}
+	if !m.LastReadAt.IsZero() {
+		out.LastReadAt = m.LastReadAt.Format("2006-01-02T15:04:05Z07:00")
 	}
 	if m.CoverMIME != "" {
 		out.CoverURL = "/api/manga/series/" + m.ID + "/cover"

@@ -30,6 +30,7 @@ type MangaSeries struct {
 	Following     bool
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	LastReadAt    time.Time
 	ChapterCount  int
 }
 
@@ -49,24 +50,28 @@ type MangaChapter struct {
 }
 
 const selectSeries = `select id, source, source_id, title, author, description, cover_url, cover_mime,
-	status, type, genres, other_names, remote_updated, following, created_at, updated_at
+	status, type, genres, other_names, remote_updated, following, created_at, updated_at,
+	coalesce((select max(last_read_at) from manga_chapters where series_id = manga_series.id), 0)
 	from manga_series`
 
 func scanSeries(row rowScanner) (MangaSeries, error) {
 	var (
-		m                    MangaSeries
-		following            int
-		createdAt, updatedAt int64
+		m                              MangaSeries
+		following                      int
+		createdAt, updatedAt, lastRead int64
 	)
 	err := row.Scan(&m.ID, &m.Source, &m.SourceID, &m.Title, &m.Author, &m.Description,
 		&m.CoverURL, &m.CoverMIME, &m.Status, &m.Type, &m.Genres, &m.OtherNames,
-		&m.RemoteUpdated, &following, &createdAt, &updatedAt)
+		&m.RemoteUpdated, &following, &createdAt, &updatedAt, &lastRead)
 	if err != nil {
 		return MangaSeries{}, err
 	}
 	m.Following = following != 0
 	m.CreatedAt = time.UnixMilli(createdAt)
 	m.UpdatedAt = time.UnixMilli(updatedAt)
+	if lastRead > 0 {
+		m.LastReadAt = time.UnixMilli(lastRead)
+	}
 	return m, nil
 }
 
@@ -180,13 +185,15 @@ func (s *Store) chapterCount(ctx context.Context, seriesID string) (int, error) 
 	return n, err
 }
 
-// ListSeries returns followed series first (newest update first), then the rest.
+// ListSeries returns followed series first, most recently read first, then the rest.
 func (s *Store) ListSeries(ctx context.Context, followingOnly bool) ([]MangaSeries, error) {
 	q := selectSeries
 	if followingOnly {
 		q += " where following = 1"
 	}
-	q += " order by following desc, updated_at desc"
+	q += ` order by following desc,
+		coalesce((select max(last_read_at) from manga_chapters where series_id = manga_series.id), 0) desc,
+		updated_at desc`
 	rows, err := s.db.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err
