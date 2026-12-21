@@ -40,6 +40,7 @@ data class RssPost(
  */
 object RssStore {
     private lateinit var prefs: SharedPreferences
+    private var loaded = false
 
     var feeds by mutableStateOf<List<RssFeed>>(emptyList())
         private set
@@ -60,6 +61,12 @@ object RssStore {
         val arr = JSONArray()
         feeds.forEach { arr.put(JSONObject().put("url", it.url).put("title", it.title).put("scrape", it.scrapeFull)) }
         prefs.edit().putString("feeds", arr.toString()).apply()
+    }
+
+    suspend fun ensureLoaded() {
+        if (loaded) return
+        refresh()
+        loaded = true
     }
 
     suspend fun refresh() {

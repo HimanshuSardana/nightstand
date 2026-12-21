@@ -85,6 +85,13 @@ import com.nightstand.app.data.ServerConfig
 import kotlinx.coroutines.launch
 import java.io.File
 
+private object ShelfCache {
+    var baseUrl: String? = null
+    var reloadKey: Int = -1
+    var books: List<Book>? = null
+    var failure: String? = null
+}
+
 @Composable
 fun ShelfScreen(
     onOpenBook: (Book) -> Unit,
@@ -95,8 +102,8 @@ fun ShelfScreen(
     onQueryChange: (String) -> Unit = {},
 ) {
     val baseUrl = ServerConfig.baseUrl
-    var books by remember { mutableStateOf<List<Book>?>(null) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    var books by remember { mutableStateOf(ShelfCache.books) }
+    var failure by remember { mutableStateOf(ShelfCache.failure) }
     var pendingDelete by remember { mutableStateOf<Book?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var selectedBook by remember { mutableStateOf<Book?>(null) }
@@ -106,16 +113,39 @@ fun ShelfScreen(
     val context = LocalContext.current
     val reducedMotion = rememberReducedMotion()
 
-    suspend fun load() {
-        try {
-            books = Api.listBooks()
-            failure = null
-        } catch (e: Exception) {
-            failure = e.message ?: "the shelf could not be read"
-        }
+    fun setBooks(value: List<Book>?) {
+        books = value
+        ShelfCache.books = value
     }
 
-    LaunchedEffect(baseUrl, reloadKey) { load() }
+    fun setFailure(value: String?) {
+        failure = value
+        ShelfCache.failure = value
+    }
+
+    suspend fun load() {
+        try {
+            val loaded = Api.listBooks()
+            setBooks(loaded)
+            setFailure(null)
+        } catch (e: Exception) {
+            setFailure(e.message ?: "the shelf could not be read")
+        }
+        ShelfCache.baseUrl = baseUrl
+        ShelfCache.reloadKey = reloadKey
+    }
+
+    LaunchedEffect(baseUrl, reloadKey) {
+        if (ShelfCache.baseUrl == baseUrl &&
+            ShelfCache.reloadKey == reloadKey &&
+            (ShelfCache.books != null || ShelfCache.failure != null)
+        ) {
+            books = ShelfCache.books
+            failure = ShelfCache.failure
+        } else {
+            load()
+        }
+    }
 
     val visible = (books ?: emptyList())
         .filter { book ->
@@ -293,10 +323,10 @@ fun ShelfScreen(
                         scope.launch {
                             try {
                                 val updated = Api.updateBook(book.id, title.trim(), book.author)
-                                books = books?.map { if (it.id == updated.id) updated else it }
+                                setBooks(books?.map { if (it.id == updated.id) updated else it })
                                 editingBook = null
                             } catch (e: Exception) {
-                                failure = e.message ?: "the title could not be saved"
+                                setFailure(e.message ?: "the title could not be saved")
                                 editingBook = null
                             } finally {
                                 saving = false
@@ -321,7 +351,7 @@ fun ShelfScreen(
             confirmButton = {
                 TextButton(onClick = {
                     pendingDelete = null
-                    books = books?.filterNot { it.id == book.id }
+                    setBooks(books?.filterNot { it.id == book.id })
                     scope.launch {
                         try {
                             Api.deleteBook(book.id)
@@ -329,9 +359,9 @@ fun ShelfScreen(
                             cacheDir.listFiles()
                                 ?.filter { it.name.startsWith("${book.id}.") }
                                 ?.forEach { it.delete() }
-                            failure = null
+                            setFailure(null)
                         } catch (e: Exception) {
-                            failure = e.message ?: "the book could not be removed"
+                            setFailure(e.message ?: "the book could not be removed")
                             load()
                         }
                     }

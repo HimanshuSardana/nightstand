@@ -40,6 +40,10 @@ import com.nightstand.app.data.RssFeed
 import com.nightstand.app.data.RssPost
 import com.nightstand.app.data.RssStore
 
+private object FeedPostsCache {
+    val posts = mutableMapOf<String, List<RssPost>>()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedPostsScreen(
@@ -48,21 +52,25 @@ fun FeedPostsScreen(
     onOpenArticle: (RssPost) -> Unit,
 ) {
     val feed: RssFeed? = RssStore.feeds.firstOrNull { it.url == feedUrl }
-    var posts by remember(feedUrl) { mutableStateOf<List<RssPost>>(emptyList()) }
+    val cachedPosts = FeedPostsCache.posts[feedUrl]
+    var posts by remember(feedUrl) { mutableStateOf(cachedPosts ?: emptyList()) }
     var loading by remember(feedUrl) { mutableStateOf(false) }
     var failure by remember(feedUrl) { mutableStateOf<String?>(null) }
     var refreshKey by remember(feedUrl) { mutableStateOf(0) }
 
     LaunchedEffect(feedUrl, refreshKey) {
+        if (refreshKey == 0 && cachedPosts != null) return@LaunchedEffect
         loading = true
         failure = null
         try {
             val (title, fetched) = RssApi.fetchFeed(feedUrl)
             val feedTitle = feed?.title?.ifBlank { title ?: feedUrl } ?: (title ?: feedUrl)
             if (!title.isNullOrBlank()) RssStore.rename(feedUrl, title)
-            posts = fetched.map {
+            val mapped = fetched.map {
                 it.copy(feedTitle = feedTitle, scrapeFull = feed?.scrapeFull ?: false)
             }
+            posts = mapped
+            FeedPostsCache.posts[feedUrl] = mapped
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
