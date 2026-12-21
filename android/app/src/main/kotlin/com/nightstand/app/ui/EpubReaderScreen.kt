@@ -32,7 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -166,7 +166,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
     }
     var restoreFraction by remember { mutableStateOf(book.progress.offset) }
     var restoreNonce by remember { mutableIntStateOf(0) }
-    val scrollState = remember(chapterIndex) { ScrollState(0) }
+    val scrollState = rememberScrollState()
     var showChrome by remember { mutableStateOf(true) }
     val theme = currentReaderTheme()
     val fontScale = ServerConfig.readerFontScale
@@ -371,16 +371,17 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
     }
 
     LaunchedEffect(chapterIndex, restoreNonce, doc) {
-        scrollState.scrollTo(0)
         val fraction = restoreFraction
-        if (fraction != null) {
-            restoreFraction = null
-            if (fraction > 0f) {
-                repeat(2) { withFrameNanos {} }
-                if (scrollState.maxValue > 0) {
-                    scrollState.scrollTo((scrollState.maxValue * fraction).toInt())
-                }
+        restoreFraction = null
+        scrollState.scrollTo(0)
+        if (fraction != null && fraction > 0f) {
+            repeat(2) { withFrameNanos {} }
+            if (scrollState.maxValue > 0) {
+                scrollState.scrollTo((scrollState.maxValue * fraction).toInt())
             }
+        } else {
+            withFrameNanos {}
+            scrollState.scrollTo(0)
         }
     }
 
