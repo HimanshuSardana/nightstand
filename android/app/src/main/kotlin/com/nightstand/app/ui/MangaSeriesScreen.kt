@@ -3,7 +3,9 @@
 package com.nightstand.app.ui
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -43,6 +46,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +55,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.LinkAnnotation
@@ -91,6 +97,18 @@ fun MangaSeriesScreen(
     var likeBusy by remember { mutableStateOf(false) }
     var selectedChapter by remember { mutableStateOf<MangaChapter?>(null) }
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    val titleThresholdPx = with(LocalDensity.current) { 72.dp.roundToPx() }
+    val showTopBarTitle by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > titleThresholdPx
+        }
+    }
+    val topBarTitleAlpha by animateFloatAsState(
+        targetValue = if (showTopBarTitle) 1f else 0f,
+        animationSpec = tween(180, easing = NightstandMotion.EaseOut),
+        label = "seriesTopBarTitle",
+    )
 
     LaunchedEffect(seriesId, refreshKey) {
         loading = true
@@ -126,7 +144,14 @@ fun MangaSeriesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {},
+                title = {
+                    Text(
+                        series?.title ?: "",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.alpha(topBarTitleAlpha),
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
@@ -168,6 +193,7 @@ fun MangaSeriesScreen(
                 modifier = Modifier.fillMaxSize().padding(padding),
             ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 32.dp),
             ) {
@@ -396,7 +422,7 @@ private fun ExpandableDescription(description: String) {
         if (words.size <= CollapsedDescriptionWords) {
             null
         } else {
-            words.take(CollapsedDescriptionWords).joinToString(" ") + "\u2026"
+            words.take(CollapsedDescriptionWords).joinToString(" ")
         }
     }
     val text = when {
