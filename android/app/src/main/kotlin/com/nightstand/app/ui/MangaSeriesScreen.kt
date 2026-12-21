@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.Button
@@ -127,21 +126,10 @@ fun MangaSeriesScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
-                    Text(
-                        series?.title ?: "Manga",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
+                title = {},
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { refreshKey++ }) {
-                        Icon(Icons.Filled.Refresh, "Refresh")
                     }
                 },
             )
@@ -385,7 +373,6 @@ private fun ExpandableDescription(description: String) {
     val primary = MaterialTheme.colorScheme.primary
     var expanded by remember(description) { mutableStateOf(false) }
     val reducedMotion = rememberReducedMotion()
-    val measurer = rememberTextMeasurer()
     val toggleListener = object : LinkInteractionListener {
         override fun onClick(link: LinkAnnotation) {
             expanded = !expanded
@@ -404,72 +391,41 @@ private fun ExpandableDescription(description: String) {
         append(label)
         pop()
     }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val maxWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.roundToPx() }
-        val constraints = Constraints(maxWidth = maxWidthPx)
-        val collapsed = remember(description, maxWidthPx) {
-            val layout = measurer.measure(
-                text = androidx.compose.ui.text.AnnotatedString(description),
-                style = style,
-                constraints = constraints,
-                maxLines = CollapsedDescriptionLines,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (layout.lineCount <= CollapsedDescriptionLines ||
-                layout.getLineEnd(CollapsedDescriptionLines - 1, visibleEnd = true) >= description.length
-            ) {
-                null
-            } else {
-                var end = layout.getLineEnd(CollapsedDescriptionLines - 1, visibleEnd = true)
-                var candidate = buildAnnotatedString {
-                    append(description.substring(0, end).trimEnd())
-                    append("\u2026 ")
-                    append(toggleText("Read more"))
-                }
-                var measured = measurer.measure(candidate, style, constraints = constraints, maxLines = CollapsedDescriptionLines, overflow = TextOverflow.Clip)
-                while (measured.lineCount > CollapsedDescriptionLines && end > 0) {
-                    val prevSpace = description.lastIndexOf(' ', end - 1)
-                    end = if (prevSpace > 0) prevSpace else (end - 10).coerceAtLeast(0)
-                    candidate = buildAnnotatedString {
-                        append(description.substring(0, end).trimEnd())
-                        append("\u2026 ")
-                        append(toggleText("Read more"))
-                    }
-                    measured = measurer.measure(candidate, style, constraints = constraints, maxLines = CollapsedDescriptionLines, overflow = TextOverflow.Clip)
-                }
-                candidate
-            }
-        }
-        val text = when {
-            expanded -> buildAnnotatedString {
-                append(description.trimEnd())
-                append(" ")
-                append(toggleText("Read less"))
-            }
-            collapsed != null -> collapsed
-            else -> null
-        }
-        val animationSpec = if (reducedMotion) {
-            androidx.compose.animation.core.snap<IntSize>()
+    val collapsed = remember(description) {
+        val words = description.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.size <= CollapsedDescriptionWords) {
+            null
         } else {
-            spring<IntSize>(dampingRatio = 0.85f, stiffness = 300f)
-        }
-        if (text != null) {
-            Text(
-                text = text,
-                style = style,
-                color = color,
-                maxLines = if (expanded) Int.MAX_VALUE else CollapsedDescriptionLines,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.animateContentSize(animationSpec),
-            )
-        } else {
-            Text(description, style = style, color = color)
+            words.take(CollapsedDescriptionWords).joinToString(" ") + "\u2026"
         }
     }
+    val text = when {
+        collapsed == null -> buildAnnotatedString { append(description.trimEnd()) }
+        expanded -> buildAnnotatedString {
+            append(description.trimEnd())
+            append(" ")
+            append(toggleText("Read less"))
+        }
+        else -> buildAnnotatedString {
+            append(collapsed)
+            append(" ")
+            append(toggleText("Read more"))
+        }
+    }
+    val animationSpec = if (reducedMotion) {
+        androidx.compose.animation.core.snap<IntSize>()
+    } else {
+        spring<IntSize>(dampingRatio = 0.85f, stiffness = 300f)
+    }
+    Text(
+        text = text,
+        style = style,
+        color = color,
+        modifier = Modifier.animateContentSize(animationSpec),
+    )
 }
 
-private const val CollapsedDescriptionLines = 8
+private const val CollapsedDescriptionWords = 50
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
