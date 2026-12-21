@@ -579,6 +579,13 @@ object Api {
         val body = JSONObject().put("read", read)
         return parseChapter(JSONObject(send("PATCH", "/api/manga/chapters/${enc(id)}", body)))
     }
+
+    suspend fun setChaptersRead(seriesId: String, ids: List<String>, read: Boolean): MangaSeries {
+        val arr = JSONArray()
+        ids.forEach { arr.put(it) }
+        val body = JSONObject().put("ids", arr).put("read", read)
+        return parseSeries(JSONObject(send("PATCH", "/api/manga/series/${enc(seriesId)}/chapters/read", body)))
+    }
 }
 
 enum class LibraryLayout(val label: String, val key: String) {

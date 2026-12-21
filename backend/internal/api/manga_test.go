@@ -194,6 +194,13 @@ func TestMangaFlow(t *testing.T) {
 	if series.ReadChapters != 1 || series.ChapterCount != 2 {
 		t.Errorf("series progress = %d/%d, want 1/2", series.ReadChapters, series.ChapterCount)
 	}
+	res = do(t, "PATCH", srv.URL+"/api/manga/series/"+series.ID+"/chapters/read",
+		map[string]any{"ids": []string{chapters[0].ID, first.ID}, "read": true})
+	decodeJSON(t, res.Body, &series)
+	closeBody(t, res)
+	if res.StatusCode != http.StatusOK || series.ReadChapters != 2 {
+		t.Fatalf("bulk read status=%d progress=%d, want 200/2", res.StatusCode, series.ReadChapters)
+	}
 
 	// Unfollow hides it from the default (followed) list.
 	res = do(t, "PATCH", srv.URL+"/api/manga/series/"+series.ID, map[string]any{"following": false})
