@@ -41,6 +41,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -345,10 +346,8 @@ Column(Modifier.fillMaxSize()) {
                                 MangaRow(
                                     title = series.title,
                                     imageUrl = series.coverUrl,
-                                    subtitle = listOfNotNull(
-                                        if (series.chapterCount > 0) "${series.chapterCount} chapters" else null,
-                                        series.author,
-                                    ).joinToString(" · ").ifBlank { null },
+                                    author = series.author ?: "Unknown author",
+                                    progress = series.progressFraction,
                                     onClick = { onOpenSeries(series.id) },
                                     onLongClick = { actionSeries = series },
                                     modifier = nightstandAnimateItem(reducedMotion),
@@ -368,6 +367,8 @@ Column(Modifier.fillMaxSize()) {
                                 MangaCard(
                                     title = series.title,
                                     imageUrl = series.coverUrl,
+                                    author = series.author ?: "Unknown author",
+                                    progress = series.progressFraction,
                                     onClick = { onOpenSeries(series.id) },
                                     onLongClick = { actionSeries = series },
                                     modifier = nightstandAnimateItem(reducedMotion),
@@ -573,6 +574,8 @@ private fun MangaCard(
     onClick: () -> Unit,
     subtitle: String? = null,
     busy: Boolean = false,
+    author: String? = null,
+    progress: Float? = null,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -612,12 +615,26 @@ private fun MangaCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        if (subtitle != null) {
+        if (!author.isNullOrBlank()) {
+            Text(
+                author,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else if (subtitle != null) {
             Text(
                 subtitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (progress != null) {
+            Spacer(Modifier.height(6.dp))
+            MangaProgressRow(progress)
         }
     }
 }
@@ -631,6 +648,8 @@ private fun MangaRow(
     onClick: () -> Unit,
     subtitle: String? = null,
     busy: Boolean = false,
+    author: String? = null,
+    progress: Float? = null,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -674,7 +693,15 @@ private fun MangaRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (!subtitle.isNullOrBlank()) {
+            if (!author.isNullOrBlank()) {
+                Text(
+                    author,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else if (!subtitle.isNullOrBlank()) {
                 Text(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
@@ -683,6 +710,28 @@ private fun MangaRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (progress != null) {
+                Spacer(Modifier.height(6.dp))
+                MangaProgressRow(progress)
+            }
         }
+    }
+}
+
+@Composable
+private fun MangaProgressRow(progress: Float) {
+    val percent = (progress.coerceIn(0f, 1f) * 100).toInt()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) },
+            modifier = Modifier.weight(1f).height(3.dp),
+            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (percent > 0) "$percent%" else "—",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

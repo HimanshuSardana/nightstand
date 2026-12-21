@@ -32,6 +32,7 @@ type MangaSeries struct {
 	UpdatedAt     time.Time
 	LastReadAt    time.Time
 	ChapterCount  int
+	ReadChapters  int
 }
 
 // MangaChapter is one chapter of a series. Number is the display number;
@@ -157,9 +158,10 @@ func (s *Store) GetSeries(ctx context.Context, id string) (MangaSeries, error) {
 	if err != nil {
 		return MangaSeries{}, err
 	}
-	count, err := s.chapterCount(ctx, id)
+	total, read, err := s.chapterCounts(ctx, id)
 	if err == nil {
-		m.ChapterCount = count
+		m.ChapterCount = total
+		m.ReadChapters = read
 	}
 	return m, nil
 }
@@ -172,17 +174,21 @@ func (s *Store) GetSeriesBySource(ctx context.Context, source, sourceID string) 
 	if err != nil {
 		return MangaSeries{}, err
 	}
-	count, err := s.chapterCount(ctx, m.ID)
+	total, read, err := s.chapterCounts(ctx, m.ID)
 	if err == nil {
-		m.ChapterCount = count
+		m.ChapterCount = total
+		m.ReadChapters = read
 	}
 	return m, nil
 }
 
-func (s *Store) chapterCount(ctx context.Context, seriesID string) (int, error) {
-	var n int
-	err := s.db.QueryRowContext(ctx, "select count(*) from manga_chapters where series_id = ?", seriesID).Scan(&n)
-	return n, err
+func (s *Store) chapterCounts(ctx context.Context, seriesID string) (int, int, error) {
+	var total, read int
+	err := s.db.QueryRowContext(ctx,
+		"select count(*), coalesce(sum(case when read != 0 then 1 else 0 end), 0) from manga_chapters where series_id = ?",
+		seriesID,
+	).Scan(&total, &read)
+	return total, read, err
 }
 
 // ListSeries returns followed series first, most recently read first, then the rest.
@@ -211,8 +217,9 @@ func (s *Store) ListSeries(ctx context.Context, followingOnly bool) ([]MangaSeri
 		return nil, err
 	}
 	for i := range out {
-		if n, err := s.chapterCount(ctx, out[i].ID); err == nil {
-			out[i].ChapterCount = n
+		if total, read, err := s.chapterCounts(ctx, out[i].ID); err == nil {
+			out[i].ChapterCount = total
+			out[i].ReadChapters = read
 		}
 	}
 	return out, nil

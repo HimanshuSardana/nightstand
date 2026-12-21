@@ -148,6 +148,7 @@ object Api {
             type = o.optString("type").ifBlank { null },
             genres = genres,
             lastReadAt = o.optString("lastReadAt").ifBlank { null },
+            readChapters = o.optInt("readChapters"),
         )
     }
 

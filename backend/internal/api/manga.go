@@ -32,6 +32,7 @@ type seriesJSON struct {
 	CoverURL      string   `json:"coverUrl,omitempty"`
 	Following     bool     `json:"following"`
 	ChapterCount  int      `json:"chapterCount"`
+	ReadChapters  int      `json:"readChapters"`
 	RemoteUpdated int64    `json:"remoteUpdated,omitempty"`
 	CreatedAt     string   `json:"createdAt"`
 	UpdatedAt     string   `json:"updatedAt"`
@@ -83,7 +84,7 @@ func newSeriesJSON(m store.MangaSeries) seriesJSON {
 		ID: m.ID, Source: m.Source, SourceID: m.SourceID, Title: m.Title,
 		Author: m.Author, Description: m.Description, Status: m.Status, Type: m.Type,
 		Genres: splitCSV(m.Genres), OtherNames: splitCSV(m.OtherNames),
-		Following: m.Following, ChapterCount: m.ChapterCount,
+		Following: m.Following, ChapterCount: m.ChapterCount, ReadChapters: m.ReadChapters,
 		RemoteUpdated: m.RemoteUpdated,
 		CreatedAt:     m.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		UpdatedAt:     m.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
