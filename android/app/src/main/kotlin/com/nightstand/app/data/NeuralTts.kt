@@ -113,6 +113,7 @@ object NeuralTtsStore {
             withContext(Dispatchers.Main.immediate) { onProgress(1f) }
             return@withContext
         }
+        NativeTtsEngines.ensureInstalled(context, onProgress)
         if (model.files.isNotEmpty()) {
             downloadFiles(context, model, onProgress)
             return@withContext

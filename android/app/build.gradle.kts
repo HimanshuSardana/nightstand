@@ -63,7 +63,18 @@ android {
             excludes += listOf(
                 "**/libsherpa-onnx-c-api.so",
                 "**/libsherpa-onnx-cxx-api.so",
+                "**/libonnxruntime.so",
+                "**/libsherpa-onnx-jni.so",
+                "**/libptts_ffi.so",
             )
+        }
+        resources {
+            excludes += listOf(
+                "org/bouncycastle/pqc/**",
+            )
+        }
+        dex {
+            useLegacyPackaging = true
         }
     }
 }
@@ -75,30 +86,7 @@ kotlin {
 }
 
 
-val sherpaOnnxAar = layout.projectDirectory.file("libs/sherpa-onnx-1.13.4.aar")
-val downloadSherpaOnnx by tasks.registering {
-    outputs.file(sherpaOnnxAar)
-    doLast {
-        val file = sherpaOnnxAar.asFile
-        if (file.exists()) return@doLast
-        file.parentFile.mkdirs()
-        val part = File(file.parentFile, file.name + ".part")
-        val url = URI(
-            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.4/sherpa-onnx-1.13.4.aar",
-        ).toURL()
-        url.openStream().use { input ->
-            part.outputStream().use { output -> input.copyTo(output) }
-        }
-        if (!part.renameTo(file)) {
-            part.copyTo(file, overwrite = true)
-            part.delete()
-        }
-    }
-}
-tasks.named("preBuild") { dependsOn(downloadSherpaOnnx) }
-
 dependencies {
-    implementation(files(sherpaOnnxAar))
     implementation("org.apache.commons:commons-compress:1.21")
     implementation("org.jsoup:jsoup:1.18.3")
     implementation("net.java.dev.jna:jna:5.17.0@aar")

@@ -142,6 +142,6 @@ class PhononTTS(modelDir: String, lang: String) : AutoCloseable {
     }
 
     private companion object {
-        val lib: Lib = Native.load("ptts_ffi", Lib::class.java)
+        val lib: Lib by lazy { Native.load(NativeTtsEngines.phononPath(), Lib::class.java) }
     }
 }
