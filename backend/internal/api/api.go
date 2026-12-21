@@ -98,6 +98,7 @@ func New(st *store.Store, web fs.FS, maxUpload int64, options ...Option) http.Ha
 	mux.HandleFunc("GET /api/manga/chapters/{id}", s.getChapter)
 	mux.HandleFunc("PUT /api/manga/chapters/{id}/progress", s.putChapterProgress)
 	mux.HandleFunc("PATCH /api/manga/chapters/{id}", s.patchChapter)
+	mux.HandleFunc("PATCH /api/manga/series/{id}/chapters/read", s.patchChaptersRead)
 	mux.HandleFunc("GET /api/manga/chapters/{id}/pages/{index}", s.chapterPage)
 	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
 		mux.HandleFunc(method+" /api/", func(w http.ResponseWriter, r *http.Request) {

@@ -76,10 +76,15 @@ import coil3.compose.AsyncImage
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.MangaChapter
 import com.nightstand.app.data.MangaSeries
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private val mangaWriteScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,18 +130,24 @@ fun MangaSeriesScreen(
 
     fun applyRead(ids: Set<String>, read: Boolean) {
         if (ids.isEmpty()) return
-        chapters = chapters.map { if (it.id in ids) it.copy(read = read) else it }
-        scope.launch {
-            var failed = false
-            for (id in ids) {
-                try {
-                    Api.setChapterRead(id, read)
-                } catch (e: Exception) {
-                    failed = true
-                }
-            }
-            if (failed) {
+        val updatedChapters = chapters.map { if (it.id in ids) it.copy(read = read) else it }
+        chapters = updatedChapters
+        val updatedSeries = series?.copy(readChapters = updatedChapters.count { it.read })
+        if (updatedSeries != null) {
+            series = updatedSeries
+            updateMangaFollowing(updatedSeries)
+        }
+        mangaWriteScope.launch {
+            try {
+                val saved = Api.setChaptersRead(seriesId, ids.toList(), read)
+                series = saved
+                updateMangaFollowing(saved)
+            } catch (e: Exception) {
                 runCatching { Api.listChapters(seriesId) }.onSuccess { chapters = it }
+                runCatching { Api.getSeries(seriesId) }.onSuccess {
+                    series = it
+                    updateMangaFollowing(it)
+                }
             }
         }
     }
