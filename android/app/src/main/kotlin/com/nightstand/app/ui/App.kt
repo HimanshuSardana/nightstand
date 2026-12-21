@@ -129,6 +129,7 @@ fun NightstandApp() {
     var route by remember { mutableStateOf<Route>(Route.Home) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var shelfReload by remember { mutableIntStateOf(0) }
+    var mangaReload by remember { mutableIntStateOf(0) }
     var shelfQuery by rememberSaveable { mutableStateOf("") }
     var shelfSearchOpen by rememberSaveable { mutableStateOf(false) }
     var mangaSearchOpen by rememberSaveable { mutableStateOf(false) }
@@ -199,6 +200,10 @@ fun NightstandApp() {
                 Route.Home
             }
             is Route.MangaChapter -> Route.MangaSeries(current.seriesId)
+            is Route.MangaSeries -> {
+                mangaReload++
+                Route.Home
+            }
             else -> Route.Home
         }
     }
@@ -260,7 +265,10 @@ fun NightstandApp() {
         )
         is Route.MangaSeries -> MangaSeriesScreen(
             seriesId = current.id,
-            onBack = { route = Route.Home },
+            onBack = {
+                mangaReload++
+                route = Route.Home
+            },
             onOpenChapter = { chapterId, seriesId ->
                 route = Route.MangaChapter(chapterId, seriesId)
             },
@@ -583,6 +591,7 @@ fun NightstandApp() {
                         remoteOpen = mangaRemoteOpen,
                         remoteQuery = mangaRemoteQuery,
                         remoteTick = mangaRemoteTick,
+                        reloadKey = mangaReload,
                     )
                     2 -> PapersScreen(
                         onOpenPdf = { file, title -> route = Route.Paper(file, title) },

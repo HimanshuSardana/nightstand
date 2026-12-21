@@ -261,7 +261,9 @@ fun MangaSeriesScreen(
                                                 likeBusy = true
                                                 scope.launch {
                                                     try {
-                                                        series = Api.setFollowing(seriesId, !current.following)
+                                                        val updated = Api.setFollowing(seriesId, !current.following)
+                                                        updateMangaFollowing(updated)
+                                                        series = updated
                                                     } catch (e: Exception) {
                                                         failure = e.message
                                                     } finally {
