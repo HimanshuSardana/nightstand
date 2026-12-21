@@ -547,6 +547,11 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                                 showChrome = false
                             },
                             onPagerState = { pagerStateRef = it },
+                            onPullNextChapter = { goNextChapter() },
+                            onPullState = { offset, armed ->
+                                pullOffsetPx = offset
+                                pullArmed = armed
+                            },
                         )
                     }
                 } else {
