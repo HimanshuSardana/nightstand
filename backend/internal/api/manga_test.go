@@ -191,6 +191,9 @@ func TestMangaFlow(t *testing.T) {
 	if series.LastReadAt == "" {
 		t.Errorf("series lastReadAt is empty after reading")
 	}
+	if series.ReadChapters != 1 || series.ChapterCount != 2 {
+		t.Errorf("series progress = %d/%d, want 1/2", series.ReadChapters, series.ChapterCount)
+	}
 
 	// Unfollow hides it from the default (followed) list.
 	res = do(t, "PATCH", srv.URL+"/api/manga/series/"+series.ID, map[string]any{"following": false})
