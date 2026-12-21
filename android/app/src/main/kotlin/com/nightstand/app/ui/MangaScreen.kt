@@ -54,10 +54,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -91,6 +89,31 @@ private enum class MangaTab(val label: String) {
     Latest("Latest"),
 }
 
+private data class MangaBrowseCache(
+    val items: List<BrowseItem>,
+    val hasNext: Boolean,
+    val page: Int,
+)
+
+private object MangaCache {
+    var followed: List<MangaSeries>? = null
+    var followedReloadKey: Int = -1
+    val browse = mutableMapOf<MangaTab, MangaBrowseCache>()
+
+    fun upsertFollowed(series: MangaSeries) {
+        val current = followed.orEmpty().filterNot { it.id == series.id }
+        followed = if (series.following) {
+            (current + series).sortedByDescending { it.lastReadAt.orEmpty() }
+        } else {
+            current
+        }
+    }
+}
+
+internal fun updateMangaFollowing(series: MangaSeries) {
+    MangaCache.upsertFollowed(series)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MangaScreen(
@@ -100,16 +123,17 @@ fun MangaScreen(
     remoteOpen: Boolean,
     remoteQuery: String,
     remoteTick: Int,
+    reloadKey: Int = 0,
 ) {
     val tab = MangaTab.entries[pagerState.currentPage]
-    var followed by remember { mutableStateOf<List<MangaSeries>?>(null) }
-    var browse by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
-    var hasNext by remember { mutableStateOf(false) }
-    var page by remember { mutableIntStateOf(1) }
+    val cachedBrowse = MangaCache.browse[tab]
+    var followed by remember { mutableStateOf(MangaCache.followed) }
+    var browse by remember { mutableStateOf(cachedBrowse?.items ?: emptyList()) }
+    var hasNext by remember { mutableStateOf(cachedBrowse?.hasNext ?: false) }
+    var page by remember { mutableIntStateOf(cachedBrowse?.page ?: 1) }
     var loading by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
-    var refreshKey by remember { mutableIntStateOf(0) }
     var busyId by remember { mutableStateOf<String?>(null) }
     var actionSeries by remember { mutableStateOf<MangaSeries?>(null) }
     var pendingRemove by remember { mutableStateOf<MangaSeries?>(null) }
@@ -119,7 +143,10 @@ fun MangaScreen(
     suspend fun loadFollowed() {
         loading = true
         try {
-            followed = Api.listSeries(true).sortedByDescending { it.lastReadAt.orEmpty() }
+            val data = Api.listSeries(true).sortedByDescending { it.lastReadAt.orEmpty() }
+            MangaCache.followed = data
+            MangaCache.followedReloadKey = reloadKey
+            followed = data
             failure = null
         } catch (e: Exception) {
             failure = e.message ?: "could not read the manga list"
@@ -127,17 +154,42 @@ fun MangaScreen(
         loading = false
     }
 
-    suspend fun loadBrowse(reset: Boolean) {
+    suspend fun loadBrowse(target: MangaTab, reset: Boolean, force: Boolean = false) {
+        if (reset && !force) {
+            val cached = MangaCache.browse[target]
+            if (cached != null) {
+                browse = cached.items
+                hasNext = cached.hasNext
+                page = cached.page
+                failure = null
+                return
+            }
+        }
         val nextPage = if (reset) 1 else page + 1
-        val result = when (tab) {
+        val result = when (target) {
             MangaTab.Popular -> Api.mangaPopular(nextPage)
             MangaTab.Latest -> Api.mangaLatest(nextPage)
             MangaTab.Following -> return
         }
-        browse = if (reset) result.items else browse + result.items
+        val items = if (reset) result.items else browse + result.items
+        browse = items
         hasNext = result.hasNext
         page = nextPage
         failure = null
+        MangaCache.browse[target] = MangaBrowseCache(items, result.hasNext, nextPage)
+    }
+
+    fun refresh(target: MangaTab) {
+        scope.launch {
+            loading = true
+            failure = null
+            when (target) {
+                MangaTab.Following -> loadFollowed()
+                else -> runCatching { loadBrowse(target, reset = true, force = true) }
+                    .onFailure { failure = it.message ?: "could not load manga" }
+            }
+            loading = false
+        }
     }
 
     var remoteResults by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
@@ -154,14 +206,29 @@ fun MangaScreen(
         }
     }
 
-    LaunchedEffect(tab, refreshKey) {
+    LaunchedEffect(tab, reloadKey) {
         failure = null
         when (tab) {
-            MangaTab.Following -> if (followed == null || refreshKey > 0) loadFollowed()
+            MangaTab.Following -> {
+                val cached = MangaCache.followed
+                if (cached == null || MangaCache.followedReloadKey != reloadKey) {
+                    loadFollowed()
+                } else {
+                    followed = cached
+                }
+            }
             else -> {
-                loading = true
-                runCatching { loadBrowse(true) }.onFailure { failure = it.message ?: "could not load manga" }
-                loading = false
+                val cached = MangaCache.browse[tab]
+                if (cached != null) {
+                    browse = cached.items
+                    hasNext = cached.hasNext
+                    page = cached.page
+                } else {
+                    loading = true
+                    runCatching { loadBrowse(tab, reset = true, force = true) }
+                        .onFailure { failure = it.message ?: "could not load manga" }
+                    loading = false
+                }
             }
         }
     }
@@ -187,6 +254,7 @@ fun MangaScreen(
         scope.launch {
             try {
                 val series = Api.followSeries(item.id)
+                updateMangaFollowing(series)
                 onOpenSeries(series.id)
             } catch (e: Exception) {
                 failure = e.message ?: "could not follow this series"
@@ -241,18 +309,8 @@ fun MangaScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        TabRow(
+        PrimaryTabRow(
             selectedTabIndex = tab.ordinal,
-            indicator = { tabPositions ->
-                val current = tabPositions[pagerState.currentPage]
-                Box(
-                    Modifier
-                        .tabIndicatorOffset(current)
-                        .height(3.dp)
-                        .padding(horizontal = 16.dp)
-                        .background(MaterialTheme.colorScheme.primary, ereaderAwareShape(RoundedCornerShape(50))),
-                )
-            },
             divider = { HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) },
         ) {
             MangaTab.entries.forEach { option ->
@@ -274,7 +332,7 @@ fun MangaScreen(
 Column(Modifier.fillMaxSize()) {
                 PullToRefreshBox(
                     isRefreshing = loading,
-                    onRefresh = { refreshKey++ },
+                    onRefresh = { refresh(tab) },
                     modifier = Modifier.fillMaxSize(),
                 ) {
         val showSkeleton = loading && (if (tab == MangaTab.Following) followed == null else browse.isEmpty())
@@ -306,7 +364,7 @@ Column(Modifier.fillMaxSize()) {
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(16.dp))
-                    OutlinedButton(onClick = { refreshKey++ }) { Text("Try again") }
+                    OutlinedButton(onClick = { refresh(tab) }) { Text("Try again") }
                 }
 
                 tab == MangaTab.Following -> {
@@ -401,7 +459,7 @@ Column(Modifier.fillMaxSize()) {
                                             if (!loadingMore) {
                                                 loadingMore = true
                                                 scope.launch {
-                                                    runCatching { loadBrowse(false) }
+                                                    runCatching { loadBrowse(tab, reset = false) }
                                                         .onFailure { failure = it.message ?: "could not load more" }
                                                     loadingMore = false
                                                 }
@@ -439,7 +497,7 @@ Column(Modifier.fillMaxSize()) {
                                         if (!loadingMore) {
                                             loadingMore = true
                                             scope.launch {
-                                                runCatching { loadBrowse(false) }
+                                                runCatching { loadBrowse(tab, reset = false) }
                                                     .onFailure { failure = it.message ?: "could not load more" }
                                                 loadingMore = false
                                             }
@@ -512,7 +570,9 @@ Column(Modifier.fillMaxSize()) {
             confirmButton = {
                 TextButton(onClick = {
                     pendingRemove = null
-                    followed = followed?.filterNot { it.id == series.id }
+                    val next = followed?.filterNot { it.id == series.id }
+                    followed = next
+                    MangaCache.followed = next
                     scope.launch {
                         try {
                             Api.deleteSeries(series.id)

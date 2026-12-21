@@ -65,6 +65,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+private object PapersCache {
+    var synced = false
+    var lastSubmitTick = 0
+    var results: List<ArxivPaper>? = null
+}
+
 @Composable
 fun PapersScreen(
     onOpenPdf: (file: File, title: String) -> Unit,
@@ -75,12 +81,13 @@ fun PapersScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
-    var results by remember { mutableStateOf<List<ArxivPaper>?>(null) }
+    var results by remember { mutableStateOf(PapersCache.results) }
     var loading by remember { mutableStateOf(false) }
+    var refreshingSaved by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     val downloading = remember { mutableStateMapOf<String, Float?>() }
 
-    LaunchedEffect(Unit) {
+    suspend fun syncSaved() {
         PapersStore.refresh()
         val missing = PapersStore.entries.filter { it.title == it.id }.map { it.id }
         if (missing.isNotEmpty()) {
@@ -98,6 +105,13 @@ fun PapersScreen(
         }
     }
 
+    LaunchedEffect(Unit) {
+        if (!PapersCache.synced) {
+            PapersCache.synced = true
+            syncSaved()
+        }
+    }
+
     fun runSearch() {
         val q = query.trim()
         if (q.isBlank()) return
@@ -107,6 +121,7 @@ fun PapersScreen(
         scope.launch {
             try {
                 results = ArxivApi.search(q)
+                PapersCache.results = results
             } catch (e: Exception) {
                 failure = e.message ?: "the search failed"
             } finally {
@@ -116,7 +131,10 @@ fun PapersScreen(
     }
 
     LaunchedEffect(submitTick) {
-        if (submitTick > 0 && query.isNotBlank()) runSearch()
+        if (submitTick > 0 && query.isNotBlank() && PapersCache.lastSubmitTick != submitTick) {
+            PapersCache.lastSubmitTick = submitTick
+            runSearch()
+        }
     }
 
     fun openPaper(paper: ArxivPaper) {
@@ -167,43 +185,55 @@ fun PapersScreen(
                         )
                     }
                 } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    PullToRefreshBox(
+                        isRefreshing = refreshingSaved,
+                        onRefresh = {
+                            scope.launch {
+                                refreshingSaved = true
+                                syncSaved()
+                                refreshingSaved = false
+                            }
+                        },
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        item {
-                            Text(
-                                "Saved papers",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(bottom = 2.dp),
-                            )
-                        }
-                        items(saved, key = { it.id }) { entry ->
-                            SavedPaperRow(
-                                entry = entry,
-                                onOpen = {
-                                    if (!downloading.containsKey(entry.id)) {
-                                        downloading[entry.id] = null
-                                        scope.launch {
-                                            try {
-                                                val file = PapersStore.ensureFile(entry)
-                                                onOpenPdf(file, entry.title)
-                                            } catch (e: Exception) {
-                                                failure = e.message ?: "the download failed"
-                                            } finally {
-                                                downloading.remove(entry.id)
+                        LazyColumn(
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            item {
+                                Text(
+                                    "Saved papers",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(bottom = 2.dp),
+                                )
+                            }
+                            items(saved, key = { it.id }) { entry ->
+                                SavedPaperRow(
+                                    entry = entry,
+                                    onOpen = {
+                                        if (!downloading.containsKey(entry.id)) {
+                                            downloading[entry.id] = null
+                                            scope.launch {
+                                                try {
+                                                    val file = PapersStore.ensureFile(entry)
+                                                    onOpenPdf(file, entry.title)
+                                                } catch (e: Exception) {
+                                                    failure = e.message ?: "the download failed"
+                                                } finally {
+                                                    downloading.remove(entry.id)
+                                                }
                                             }
                                         }
-                                    }
-                                },
-                                onDelete = {
-                                    scope.launch {
-                                        runCatching { PapersStore.remove(entry.id) }
-                                    }
-                                },
-                            )
+                                    },
+                                    onDelete = {
+                                        scope.launch {
+                                            runCatching { PapersStore.remove(entry.id) }
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                 }
