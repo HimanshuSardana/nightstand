@@ -65,7 +65,13 @@ data class MangaSeries(
     val type: String? = null,
     val genres: List<String> = emptyList(),
     val lastReadAt: String? = null,
-)
+    val readChapters: Int = 0,
+) {
+    val progressFraction: Float
+        get() = if (chapterCount > 0) (readChapters.toFloat() / chapterCount).coerceIn(0f, 1f) else 0f
+    val progressPercent: Int
+        get() = (progressFraction * 100).toInt().coerceIn(0, 100)
+}
 
 data class MangaChapter(
     val id: String,
