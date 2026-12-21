@@ -13,6 +13,7 @@ import coil3.SingletonImageLoader
 import com.nightstand.app.data.MangaPdfCache
 import com.nightstand.app.data.PapersStore
 import com.nightstand.app.data.RssStore
+import com.nightstand.app.data.NativeTtsEngines
 import com.nightstand.app.data.ServerConfig
 import com.nightstand.app.ui.NightstandApp
 import com.nightstand.app.ui.theme.NightstandTheme
@@ -34,6 +35,7 @@ class MainActivity : ComponentActivity() {
         }
         Thread { runCatching { MangaPdfCache.purgeStaleCopies(applicationContext) } }.start()
         ServerConfig.init(applicationContext)
+        NativeTtsEngines.init(applicationContext)
         RssStore.init(applicationContext)
         PapersStore.init(applicationContext)
         enableEdgeToEdge()

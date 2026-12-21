@@ -431,6 +431,7 @@ class TtsManager(context: Context) {
             if (existing != null && neuralModelKey == model.key) return existing
         }
         val created = withContext(Dispatchers.IO) {
+            NativeTtsEngines.ensureInstalled(appContext)
             NeuralTtsStore.createEngine(appContext, model)
         }
         synchronized(this) {
@@ -455,6 +456,7 @@ class TtsManager(context: Context) {
             if (existing != null && neuralModelKey == model.key) return existing
         }
         val created = withContext(Dispatchers.IO) {
+            NativeTtsEngines.ensureInstalled(appContext)
             NeuralTtsStore.createPhononEngine(appContext, model)
         }
         synchronized(this) {
