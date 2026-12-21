@@ -104,6 +104,7 @@ fun ShelfScreen(
     var editingBook by remember { mutableStateOf<Book?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val reducedMotion = rememberReducedMotion()
 
     suspend fun load() {
         try {
@@ -200,6 +201,7 @@ fun ShelfScreen(
                         book = book,
                         onClick = { onOpenBook(book) },
                         onLongClick = { selectedBook = book },
+                        modifier = nightstandAnimateItem(reducedMotion),
                     )
                 }
             }
@@ -234,6 +236,7 @@ fun ShelfScreen(
                     book = book,
                     onClick = { onOpenBook(book) },
                     onLongClick = { selectedBook = book },
+                    modifier = nightstandAnimateItem(reducedMotion),
                 )
             }
             }
@@ -403,11 +406,16 @@ private fun Cover(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BookCard(book: Book, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun BookCard(
+    book: Book,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val percent = book.progress.displayPercent
     val haptics = LocalHapticFeedback.current
     Column(
-        modifier = Modifier
+        modifier = modifier
             .clip(ereaderAwareShape(RoundedCornerShape(10.dp)))
             .combinedClickable(
                 onClick = onClick,
@@ -522,12 +530,17 @@ private fun BookActionsSheet(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BookRow(book: Book, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun BookRow(
+    book: Book,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val percent = book.progress.displayPercent
     val haptics = LocalHapticFeedback.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .combinedClickable(

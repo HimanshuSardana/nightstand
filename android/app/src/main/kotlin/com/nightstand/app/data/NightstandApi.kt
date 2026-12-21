@@ -147,6 +147,7 @@ object Api {
             status = o.optString("status").ifBlank { null },
             type = o.optString("type").ifBlank { null },
             genres = genres,
+            lastReadAt = o.optString("lastReadAt").ifBlank { null },
         )
     }
 
@@ -540,6 +541,10 @@ object Api {
     suspend fun setFollowing(id: String, following: Boolean): MangaSeries {
         val body = JSONObject().put("following", following)
         return parseSeries(JSONObject(send("PATCH", "/api/manga/series/${enc(id)}", body)))
+    }
+
+    suspend fun deleteSeries(id: String) {
+        call("DELETE", "/api/manga/series/${enc(id)}")
     }
 
     suspend fun listChapters(seriesId: String, refresh: Boolean = false): List<MangaChapter> {

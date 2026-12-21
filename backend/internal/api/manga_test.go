@@ -185,6 +185,12 @@ func TestMangaFlow(t *testing.T) {
 	if !prog.Read || prog.LastPageRead != 1 {
 		t.Fatalf("progress = %+v", prog)
 	}
+	res = do(t, "GET", srv.URL+"/api/manga/series/"+series.ID, nil)
+	decodeJSON(t, res.Body, &series)
+	closeBody(t, res)
+	if series.LastReadAt == "" {
+		t.Errorf("series lastReadAt is empty after reading")
+	}
 
 	// Unfollow hides it from the default (followed) list.
 	res = do(t, "PATCH", srv.URL+"/api/manga/series/"+series.ID, map[string]any{"following": false})
