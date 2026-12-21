@@ -81,6 +81,7 @@ internal fun MangaPagedReader(
         pageCount = { pageCount },
     )
     val pageCache = remember { LruCache<Int, Bitmap>(4) }
+    val scope = rememberCoroutineScope()
     val currentOnPageSettled by rememberUpdatedState(onPageSettled)
     val currentOnPagerState by rememberUpdatedState(onPagerState)
     val currentOnTap by rememberUpdatedState(onTap)
@@ -107,6 +108,13 @@ internal fun MangaPagedReader(
             cache = pageCache,
             onTap = { currentOnTap() },
             onLongPress = { currentOnLongPress() },
+            verticalPaging = mode != MangaReadingMode.PagedHorizontal,
+            onEdgeTurn = { forward ->
+                val target = pagerState.currentPage + if (forward) 1 else -1
+                if (target in 0 until pageCount) {
+                    scope.launch { pagerState.animateScrollToPage(target) }
+                }
+            },
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -143,6 +151,8 @@ private fun MangaPageImage(
     cache: LruCache<Int, Bitmap>,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
+    verticalPaging: Boolean,
+    onEdgeTurn: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var bitmap by remember(pageIndex, pdfFile) { mutableStateOf(cache.get(pageIndex)) }
@@ -157,6 +167,7 @@ private fun MangaPageImage(
     val currentBitmap by rememberUpdatedState(bitmap)
     val currentOnTap by rememberUpdatedState(onTap)
     val currentOnLongPress by rememberUpdatedState(onLongPress)
+    val currentOnEdgeTurn by rememberUpdatedState(onEdgeTurn)
 
     LaunchedEffect(pageIndex, pdfFile, placeholderMode, store, pageVersion) {
         if (bitmap != null || failed) return@LaunchedEffect
@@ -202,16 +213,22 @@ private fun MangaPageImage(
             .background(theme.background)
             .clipToBounds()
             .onSizeChanged { containerSize = it }
-            .pointerInput(pageIndex, pdfFile) {
+            .pointerInput(pageIndex, pdfFile, verticalPaging) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     var multiTouch = false
+                    var edgePull = 0f
+                    var edgeTurned = false
+                    val edgeThreshold = 64.dp.toPx()
                     while (true) {
                         val event = awaitPointerEvent()
                         val pressedCount = event.changes.count { it.pressed }
                         if (pressedCount == 0) break
-                        if (pressedCount > 1) multiTouch = true
-                        if ((multiTouch || scale > 1.01f) && currentBitmap != null) {
+                        if (pressedCount > 1) {
+                            multiTouch = true
+                            edgePull = 0f
+                        }
+                        if (!edgeTurned && (multiTouch || scale > 1.01f) && currentBitmap != null) {
                             val zoom = event.calculateZoom()
                             val pan = event.calculatePan()
                             val centroid = event.calculateCentroid(useCurrent = true)
@@ -235,11 +252,36 @@ private fun MangaPageImage(
                                 } else {
                                     clampOffset(raw, newScale, currentBitmap, containerSize)
                                 }
+                                val overflow = if (verticalPaging) {
+                                    raw.y - clamped.y
+                                } else {
+                                    raw.x - clamped.x
+                                }
+                                if (!multiTouch && zoom == 1f && newScale == oldScale && newScale > 1.01f) {
+                                    if (overflow == 0f) {
+                                        edgePull = 0f
+                                    } else if (edgePull == 0f || (edgePull < 0f) == (overflow < 0f)) {
+                                        edgePull += overflow
+                                    } else {
+                                        edgePull = overflow
+                                    }
+                                } else {
+                                    edgePull = 0f
+                                }
                                 scale = newScale
                                 offsetX = clamped.x
                                 offsetY = clamped.y
                                 val offsetChanged = clamped.x != oldOffset.x || clamped.y != oldOffset.y
-                                consumed = zoom != 1f || multiTouch || offsetChanged
+                                consumed = zoom != 1f || multiTouch || offsetChanged || edgePull != 0f
+                                if (edgePull <= -edgeThreshold || edgePull >= edgeThreshold) {
+                                    val forward = edgePull < 0f
+                                    edgePull = 0f
+                                    edgeTurned = true
+                                    scale = 1f
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                    currentOnEdgeTurn(forward)
+                                }
                             }
                             if (consumed) {
                                 event.changes.forEach { change ->
