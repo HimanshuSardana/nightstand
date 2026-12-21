@@ -8,8 +8,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,9 +38,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -63,7 +69,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -102,12 +110,15 @@ fun MangaScreen(
     var failure by remember { mutableStateOf<String?>(null) }
     var refreshKey by remember { mutableIntStateOf(0) }
     var busyId by remember { mutableStateOf<String?>(null) }
+    var actionSeries by remember { mutableStateOf<MangaSeries?>(null) }
+    var pendingRemove by remember { mutableStateOf<MangaSeries?>(null) }
     val scope = rememberCoroutineScope()
+    val reducedMotion = rememberReducedMotion()
 
     suspend fun loadFollowed() {
         loading = true
         try {
-            followed = Api.listSeries(true)
+            followed = Api.listSeries(true).sortedByDescending { it.lastReadAt.orEmpty() }
             failure = null
         } catch (e: Exception) {
             failure = e.message ?: "could not read the manga list"
@@ -339,6 +350,8 @@ Column(Modifier.fillMaxSize()) {
                                         series.author,
                                     ).joinToString(" · ").ifBlank { null },
                                     onClick = { onOpenSeries(series.id) },
+                                    onLongClick = { actionSeries = series },
+                                    modifier = nightstandAnimateItem(reducedMotion),
                                 )
                             }
                         }
@@ -356,6 +369,8 @@ Column(Modifier.fillMaxSize()) {
                                     title = series.title,
                                     imageUrl = series.coverUrl,
                                     onClick = { onOpenSeries(series.id) },
+                                    onLongClick = { actionSeries = series },
+                                    modifier = nightstandAnimateItem(reducedMotion),
                                 )
                             }
                         }
@@ -443,6 +458,78 @@ Column(Modifier.fillMaxSize()) {
         }
                 }
     }
+
+    actionSeries?.let { series ->
+        ModalBottomSheet(
+            onDismissRequest = { actionSeries = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(
+                    series.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            actionSeries = null
+                            pendingRemove = series
+                        }
+                        .padding(horizontal = 8.dp, vertical = 14.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                    Spacer(Modifier.width(16.dp))
+                    Text(
+                        "Remove from library",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+
+    pendingRemove?.let { series ->
+        AlertDialog(
+            onDismissRequest = { pendingRemove = null },
+            title = { Text("Remove manga?") },
+            text = {
+                Text("Remove \"${series.title}\" and its reading progress?")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRemove = null
+                    followed = followed?.filterNot { it.id == series.id }
+                    scope.launch {
+                        try {
+                            Api.deleteSeries(series.id)
+                            failure = null
+                        } catch (e: Exception) {
+                            failure = e.message ?: "the series could not be removed"
+                            loadFollowed()
+                        }
+                    }
+                }) {
+                    Text("Remove", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRemove = null }) { Text("Cancel") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -478,6 +565,7 @@ internal fun MangaCover(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MangaCard(
     title: String,
@@ -485,11 +573,22 @@ private fun MangaCard(
     onClick: () -> Unit,
     subtitle: String? = null,
     busy: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
+    val haptics = LocalHapticFeedback.current
     Column(
-        modifier = Modifier
+        modifier = modifier
             .clip(ereaderAwareShape(RoundedCornerShape(10.dp)))
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick?.let { action ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        action()
+                    }
+                },
+            ),
     ) {
         Box {
             MangaCover(imageUrl, title, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
@@ -524,6 +623,7 @@ private fun MangaCard(
 }
 
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MangaRow(
     title: String,
@@ -531,13 +631,24 @@ private fun MangaRow(
     onClick: () -> Unit,
     subtitle: String? = null,
     busy: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
+    val haptics = LocalHapticFeedback.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick?.let { action ->
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        action()
+                    }
+                },
+            )
             .padding(vertical = 8.dp),
     ) {
         Box {
