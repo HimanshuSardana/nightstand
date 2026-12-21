@@ -418,6 +418,33 @@ func (s *Store) SetChapterRead(ctx context.Context, chapterID string, read bool)
 	return s.GetChapter(ctx, chapterID)
 }
 
+// SetChaptersRead updates the read state for several chapters of a series at once.
+func (s *Store) SetChaptersRead(ctx context.Context, seriesID string, chapterIDs []string, read bool) error {
+	if len(chapterIDs) == 0 {
+		return nil
+	}
+	v := 0
+	if read {
+		v = 1
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	stmt, err := tx.PrepareContext(ctx, "update manga_chapters set read = ? where id = ? and series_id = ?")
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, id := range chapterIDs {
+		if _, err := stmt.ExecContext(ctx, v, id, seriesID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // ContinueChapter returns the chapter to resume for a series: the last read
 // (in progress) chapter if any, else the first unread, else the latest.
 func (s *Store) ContinueChapter(ctx context.Context, seriesID string) (MangaChapter, error) {

@@ -523,6 +523,33 @@ func (s *Server) patchChapter(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, newChapterJSON(updated))
 }
 
+// PATCH /api/manga/series/{id}/chapters/read {ids: [...], read: bool}
+func (s *Server) patchChaptersRead(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs  []string `json:"ids"`
+		Read *bool    `json:"read"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	if body.Read == nil {
+		writeError(w, http.StatusBadRequest, "read is required")
+		return
+	}
+	seriesID := r.PathValue("id")
+	if err := s.store.SetChaptersRead(r.Context(), seriesID, body.IDs, *body.Read); err != nil {
+		s.fail(w, err)
+		return
+	}
+	m, err := s.store.GetSeries(r.Context(), seriesID)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, newSeriesJSON(m))
+}
+
 // GET /api/manga/chapters/{id}/pages/{index} — proxied page image.
 func (s *Server) chapterPage(w http.ResponseWriter, r *http.Request) {
 	ch, err := s.store.GetChapter(r.Context(), r.PathValue("id"))
