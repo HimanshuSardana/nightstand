@@ -32,7 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -166,7 +166,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
     }
     var restoreFraction by remember { mutableStateOf(book.progress.offset) }
     var restoreNonce by remember { mutableIntStateOf(0) }
-    val scrollState = rememberScrollState()
+    val scrollState = remember(chapterIndex) { ScrollState(0) }
     var showChrome by remember { mutableStateOf(true) }
     val theme = currentReaderTheme()
     val fontScale = ServerConfig.readerFontScale
