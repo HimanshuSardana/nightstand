@@ -1,6 +1,12 @@
 package com.nightstand.app
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.pdf.SandboxedPdfLoader
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import androidx.activity.ComponentActivity
@@ -11,6 +17,7 @@ import okio.Path.Companion.toOkioPath
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import com.nightstand.app.data.MangaPdfCache
+import com.nightstand.app.data.BooksStore
 import com.nightstand.app.data.PapersStore
 import com.nightstand.app.data.RssStore
 import com.nightstand.app.data.NativeTtsEngines
@@ -19,6 +26,9 @@ import com.nightstand.app.ui.NightstandApp
 import com.nightstand.app.ui.theme.NightstandTheme
 
 class MainActivity : ComponentActivity() {
+    private val themeRevision = mutableIntStateOf(0)
+    private var wallpaperReceiver: BroadcastReceiver? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PDFBoxResourceLoader.init(applicationContext)
@@ -35,19 +45,49 @@ class MainActivity : ComponentActivity() {
         }
         Thread { runCatching { MangaPdfCache.purgeStaleCopies(applicationContext) } }.start()
         ServerConfig.init(applicationContext)
+        BooksStore.init(applicationContext)
         NativeTtsEngines.init(applicationContext)
         RssStore.init(applicationContext)
         PapersStore.init(applicationContext)
         enableEdgeToEdge()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (ServerConfig.dynamicColor) themeRevision.intValue++
+            }
+        }
+        wallpaperReceiver = receiver
+        val wallpaperFilter = IntentFilter(Intent.ACTION_WALLPAPER_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, wallpaperFilter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(receiver, wallpaperFilter)
+        }
         setContent {
             val darkTheme = when (ServerConfig.themeModeKey) {
                 "light" -> false
                 "dark" -> true
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
             }
-            NightstandTheme(darkTheme = darkTheme, dynamicColor = ServerConfig.dynamicColor, einkMode = ServerConfig.ereaderMode) {
+            NightstandTheme(
+                darkTheme = darkTheme,
+                dynamicColor = ServerConfig.dynamicColor,
+                einkMode = ServerConfig.ereaderMode,
+                refreshKey = themeRevision.intValue,
+            ) {
                 NightstandApp()
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (ServerConfig.dynamicColor) themeRevision.intValue++
+    }
+
+    override fun onDestroy() {
+        wallpaperReceiver?.let { runCatching { unregisterReceiver(it) } }
+        wallpaperReceiver = null
+        super.onDestroy()
     }
 }
