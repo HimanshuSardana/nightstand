@@ -1,6 +1,12 @@
 package com.nightstand.app
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import android.os.Bundle
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.pdf.SandboxedPdfLoader
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import androidx.activity.ComponentActivity
@@ -19,6 +25,9 @@ import com.nightstand.app.ui.NightstandApp
 import com.nightstand.app.ui.theme.NightstandTheme
 
 class MainActivity : ComponentActivity() {
+    private val themeRevision = mutableIntStateOf(0)
+    private var wallpaperReceiver: BroadcastReceiver? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PDFBoxResourceLoader.init(applicationContext)
@@ -39,15 +48,44 @@ class MainActivity : ComponentActivity() {
         RssStore.init(applicationContext)
         PapersStore.init(applicationContext)
         enableEdgeToEdge()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                if (ServerConfig.dynamicColor) themeRevision.intValue++
+            }
+        }
+        wallpaperReceiver = receiver
+        val wallpaperFilter = IntentFilter(Intent.ACTION_WALLPAPER_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, wallpaperFilter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(receiver, wallpaperFilter)
+        }
         setContent {
             val darkTheme = when (ServerConfig.themeModeKey) {
                 "light" -> false
                 "dark" -> true
                 else -> androidx.compose.foundation.isSystemInDarkTheme()
             }
-            NightstandTheme(darkTheme = darkTheme, dynamicColor = ServerConfig.dynamicColor, einkMode = ServerConfig.ereaderMode) {
+            NightstandTheme(
+                darkTheme = darkTheme,
+                dynamicColor = ServerConfig.dynamicColor,
+                einkMode = ServerConfig.ereaderMode,
+                refreshKey = themeRevision.intValue,
+            ) {
                 NightstandApp()
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (ServerConfig.dynamicColor) themeRevision.intValue++
+    }
+
+    override fun onDestroy() {
+        wallpaperReceiver?.let { runCatching { unregisterReceiver(it) } }
+        wallpaperReceiver = null
+        super.onDestroy()
     }
 }
