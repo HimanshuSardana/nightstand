@@ -105,6 +105,7 @@ import androidx.pdf.view.PdfView
 import androidx.pdf.selection.model.TextSelection
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
+import com.nightstand.app.data.BooksStore
 import com.nightstand.app.data.Highlight
 import com.nightstand.app.data.PdfDirection
 import com.nightstand.app.data.PdfDocumentData
@@ -449,7 +450,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
         delay(350)
         val page = currentPageState + 1
         val location = JSONObject().put("page", page)
-        runCatching { Api.saveBookProgress(book.id, location, page.toDouble() / pdf.pageCount) }
+        BooksStore.saveProgress(book.id, location, page.toDouble() / pdf.pageCount)
     }
 
     var overlayRects by remember(book.id) { mutableStateOf<List<OverlayHighlightRect>>(emptyList()) }

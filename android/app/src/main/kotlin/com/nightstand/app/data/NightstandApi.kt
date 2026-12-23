@@ -118,7 +118,7 @@ object Api {
         )
     }
 
-    private fun parseBook(o: JSONObject) = Book(
+    internal fun parseBook(o: JSONObject) = Book(
         id = o.getString("id"),
         title = o.optString("title"),
         author = o.optString("author"),
@@ -659,6 +659,8 @@ object ServerConfig {
         private set
     var ereaderMode by mutableStateOf(false)
         private set
+    var offlineMode by mutableStateOf(false)
+        private set
     var appIconKey by mutableStateOf("owl")
         private set
     var diyOwlKey by mutableStateOf("purple")
@@ -693,6 +695,7 @@ object ServerConfig {
         ttsModelKey = prefs.getString("tts_model", "system") ?: "system"
         themeModeKey = prefs.getString("theme_mode", "system") ?: "system"
         ereaderMode = prefs.getBoolean("ereader_mode", false)
+        offlineMode = prefs.getBoolean("offline_mode", false)
         appIconKey = prefs.getString("app_icon", "owl") ?: "owl"
         diyOwlKey = prefs.getString("diy_owl", "purple") ?: "purple"
         diyBgKey = prefs.getString("diy_bg", "cream") ?: "cream"
@@ -783,6 +786,11 @@ object ServerConfig {
     fun updateEreaderMode(enabled: Boolean) {
         prefs.edit().putBoolean("ereader_mode", enabled).apply()
         ereaderMode = enabled
+    }
+
+    fun updateOfflineMode(enabled: Boolean) {
+        prefs.edit().putBoolean("offline_mode", enabled).apply()
+        offlineMode = enabled
     }
 
     fun updateThemeMode(key: String) {
