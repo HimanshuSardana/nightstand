@@ -23,10 +23,12 @@ object NetworkStatus {
     var connected by mutableStateOf(true)
 
     fun refresh(context: Context): Boolean {
-        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-        val network = cm?.activeNetwork
-        val caps = if (network != null) cm?.getNetworkCapabilities(network) else null
-        val ok = caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        val ok = runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            val network = cm?.activeNetwork
+            val caps = if (network != null) cm?.getNetworkCapabilities(network) else null
+            caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+        }.getOrDefault(false)
         connected = ok
         return ok
     }
