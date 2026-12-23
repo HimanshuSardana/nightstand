@@ -80,17 +80,13 @@ import com.nightstand.app.data.BookInfoData
 import coil3.compose.AsyncImage
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
+import com.nightstand.app.data.BooksStore
 import com.nightstand.app.data.LibraryLayout
+import com.nightstand.app.data.NetworkStatus
+import com.nightstand.app.data.OfflineState
 import com.nightstand.app.data.ServerConfig
 import kotlinx.coroutines.launch
 import java.io.File
-
-private object ShelfCache {
-    var baseUrl: String? = null
-    var reloadKey: Int = -1
-    var books: List<Book>? = null
-    var failure: String? = null
-}
 
 @Composable
 fun ShelfScreen(
@@ -102,48 +98,56 @@ fun ShelfScreen(
     onQueryChange: (String) -> Unit = {},
 ) {
     val baseUrl = ServerConfig.baseUrl
-    var books by remember { mutableStateOf(ShelfCache.books) }
-    var failure by remember { mutableStateOf(ShelfCache.failure) }
+    val offline = OfflineState.isOffline
+    val context = LocalContext.current
+    var books by remember {
+        val initial = if (offline) BooksStore.downloadedCachedBooks() else BooksStore.cachedBooks()
+        mutableStateOf<List<Book>?>(initial.ifEmpty { if (offline) emptyList() else null })
+    }
+    var failure by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<Book?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var selectedBook by remember { mutableStateOf<Book?>(null) }
     var infoBook by remember { mutableStateOf<Book?>(null) }
     var editingBook by remember { mutableStateOf<Book?>(null) }
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val reducedMotion = rememberReducedMotion()
 
-    fun setBooks(value: List<Book>?) {
-        books = value
-        ShelfCache.books = value
-    }
-
-    fun setFailure(value: String?) {
-        failure = value
-        ShelfCache.failure = value
-    }
-
     suspend fun load() {
-        try {
-            val loaded = Api.listBooks()
-            setBooks(loaded)
-            setFailure(null)
-        } catch (e: Exception) {
-            setFailure(e.message ?: "the shelf could not be read")
+        val online = !ServerConfig.offlineMode && NetworkStatus.refresh(context)
+        if (!online) {
+            if (!NetworkStatus.connected) OfflineState.runtimeOffline = true
+            books = BooksStore.downloadedCachedBooks()
+            failure = null
+            return
         }
-        ShelfCache.baseUrl = baseUrl
-        ShelfCache.reloadKey = reloadKey
+        try {
+            BooksStore.syncPending()
+            val loaded = Api.listBooks()
+            BooksStore.saveCachedBooks(loaded)
+            OfflineState.runtimeOffline = false
+            books = BooksStore.cachedBooks()
+            failure = null
+        } catch (e: Exception) {
+            OfflineState.runtimeOffline = true
+            val local = BooksStore.downloadedCachedBooks()
+            books = local
+            failure = if (local.isEmpty() && BooksStore.cachedBooks().isEmpty()) {
+                e.message ?: "the shelf could not be read"
+            } else {
+                null
+            }
+        }
     }
 
-    LaunchedEffect(baseUrl, reloadKey) {
-        if (ShelfCache.baseUrl == baseUrl &&
-            ShelfCache.reloadKey == reloadKey &&
-            (ShelfCache.books != null || ShelfCache.failure != null)
-        ) {
-            books = ShelfCache.books
-            failure = ShelfCache.failure
-        } else {
-            load()
+    LaunchedEffect(baseUrl, reloadKey, ServerConfig.offlineMode) {
+        load()
+    }
+
+    LaunchedEffect(offline) {
+        if (offline) {
+            books = BooksStore.downloadedCachedBooks()
+            failure = null
         }
     }
 
@@ -184,12 +188,34 @@ fun ShelfScreen(
             if (loading) {
                 BooksSkeleton(ServerConfig.booksLayout)
             } else if (books!!.isEmpty()) {
-                CenteredMessage(
-            title = "Nothing on the shelf yet",
-            body = "Tap Add a book and it appears here, with the page you left it on.",
-            action = "Add a book",
-            onAction = onAddBook,
-                )
+                if (OfflineState.isOffline) {
+                    CenteredMessage(
+                        title = "No downloaded books",
+                        body = if (ServerConfig.offlineMode) {
+                            "Turn off Offline mode and open a book once to keep it on this phone."
+                        } else {
+                            "Books you open while online are kept on this phone. Go online to read them offline."
+                        },
+                        action = if (ServerConfig.offlineMode) "Go online" else "Try again",
+                        onAction = {
+                            if (ServerConfig.offlineMode) {
+                                ServerConfig.updateOfflineMode(false)
+                            } else {
+                                scope.launch {
+                                    OfflineState.runtimeOffline = false
+                                    load()
+                                }
+                            }
+                        },
+                    )
+                } else {
+                    CenteredMessage(
+                        title = "Nothing on the shelf yet",
+                        body = "Tap Add a book and it appears here, with the page you left it on.",
+                        action = "Add a book",
+                        onAction = onAddBook,
+                    )
+                }
             } else PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = {
@@ -323,10 +349,11 @@ fun ShelfScreen(
                         scope.launch {
                             try {
                                 val updated = Api.updateBook(book.id, title.trim(), book.author)
-                                setBooks(books?.map { if (it.id == updated.id) updated else it })
+                                BooksStore.replaceCachedBook(updated)
+                                books = BooksStore.cachedBooks()
                                 editingBook = null
                             } catch (e: Exception) {
-                                setFailure(e.message ?: "the title could not be saved")
+                                failure = e.message ?: "the title could not be saved"
                                 editingBook = null
                             } finally {
                                 saving = false
@@ -351,7 +378,8 @@ fun ShelfScreen(
             confirmButton = {
                 TextButton(onClick = {
                     pendingDelete = null
-                    setBooks(books?.filterNot { it.id == book.id })
+                    books = books?.filterNot { it.id == book.id }
+                    BooksStore.removeCachedBook(book.id)
                     scope.launch {
                         try {
                             Api.deleteBook(book.id)
@@ -359,9 +387,9 @@ fun ShelfScreen(
                             cacheDir.listFiles()
                                 ?.filter { it.name.startsWith("${book.id}.") }
                                 ?.forEach { it.delete() }
-                            setFailure(null)
+                            failure = null
                         } catch (e: Exception) {
-                            setFailure(e.message ?: "the book could not be removed")
+                            failure = e.message ?: "the book could not be removed"
                             load()
                         }
                     }

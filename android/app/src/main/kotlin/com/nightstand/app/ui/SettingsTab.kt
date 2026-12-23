@@ -43,6 +43,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
@@ -116,6 +117,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nightstand.app.data.LibraryLayout
+import com.nightstand.app.data.BooksStore
 import com.nightstand.app.data.MangaReadingMode
 import com.nightstand.app.data.NeuralTtsModel
 import com.nightstand.app.data.NeuralTtsStore
@@ -291,6 +293,25 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                 title = "Feeds Page",
                 onClick = { onPageChange(SettingsPage.Feeds) },
             )
+            }
+
+            SettingsSection(title = "Offline") {
+                SettingsRow(
+                    icon = Icons.Filled.CloudOff,
+                    title = "Offline mode",
+                    subtitle = buildString {
+                        append("Read downloaded books only")
+                        if (BooksStore.pendingCount > 0) {
+                            append(" · ${BooksStore.pendingCount} progress waiting to sync")
+                        }
+                    },
+                    trailing = {
+                        Switch(
+                            checked = ServerConfig.offlineMode,
+                            onCheckedChange = { ServerConfig.updateOfflineMode(it) },
+                        )
+                    },
+                )
             }
 
             SettingsSection(title = "Reading") {

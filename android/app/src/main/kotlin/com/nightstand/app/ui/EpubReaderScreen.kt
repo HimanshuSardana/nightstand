@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
+import com.nightstand.app.data.BooksStore
 import com.nightstand.app.data.EpubDocument
 import com.nightstand.app.data.EpubParser
 import com.nightstand.app.data.Highlight
@@ -391,7 +392,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
             val within = if (max > 0) value.toFloat() / max else 0f
             val overall = ((chapterIndex + within) / doc.chapters.size).coerceIn(0f, 1f)
             val location = JSONObject().put("chapter", chapterIndex).put("offset", within.toDouble())
-            runCatching { Api.saveBookProgress(book.id, location, overall.toDouble()) }
+            BooksStore.saveProgress(book.id, location, overall.toDouble())
         }
     }
 
