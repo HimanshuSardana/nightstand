@@ -5,7 +5,11 @@ package com.nightstand.app.ui
 import androidx.activity.compose.BackHandler
 import android.content.Context
 import android.content.res.Configuration
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -81,6 +85,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -103,6 +108,9 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
+import com.nightstand.app.data.BooksStore
+import com.nightstand.app.data.NetworkStatus
+import com.nightstand.app.data.OfflineState
 import com.nightstand.app.data.ServerConfig
 import com.nightstand.app.data.RssPost
 
@@ -157,6 +165,34 @@ fun NightstandApp() {
     val appContext = androidx.compose.ui.platform.LocalContext.current
     val mangaPagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val appScope = androidx.compose.runtime.rememberCoroutineScope()
+    val networkHandler = remember { Handler(Looper.getMainLooper()) }
+    DisposableEffect(appContext) {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                networkHandler.post {
+                    NetworkStatus.connected = true
+                    OfflineState.runtimeOffline = false
+                    shelfReload++
+                }
+            }
+
+            override fun onLost(network: Network) {
+                networkHandler.post {
+                    val online = cm?.activeNetwork != null
+                    NetworkStatus.connected = online
+                    if (!online) OfflineState.runtimeOffline = true
+                }
+            }
+        }
+        NetworkStatus.refresh(appContext)
+        if (!NetworkStatus.connected) OfflineState.runtimeOffline = true
+        runCatching { cm?.registerDefaultNetworkCallback(callback) }
+        onDispose { runCatching { cm?.unregisterNetworkCallback(callback) } }
+    }
+    LaunchedEffect(ServerConfig.offlineMode, OfflineState.runtimeOffline, NetworkStatus.connected) {
+        if (!OfflineState.isOffline) BooksStore.syncPending()
+    }
     var uploadBusyName by remember { mutableStateOf<String?>(null) }
     val uploadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -326,6 +362,7 @@ fun NightstandApp() {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                 Scaffold(
             topBar = {
+                Column {
                 TopAppBar(
                     navigationIcon = {
                         if (tab == 4 && settingsSubPage != null) {
@@ -467,6 +504,8 @@ fun NightstandApp() {
                         }
                     },
                 )
+                if (OfflineState.isOffline) OfflineModeBar()
+                }
             },
             bottomBar = {
                 if (!useRail) {
@@ -608,6 +647,25 @@ fun NightstandApp() {
             }
         }
     }
+    }
+}
+
+@Composable
+private fun OfflineModeBar() {
+    val pending = BooksStore.pendingCount
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth().height(30.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                if (pending > 0) "Offline mode · $pending to sync" else "Offline mode",
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
     }
 }
 

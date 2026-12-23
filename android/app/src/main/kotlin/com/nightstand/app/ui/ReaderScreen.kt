@@ -1,4 +1,8 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+)
 
 package com.nightstand.app.ui
 
@@ -14,6 +18,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +53,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -277,6 +285,7 @@ internal fun ReaderTopBar(
     onContents: (() -> Unit)?,
     ttsPlaying: Boolean = false,
     onToggleTts: (() -> Unit)? = null,
+    onLongClickTts: (() -> Unit)? = null,
     onFontSettings: (() -> Unit)? = null,
     onReaderSettings: (() -> Unit)? = null,
 ) {
@@ -317,7 +326,17 @@ internal fun ReaderTopBar(
                 }
             }
             if (onToggleTts != null) {
-                IconButton(onClick = onToggleTts) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onToggleTts,
+                            onLongClick = onLongClickTts,
+                        ),
+                ) {
                     Icon(
                         if (ttsPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         if (ttsPlaying) "Pause narration" else "Listen",
@@ -373,15 +392,39 @@ internal fun ReaderBottomBar(
             color = if (ereader) theme.muted else theme.ink,
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
+        var dragging by remember { mutableStateOf(false) }
+        val target = position.coerceIn(0f, 1f)
+        val animatedPosition by animateFloatAsState(
+            targetValue = target,
+            animationSpec = if (dragging) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.9f, stiffness = 500f),
+            label = "readerSlider",
+        )
+        val interactionSource = remember { MutableInteractionSource() }
         Slider(
-            value = position.coerceIn(0f, 1f),
-            onValueChange = onPositionChange,
-            onValueChangeFinished = onPositionChangeFinished,
+            value = if (dragging) target else animatedPosition,
+            onValueChange = {
+                dragging = true
+                onPositionChange(it)
+            },
+            onValueChangeFinished = {
+                dragging = false
+                onPositionChangeFinished()
+            },
             valueRange = 0f..1f,
+            interactionSource = interactionSource,
+            thumb = {
+                Box(
+                    Modifier
+                        .size(20.dp)
+                        .background(accent, CircleShape)
+                )
+            },
             colors = SliderDefaults.colors(
                 thumbColor = accent,
                 activeTrackColor = accent,
                 inactiveTrackColor = theme.ink.copy(alpha = 0.2f),
+                inactiveTickColor = Color.Transparent,
+                activeTickColor = Color.Transparent,
             ),
             modifier = Modifier.padding(horizontal = if (ereader) 16.dp else 20.dp),
         )
