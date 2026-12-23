@@ -457,7 +457,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             label = "Owl",
                             preview = {
                                 Image(
-                                    painterResource(R.mipmap.ic_launcher),
+                                    painterResource(R.drawable.ic_launcher_diy_purple_cream),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.size(48.dp).clip(ereaderAwareShape(RoundedCornerShape(12.dp))).background(Color(0xFFFBF5EA)),
