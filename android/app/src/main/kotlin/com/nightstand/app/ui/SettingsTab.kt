@@ -1123,7 +1123,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
 }
 
 @Composable
-private fun VoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun VoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
     ListItem(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier

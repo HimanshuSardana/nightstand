@@ -233,6 +233,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
     var showChrome by remember { mutableStateOf(true) }
     val theme = currentReaderTheme()
     var showContents by remember { mutableStateOf(false) }
+    var showNarrationSettings by remember { mutableStateOf(false) }
     var dragPage by remember { mutableStateOf<Float?>(null) }
     var highlights by remember(book.id) { mutableStateOf<List<Highlight>>(emptyList()) }
     var editHighlight by remember { mutableStateOf<Highlight?>(null) }
@@ -614,6 +615,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
                     onContents = { showContents = true },
                     ttsPlaying = ttsPlaying,
                     onToggleTts = { togglePdfTts() },
+                    onLongClickTts = { showNarrationSettings = true },
                 )
             }
         }
@@ -632,6 +634,13 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
                 )
             }
         }
+    }
+
+    if (showNarrationSettings) {
+        NarrationSettingsSheet(
+            ttsManager = ttsManager,
+            onDismiss = { showNarrationSettings = false },
+        )
     }
 
     if (showContents) {
