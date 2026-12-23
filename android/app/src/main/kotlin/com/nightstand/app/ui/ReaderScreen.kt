@@ -53,8 +53,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -392,39 +390,15 @@ internal fun ReaderBottomBar(
             color = if (ereader) theme.muted else theme.ink,
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
-        var dragging by remember { mutableStateOf(false) }
-        val target = position.coerceIn(0f, 1f)
-        val animatedPosition by animateFloatAsState(
-            targetValue = target,
-            animationSpec = if (dragging) androidx.compose.animation.core.snap() else spring(dampingRatio = 0.9f, stiffness = 500f),
-            label = "readerSlider",
-        )
-        val interactionSource = remember { MutableInteractionSource() }
         Slider(
-            value = if (dragging) target else animatedPosition,
-            onValueChange = {
-                dragging = true
-                onPositionChange(it)
-            },
-            onValueChangeFinished = {
-                dragging = false
-                onPositionChangeFinished()
-            },
+            value = position.coerceIn(0f, 1f),
+            onValueChange = onPositionChange,
+            onValueChangeFinished = onPositionChangeFinished,
             valueRange = 0f..1f,
-            interactionSource = interactionSource,
-            thumb = {
-                Box(
-                    Modifier
-                        .size(20.dp)
-                        .background(accent, CircleShape)
-                )
-            },
             colors = SliderDefaults.colors(
                 thumbColor = accent,
                 activeTrackColor = accent,
                 inactiveTrackColor = theme.ink.copy(alpha = 0.2f),
-                inactiveTickColor = Color.Transparent,
-                activeTickColor = Color.Transparent,
             ),
             modifier = Modifier.padding(horizontal = if (ereader) 16.dp else 20.dp),
         )

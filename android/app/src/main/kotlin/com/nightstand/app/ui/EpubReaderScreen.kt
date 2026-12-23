@@ -240,6 +240,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
     }
 
     var showFontSettings by remember(book.id) { mutableStateOf(false) }
+    var showNarrationSettings by remember(book.id) { mutableStateOf(false) }
 
     val viewportHeightPx = with(LocalDensity.current) {
         LocalConfiguration.current.screenHeightDp.dp.roundToPx()
@@ -499,6 +500,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                     onContents = { showContents = true },
                     ttsPlaying = ttsPlaying,
                     onToggleTts = { toggleTts() },
+                    onLongClickTts = { showNarrationSettings = true },
                     onFontSettings = { showFontSettings = true },
                 )
             }
@@ -525,6 +527,13 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
 
     if (showFontSettings) {
         EpubFontSettingsSheet(onDismiss = { showFontSettings = false })
+    }
+
+    if (showNarrationSettings) {
+        NarrationSettingsSheet(
+            ttsManager = ttsManager,
+            onDismiss = { showNarrationSettings = false },
+        )
     }
 
     if (showContents) {
