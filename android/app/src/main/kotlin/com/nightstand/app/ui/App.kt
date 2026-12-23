@@ -3,7 +3,10 @@
 package com.nightstand.app.ui
 
 import androidx.activity.compose.BackHandler
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import androidx.compose.foundation.isSystemInDarkTheme
 import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.Network
@@ -28,6 +31,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.CubicBezierEasing
@@ -91,6 +95,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -104,11 +109,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.launch
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
@@ -167,6 +175,26 @@ fun NightstandApp() {
     val reducedMotion = rememberReducedMotion()
     var settingsSubPage by remember { mutableStateOf<SettingsPage?>(null) }
     val appContext = androidx.compose.ui.platform.LocalContext.current
+    val localView = LocalView.current
+    val offlineNow = OfflineState.isOffline
+    val statusBarBg by animateColorAsState(
+        targetValue = if (offlineNow) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        animationSpec = tween(
+            durationMillis = if (reducedMotion) 0 else 220,
+            easing = NightstandMotion.EaseOut,
+        ),
+        label = "statusBarBg",
+    )
+    val systemDark = isSystemInDarkTheme()
+    SideEffect {
+        val activity = localView.context.findActivity() ?: return@SideEffect
+        val controller = WindowCompat.getInsetsController(activity.window, localView)
+        controller.isAppearanceLightStatusBars = if (offlineNow && route == Route.Home) {
+            statusBarBg.luminance() > 0.5f
+        } else {
+            !systemDark
+        }
+    }
     val mangaPagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val appScope = androidx.compose.runtime.rememberCoroutineScope()
     val networkHandler = remember { Handler(Looper.getMainLooper()) }
@@ -377,11 +405,11 @@ fun NightstandApp() {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
+                        .background(statusBarBg)
                         .statusBarsPadding(),
                 ) {
                     AnimatedVisibility(
-                        visible = OfflineState.isOffline,
+                        visible = offlineNow,
                         enter = expandVertically(
                             expandFrom = Alignment.Top,
                             animationSpec = offlineEnter,
@@ -699,8 +727,13 @@ private fun OfflineModeBar() {
     }
 }
 
-// Stock NavigationBarItem animates its indicator with the FastSpatial
-// spring (stiffness 1400, damping 0.9), which settles in ~150ms and
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+// Stock NavigationBarItem animates its indicator with the FastSpatial// spring (stiffness 1400, damping 0.9), which settles in ~150ms and
 // reads as a pop. Drive the pill here with the expressive default
 // spatial spring (stiffness 380, damping 0.8) instead.
 @Composable
