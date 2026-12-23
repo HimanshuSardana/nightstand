@@ -28,6 +28,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -45,6 +47,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,6 +55,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
@@ -362,8 +366,35 @@ fun NightstandApp() {
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                 Scaffold(
             topBar = {
-                Column {
-                TopAppBar(
+                val offlineEnter = tween<androidx.compose.ui.unit.IntSize>(
+                    durationMillis = if (reducedMotion) 0 else 220,
+                    easing = NightstandMotion.EaseOut,
+                )
+                val offlineFade = tween<Float>(
+                    durationMillis = if (reducedMotion) 0 else 220,
+                    easing = NightstandMotion.EaseOut,
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .statusBarsPadding(),
+                ) {
+                    AnimatedVisibility(
+                        visible = OfflineState.isOffline,
+                        enter = expandVertically(
+                            expandFrom = Alignment.Top,
+                            animationSpec = offlineEnter,
+                        ) + fadeIn(offlineFade),
+                        exit = shrinkVertically(
+                            shrinkTowards = Alignment.Top,
+                            animationSpec = offlineEnter,
+                        ) + fadeOut(offlineFade),
+                    ) {
+                        OfflineModeBar()
+                    }
+                    TopAppBar(
+                        windowInsets = WindowInsets(0, 0, 0, 0),
                     navigationIcon = {
                         if (tab == 4 && settingsSubPage != null) {
                             IconButton(onClick = { settingsSubPage = null }) {
@@ -504,7 +535,6 @@ fun NightstandApp() {
                         }
                     },
                 )
-                if (OfflineState.isOffline) OfflineModeBar()
                 }
             },
             bottomBar = {
