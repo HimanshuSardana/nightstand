@@ -69,7 +69,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
@@ -77,6 +76,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
@@ -547,7 +547,7 @@ fun NightstandApp() {
                                 }
                             }
                             IconButton(onClick = { route = Route.Highlights }) {
-                                Icon(Icons.Filled.Bookmark, contentDescription = "Highlights")
+                                Icon(Icons.Outlined.Bookmark, contentDescription = "Highlights")
                             }
                         }
                         if (tab == 1 && !mangaRemoteOpen) {
