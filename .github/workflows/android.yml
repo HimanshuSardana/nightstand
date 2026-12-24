@@ -2,7 +2,7 @@ name: Android release APK
 
 on:
   push:
-    branches: [master, main]
+    branches: [master, main, "feat/**"]
     paths:
       - "android/**"
       - ".github/workflows/android.yml"
