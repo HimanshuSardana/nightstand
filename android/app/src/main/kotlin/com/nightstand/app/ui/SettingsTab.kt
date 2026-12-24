@@ -470,7 +470,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             label = "Forest",
                             preview = {
                                 Image(
-                                    painterResource(R.drawable.ic_launcher_forest),
+                                    painterResource(R.drawable.ic_launcher_diy_white_forest),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.size(48.dp).clip(ereaderAwareShape(RoundedCornerShape(12.dp))),
@@ -483,7 +483,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             label = "Mono Dark",
                             preview = {
                                 Image(
-                                    painterResource(R.drawable.ic_launcher_mono_dark),
+                                    painterResource(R.drawable.ic_launcher_diy_white_black),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.size(48.dp).clip(ereaderAwareShape(RoundedCornerShape(12.dp))),
@@ -496,7 +496,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             label = "Mono Light",
                             preview = {
                                 Image(
-                                    painterResource(R.drawable.ic_launcher_mono_light),
+                                    painterResource(R.drawable.ic_launcher_diy_black_white),
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.size(48.dp).clip(ereaderAwareShape(RoundedCornerShape(12.dp))),
@@ -517,6 +517,11 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                         val owlOption = DiyOwlColors.firstOrNull { it.key == ServerConfig.diyOwlKey } ?: DiyOwlColors.first()
                         val bgOption = DiyBgColors.firstOrNull { it.key == ServerConfig.diyBgKey } ?: DiyBgColors.first()
                         val contrastOk = owlOption.key != bgOption.key
+                        val diyPreviewRes = context.resources.getIdentifier(
+                            "ic_launcher_diy_${owlOption.key}_${bgOption.key}",
+                            "drawable",
+                            context.packageName,
+                        )
                         ListItem(
                             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             leadingContent = {
@@ -527,12 +532,21 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                                         .background(bgOption.color),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Image(
-                                        painterResource(R.drawable.ic_launcher_mono),
-                                        contentDescription = null,
-                                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(owlOption.color),
-                                        modifier = Modifier.fillMaxSize().padding(10.dp),
-                                    )
+                                    if (diyPreviewRes != 0) {
+                                        Image(
+                                            painterResource(diyPreviewRes),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Image(
+                                            painterResource(R.drawable.ic_launcher_mono),
+                                            contentDescription = null,
+                                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(owlOption.color),
+                                            modifier = Modifier.fillMaxSize().padding(10.dp),
+                                        )
+                                    }
                                 }
                             },
                             headlineContent = { Text("Custom") },
