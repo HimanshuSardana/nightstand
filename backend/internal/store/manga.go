@@ -52,7 +52,7 @@ type MangaChapter struct {
 
 const selectSeries = `select id, source, source_id, title, author, description, cover_url, cover_mime,
 	status, type, genres, other_names, remote_updated, following, created_at, updated_at,
-	coalesce((select max(last_read_at) from manga_chapters where series_id = manga_series.id), 0)
+	coalesce(last_read_at, 0), chapter_count, read_chapters
 	from manga_series`
 
 func scanSeries(row rowScanner) (MangaSeries, error) {
@@ -60,10 +60,11 @@ func scanSeries(row rowScanner) (MangaSeries, error) {
 		m                              MangaSeries
 		following                      int
 		createdAt, updatedAt, lastRead int64
+		chapterCount, readChapters     int
 	)
 	err := row.Scan(&m.ID, &m.Source, &m.SourceID, &m.Title, &m.Author, &m.Description,
 		&m.CoverURL, &m.CoverMIME, &m.Status, &m.Type, &m.Genres, &m.OtherNames,
-		&m.RemoteUpdated, &following, &createdAt, &updatedAt, &lastRead)
+		&m.RemoteUpdated, &following, &createdAt, &updatedAt, &lastRead, &chapterCount, &readChapters)
 	if err != nil {
 		return MangaSeries{}, err
 	}
@@ -73,6 +74,8 @@ func scanSeries(row rowScanner) (MangaSeries, error) {
 	if lastRead > 0 {
 		m.LastReadAt = time.UnixMilli(lastRead)
 	}
+	m.ChapterCount = chapterCount
+	m.ReadChapters = readChapters
 	return m, nil
 }
 
@@ -114,19 +117,24 @@ func (s *Store) UpsertSeries(ctx context.Context, m *MangaSeries) error {
 	}
 	if existing.ID == "" {
 		m.CreatedAt, m.UpdatedAt = now, now
-		_, err := s.db.ExecContext(ctx, `
+		m.ChapterCount, m.ReadChapters = 0, 0
+		m.LastReadAt = time.Time{}
+		_, err := s.execContext(ctx, `
 			insert into manga_series (id, source, source_id, title, author, description, cover_url, cover_mime,
 				status, type, genres, other_names, remote_updated, following, created_at, updated_at)
 			values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			m.ID, m.Source, m.SourceID, m.Title, m.Author, m.Description, m.CoverURL, m.CoverMIME,
 			m.Status, m.Type, m.Genres, m.OtherNames, m.RemoteUpdated, following, m.CreatedAt.UnixMilli(), m.UpdatedAt.UnixMilli())
-		if err != nil {
-			return err
+		if err == nil {
+			s.bump()
 		}
-		return nil
+		return err
 	}
 	m.ID = existing.ID
 	m.CreatedAt = existing.CreatedAt
+	m.ChapterCount = existing.ChapterCount
+	m.ReadChapters = existing.ReadChapters
+	m.LastReadAt = existing.LastReadAt
 	if m.CoverURL == "" {
 		m.CoverURL = existing.CoverURL
 	}
@@ -141,54 +149,38 @@ func (s *Store) UpsertSeries(ctx context.Context, m *MangaSeries) error {
 		m.Following = true
 	}
 	m.UpdatedAt = now
-	_, err = s.db.ExecContext(ctx, `
+	_, err = s.execContext(ctx, `
 		update manga_series set title = ?, author = ?, description = ?, cover_url = ?, cover_mime = ?,
 			status = ?, type = ?, genres = ?, other_names = ?, remote_updated = ?, following = ?, updated_at = ?
 		where id = ?`,
 		m.Title, m.Author, m.Description, m.CoverURL, m.CoverMIME, m.Status, m.Type,
 		m.Genres, m.OtherNames, m.RemoteUpdated, following, m.UpdatedAt.UnixMilli(), m.ID)
+	if err == nil {
+		s.bump()
+	}
 	return err
 }
 
 func (s *Store) GetSeries(ctx context.Context, id string) (MangaSeries, error) {
-	m, err := scanSeries(s.db.QueryRowContext(ctx, selectSeries+" where id = ?", id))
+	m, err := scanSeries(s.queryRowContext(ctx, selectSeries+" where id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return MangaSeries{}, ErrNotFound
 	}
 	if err != nil {
 		return MangaSeries{}, err
-	}
-	total, read, err := s.chapterCounts(ctx, id)
-	if err == nil {
-		m.ChapterCount = total
-		m.ReadChapters = read
 	}
 	return m, nil
 }
 
 func (s *Store) GetSeriesBySource(ctx context.Context, source, sourceID string) (MangaSeries, error) {
-	m, err := scanSeries(s.db.QueryRowContext(ctx, selectSeries+" where source = ? and source_id = ?", source, sourceID))
+	m, err := scanSeries(s.queryRowContext(ctx, selectSeries+" where source = ? and source_id = ?", source, sourceID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return MangaSeries{}, ErrNotFound
 	}
 	if err != nil {
 		return MangaSeries{}, err
 	}
-	total, read, err := s.chapterCounts(ctx, m.ID)
-	if err == nil {
-		m.ChapterCount = total
-		m.ReadChapters = read
-	}
 	return m, nil
-}
-
-func (s *Store) chapterCounts(ctx context.Context, seriesID string) (int, int, error) {
-	var total, read int
-	err := s.db.QueryRowContext(ctx,
-		"select count(*), coalesce(sum(case when read != 0 then 1 else 0 end), 0) from manga_chapters where series_id = ?",
-		seriesID,
-	).Scan(&total, &read)
-	return total, read, err
 }
 
 // ListSeries returns followed series first, most recently read first, then the rest.
@@ -197,10 +189,8 @@ func (s *Store) ListSeries(ctx context.Context, followingOnly bool) ([]MangaSeri
 	if followingOnly {
 		q += " where following = 1"
 	}
-	q += ` order by following desc,
-		coalesce((select max(last_read_at) from manga_chapters where series_id = manga_series.id), 0) desc,
-		updated_at desc`
-	rows, err := s.db.QueryContext(ctx, q)
+	q += ` order by following desc, coalesce(last_read_at, 0) desc, updated_at desc`
+	rows, err := s.queryContext(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -216,12 +206,6 @@ func (s *Store) ListSeries(ctx context.Context, followingOnly bool) ([]MangaSeri
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	for i := range out {
-		if total, read, err := s.chapterCounts(ctx, out[i].ID); err == nil {
-			out[i].ChapterCount = total
-			out[i].ReadChapters = read
-		}
-	}
 	return out, nil
 }
 
@@ -230,7 +214,7 @@ func (s *Store) SetFollowing(ctx context.Context, id string, following bool) (Ma
 	if following {
 		v = 1
 	}
-	res, err := s.db.ExecContext(ctx, "update manga_series set following = ?, updated_at = ? where id = ?",
+	res, err := s.execContext(ctx, "update manga_series set following = ?, updated_at = ? where id = ?",
 		v, time.Now().UnixMilli(), id)
 	if err != nil {
 		return MangaSeries{}, err
@@ -240,6 +224,7 @@ func (s *Store) SetFollowing(ctx context.Context, id string, following bool) (Ma
 	} else if n == 0 {
 		return MangaSeries{}, ErrNotFound
 	}
+	s.bump()
 	return s.GetSeries(ctx, id)
 }
 
@@ -248,9 +233,10 @@ func (s *Store) DeleteSeries(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, "delete from manga_series where id = ?", id); err != nil {
+	if _, err := s.execContext(ctx, "delete from manga_series where id = ?", id); err != nil {
 		return err
 	}
+	s.bump()
 	if m.CoverMIME != "" {
 		path := s.SeriesCoverPath(m)
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -266,7 +252,7 @@ func (s *Store) SeriesCoverPath(m MangaSeries) string {
 
 // SetSeriesCover records a fetched cover (bytes already written by caller via WriteSeriesCover).
 func (s *Store) SetSeriesCover(ctx context.Context, id, mime string) (MangaSeries, error) {
-	res, err := s.db.ExecContext(ctx, "update manga_series set cover_mime = ?, updated_at = ? where id = ?",
+	res, err := s.execContext(ctx, "update manga_series set cover_mime = ?, updated_at = ? where id = ?",
 		mime, time.Now().UnixMilli(), id)
 	if err != nil {
 		return MangaSeries{}, err
@@ -276,6 +262,7 @@ func (s *Store) SetSeriesCover(ctx context.Context, id, mime string) (MangaSerie
 	} else if n == 0 {
 		return MangaSeries{}, ErrNotFound
 	}
+	s.bump()
 	return s.GetSeries(ctx, id)
 }
 
@@ -284,7 +271,7 @@ func (s *Store) SetSeriesCover(ctx context.Context, id, mime string) (MangaSerie
 // chapters that already exist so progress survives a refresh.
 func (s *Store) ReplaceChapters(ctx context.Context, seriesID string, chapters []MangaChapter) error {
 	existing := map[string]MangaChapter{}
-	rows, err := s.db.QueryContext(ctx, selectChapters+" where series_id = ?", seriesID)
+	rows, err := s.queryContext(ctx, selectChapters+" where series_id = ?", seriesID)
 	if err != nil {
 		return err
 	}
@@ -310,6 +297,8 @@ func (s *Store) ReplaceChapters(ctx context.Context, seriesID string, chapters [
 	if _, err := tx.ExecContext(ctx, "delete from manga_chapters where series_id = ?", seriesID); err != nil {
 		return err
 	}
+	readCount := 0
+	var lastRead int64
 	for _, c := range chapters {
 		old := existing[c.SourceChapterID]
 		id := c.ID
@@ -326,10 +315,14 @@ func (s *Store) ReplaceChapters(ctx context.Context, seriesID string, chapters [
 		read := 0
 		if old.Read {
 			read = 1
+			readCount++
 		}
 		var readAt any
 		if !old.LastReadAt.IsZero() {
 			readAt = old.LastReadAt.UnixMilli()
+			if readAt.(int64) > lastRead {
+				lastRead = readAt.(int64)
+			}
 		}
 		if _, err := tx.ExecContext(ctx, `
 			insert into manga_chapters (id, series_id, source_chapter_id, number, title, scanlator,
@@ -340,12 +333,25 @@ func (s *Store) ReplaceChapters(ctx context.Context, seriesID string, chapters [
 			return err
 		}
 	}
-	return tx.Commit()
+	var lastReadArg any
+	if lastRead > 0 {
+		lastReadArg = lastRead
+	}
+	if _, err := tx.ExecContext(ctx, `
+		update manga_series set chapter_count = ?, read_chapters = ?, last_read_at = ? where id = ?`,
+		len(chapters), readCount, lastReadArg, seriesID); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.bump()
+	return nil
 }
 
 // ListChapters returns a series' chapters newest number first.
 func (s *Store) ListChapters(ctx context.Context, seriesID string) ([]MangaChapter, error) {
-	rows, err := s.db.QueryContext(ctx, selectChapters+" where series_id = ? order by number desc, date_upload desc", seriesID)
+	rows, err := s.queryContext(ctx, selectChapters+" where series_id = ? order by number desc, date_upload desc", seriesID)
 	if err != nil {
 		return nil, err
 	}
@@ -362,7 +368,7 @@ func (s *Store) ListChapters(ctx context.Context, seriesID string) ([]MangaChapt
 }
 
 func (s *Store) GetChapter(ctx context.Context, id string) (MangaChapter, error) {
-	c, err := scanChapter(s.db.QueryRowContext(ctx, selectChapters+" where id = ?", id))
+	c, err := scanChapter(s.queryRowContext(ctx, selectChapters+" where id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return MangaChapter{}, ErrNotFound
 	}
@@ -370,7 +376,7 @@ func (s *Store) GetChapter(ctx context.Context, id string) (MangaChapter, error)
 }
 
 func (s *Store) GetChapterBySource(ctx context.Context, seriesID, sourceChapterID string) (MangaChapter, error) {
-	c, err := scanChapter(s.db.QueryRowContext(ctx, selectChapters+" where series_id = ? and source_chapter_id = ?", seriesID, sourceChapterID))
+	c, err := scanChapter(s.queryRowContext(ctx, selectChapters+" where series_id = ? and source_chapter_id = ?", seriesID, sourceChapterID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return MangaChapter{}, ErrNotFound
 	}
@@ -387,17 +393,40 @@ func (s *Store) SetChapterProgress(ctx context.Context, chapterID string, page i
 	if pageCount > 0 && page >= pageCount-1 {
 		read = 1
 	}
-	res, err := s.db.ExecContext(ctx, `
-		update manga_chapters set last_page_read = ?, last_read_at = ?, read = case when ? = 1 then 1 else read end
-		where id = ?`, page, now.UnixMilli(), read, chapterID)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return MangaChapter{}, err
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return MangaChapter{}, err
-	} else if n == 0 {
+	defer func() { _ = tx.Rollback() }()
+	var (
+		seriesID string
+		oldRead  int
+	)
+	err = tx.QueryRowContext(ctx, "select series_id, read from manga_chapters where id = ?", chapterID).Scan(&seriesID, &oldRead)
+	if errors.Is(err, sql.ErrNoRows) {
 		return MangaChapter{}, ErrNotFound
 	}
+	if err != nil {
+		return MangaChapter{}, err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		update manga_chapters set last_page_read = ?, last_read_at = ?, read = case when ? = 1 then 1 else read end
+		where id = ?`, page, now.UnixMilli(), read, chapterID); err != nil {
+		return MangaChapter{}, err
+	}
+	delta := 0
+	if read == 1 && oldRead == 0 {
+		delta = 1
+	}
+	if _, err := tx.ExecContext(ctx, `
+		update manga_series set last_read_at = max(coalesce(last_read_at, 0), ?), read_chapters = read_chapters + ?
+		where id = ?`, now.UnixMilli(), delta, seriesID); err != nil {
+		return MangaChapter{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return MangaChapter{}, err
+	}
+	s.bump()
 	return s.GetChapter(ctx, chapterID)
 }
 
@@ -406,15 +435,35 @@ func (s *Store) SetChapterRead(ctx context.Context, chapterID string, read bool)
 	if read {
 		v = 1
 	}
-	res, err := s.db.ExecContext(ctx, "update manga_chapters set read = ? where id = ?", v, chapterID)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return MangaChapter{}, err
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return MangaChapter{}, err
-	} else if n == 0 {
+	defer func() { _ = tx.Rollback() }()
+	var (
+		seriesID string
+		oldRead  int
+	)
+	err = tx.QueryRowContext(ctx, "select series_id, read from manga_chapters where id = ?", chapterID).Scan(&seriesID, &oldRead)
+	if errors.Is(err, sql.ErrNoRows) {
 		return MangaChapter{}, ErrNotFound
 	}
+	if err != nil {
+		return MangaChapter{}, err
+	}
+	if _, err := tx.ExecContext(ctx, "update manga_chapters set read = ? where id = ?", v, chapterID); err != nil {
+		return MangaChapter{}, err
+	}
+	delta := v - oldRead
+	if delta != 0 {
+		if _, err := tx.ExecContext(ctx, "update manga_series set read_chapters = read_chapters + ? where id = ?", delta, seriesID); err != nil {
+			return MangaChapter{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return MangaChapter{}, err
+	}
+	s.bump()
 	return s.GetChapter(ctx, chapterID)
 }
 
@@ -442,7 +491,17 @@ func (s *Store) SetChaptersRead(ctx context.Context, seriesID string, chapterIDs
 			return err
 		}
 	}
-	return tx.Commit()
+	if _, err := tx.ExecContext(ctx, `
+		update manga_series set read_chapters = (
+			select count(*) from manga_chapters where series_id = manga_series.id and read != 0
+		) where id = ?`, seriesID); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.bump()
+	return nil
 }
 
 // ContinueChapter returns the chapter to resume for a series: the last read

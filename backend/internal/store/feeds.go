@@ -34,7 +34,7 @@ func scanFeed(row rowScanner) (Feed, error) {
 }
 
 func (s *Store) ListFeeds(ctx context.Context) ([]Feed, error) {
-	rows, err := s.db.QueryContext(ctx, selectFeeds+" order by created_at asc")
+	rows, err := s.queryContext(ctx, selectFeeds+" order by created_at asc")
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +51,7 @@ func (s *Store) ListFeeds(ctx context.Context) ([]Feed, error) {
 }
 
 func (s *Store) GetFeed(ctx context.Context, url string) (Feed, error) {
-	f, err := scanFeed(s.db.QueryRowContext(ctx, selectFeeds+" where url = ?", url))
+	f, err := scanFeed(s.queryRowContext(ctx, selectFeeds+" where url = ?", url))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Feed{}, ErrNotFound
 	}
@@ -74,17 +74,20 @@ func (s *Store) SaveFeed(ctx context.Context, f *Feed) error {
 	if f.ScrapeFull {
 		scrape = 1
 	}
-	_, err = s.db.ExecContext(ctx, `
+	_, err = s.execContext(ctx, `
 		insert into feeds (url, title, scrape_full, created_at, updated_at)
 		values (?, ?, ?, ?, ?)
 		on conflict(url) do update set title = excluded.title, scrape_full = excluded.scrape_full,
 			updated_at = excluded.updated_at`,
 		f.URL, f.Title, scrape, f.CreatedAt.UnixMilli(), f.UpdatedAt.UnixMilli())
+	if err == nil {
+		s.bump()
+	}
 	return err
 }
 
 func (s *Store) DeleteFeed(ctx context.Context, url string) error {
-	res, err := s.db.ExecContext(ctx, "delete from feeds where url = ?", url)
+	res, err := s.execContext(ctx, "delete from feeds where url = ?", url)
 	if err != nil {
 		return err
 	}
@@ -93,5 +96,6 @@ func (s *Store) DeleteFeed(ctx context.Context, url string) error {
 	} else if n == 0 {
 		return ErrNotFound
 	}
+	s.bump()
 	return nil
 }
