@@ -48,7 +48,7 @@ func scanPaper(row rowScanner) (Paper, error) {
 }
 
 func (s *Store) ListPapers(ctx context.Context) ([]Paper, error) {
-	rows, err := s.db.QueryContext(ctx, selectPapers+" order by created_at desc")
+	rows, err := s.queryContext(ctx, selectPapers+" order by created_at desc")
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +65,7 @@ func (s *Store) ListPapers(ctx context.Context) ([]Paper, error) {
 }
 
 func (s *Store) GetPaper(ctx context.Context, id string) (Paper, error) {
-	p, err := scanPaper(s.db.QueryRowContext(ctx, selectPapers+" where id = ?", id))
+	p, err := scanPaper(s.queryRowContext(ctx, selectPapers+" where id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Paper{}, ErrNotFound
 	}
@@ -84,7 +84,7 @@ func (s *Store) SavePaper(ctx context.Context, p *Paper) error {
 		p.CreatedAt = existing.CreatedAt
 	}
 	p.UpdatedAt = now
-	_, err = s.db.ExecContext(ctx, `
+	_, err = s.execContext(ctx, `
 		insert into papers (id, title, authors, summary, published, abs_url, pdf_url, size, created_at, updated_at)
 		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		on conflict(id) do update set title = excluded.title, authors = excluded.authors,
@@ -92,11 +92,14 @@ func (s *Store) SavePaper(ctx context.Context, p *Paper) error {
 			pdf_url = excluded.pdf_url, size = excluded.size, updated_at = excluded.updated_at`,
 		p.ID, p.Title, p.Authors, p.Summary, p.Published, p.AbsURL, p.PDFURL, p.Size,
 		p.CreatedAt.UnixMilli(), p.UpdatedAt.UnixMilli())
+	if err == nil {
+		s.bump()
+	}
 	return err
 }
 
 func (s *Store) UpdatePaper(ctx context.Context, p Paper) (Paper, error) {
-	res, err := s.db.ExecContext(ctx, `
+	res, err := s.execContext(ctx, `
 		update papers set title = ?, authors = ?, summary = ?, published = ?, abs_url = ?,
 			pdf_url = ?, updated_at = ? where id = ?`,
 		p.Title, p.Authors, p.Summary, p.Published, p.AbsURL, p.PDFURL,
@@ -109,6 +112,7 @@ func (s *Store) UpdatePaper(ctx context.Context, p Paper) (Paper, error) {
 	} else if n == 0 {
 		return Paper{}, ErrNotFound
 	}
+	s.bump()
 	return s.GetPaper(ctx, p.ID)
 }
 
@@ -117,9 +121,10 @@ func (s *Store) DeletePaper(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, "delete from papers where id = ?", id); err != nil {
+	if _, err := s.execContext(ctx, "delete from papers where id = ?", id); err != nil {
 		return err
 	}
+	s.bump()
 	if err := os.Remove(s.PaperPath(p)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

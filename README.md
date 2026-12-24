@@ -79,6 +79,7 @@ Full route list and data shapes: [`docs/API.md`](docs/API.md).
 ```bash
 go test ./...        # includes tui/
 cd android && ./gradlew :app:testDebugUnitTest
+make bench           # backend API benchmarks; before/after numbers in docs/BENCHMARKS.md
 ```
 
 Go tests cover the store, HTTP API (including the book-info merge against fake
@@ -93,4 +94,4 @@ by hand on a device.
   narrate.
 - Manga is streamed, not downloaded (the Android app caches built chapter
   PDFs on-device under a 150 MB cap), so reading needs the network.
-- Schema is versioned with `PRAGMA user_version` (currently 4).
+- Schema is versioned with `PRAGMA user_version` (currently 5).
