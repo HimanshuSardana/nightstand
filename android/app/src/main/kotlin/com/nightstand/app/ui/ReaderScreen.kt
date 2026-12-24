@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
+import com.nightstand.app.data.Highlight
 import com.nightstand.app.data.ServerConfig
 import java.io.File
 
@@ -212,10 +213,10 @@ internal fun rememberDownloadedBook(book: Book, retryKey: Int): DownloadState {
 }
 
 @Composable
-fun ReaderScreen(book: Book, onBack: () -> Unit) {
+fun ReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight? = null) {
     when (book.format.lowercase()) {
-        "epub" -> EpubReaderScreen(book, onBack)
-        else -> PdfReaderScreen(book, onBack)
+        "epub" -> EpubReaderScreen(book, onBack, initialHighlight)
+        else -> PdfReaderScreen(book, onBack, initialHighlight)
     }
 }
 
