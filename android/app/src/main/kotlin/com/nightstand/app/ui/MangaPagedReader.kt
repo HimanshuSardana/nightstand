@@ -84,6 +84,7 @@ internal fun MangaPagedReader(
     )
     val pageCache = remember { LruCache<Int, Bitmap>(4) }
     val scope = rememberCoroutineScope()
+    val sharedScale = remember(pdfFile) { mutableFloatStateOf(1f) }
     val currentOnPageSettled by rememberUpdatedState(onPageSettled)
     val currentOnPagerState by rememberUpdatedState(onPagerState)
     val currentOnTap by rememberUpdatedState(onTap)
@@ -113,6 +114,8 @@ internal fun MangaPagedReader(
             pageVersion = pageVersion,
             theme = theme,
             cache = pageCache,
+            sharedScale = sharedScale.floatValue,
+            onSharedScaleChange = { sharedScale.floatValue = it },
             onTap = { currentOnTap() },
             onLongPress = { currentOnLongPress() },
             verticalPaging = mode != MangaReadingMode.PagedHorizontal,
@@ -159,6 +162,8 @@ private fun MangaPageImage(
     pageVersion: Int,
     theme: ReaderTheme,
     cache: LruCache<Int, Bitmap>,
+    sharedScale: Float,
+    onSharedScaleChange: (Float) -> Unit,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
     verticalPaging: Boolean,
@@ -170,7 +175,6 @@ private fun MangaPageImage(
 ) {
     var bitmap by remember(pageIndex, pdfFile) { mutableStateOf(cache.get(pageIndex)) }
     var failed by remember(pageIndex, pdfFile) { mutableStateOf(false) }
-    var scale by remember(pageIndex, pdfFile) { mutableFloatStateOf(1f) }
     var offsetX by remember(pageIndex, pdfFile) { mutableFloatStateOf(0f) }
     var offsetY by remember(pageIndex, pdfFile) { mutableFloatStateOf(0f) }
     var animationJob by remember(pageIndex, pdfFile) { mutableStateOf<Job?>(null) }
@@ -183,6 +187,8 @@ private fun MangaPageImage(
     val currentOnEdgeTurn by rememberUpdatedState(onEdgeTurn)
     val currentOnPullNextChapter by rememberUpdatedState(onPullNextChapter)
     val currentOnPullState by rememberUpdatedState(onPullState)
+    val currentScale by rememberUpdatedState(sharedScale)
+    val currentOnScaleChange by rememberUpdatedState(onSharedScaleChange)
 
     LaunchedEffect(pageIndex, pdfFile, placeholderMode, store, pageVersion) {
         if (bitmap != null || failed) return@LaunchedEffect
@@ -263,7 +269,8 @@ private fun MangaPageImage(
                                 edgePull = 0f
                                 resetPull()
                             }
-                            if (!edgeTurned && !multiTouch && isLastPage && scale <= 1.01f) {
+                            val currentScaleValue = currentScale
+                            if (!edgeTurned && !multiTouch && isLastPage && currentScaleValue <= 1.01f) {
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
                                 if (change != null) {
                                     val dx = change.position.x - down.position.x
@@ -285,7 +292,7 @@ private fun MangaPageImage(
                                     }
                                 }
                             }
-                            if (!edgeTurned && (multiTouch || scale > 1.01f) && currentBitmap != null) {
+                            if (!edgeTurned && (multiTouch || currentScaleValue > 1.01f) && currentBitmap != null) {
                                 val zoom = event.calculateZoom()
                                 val pan = event.calculatePan()
                                 val centroid = event.calculateCentroid(useCurrent = true)
@@ -293,8 +300,8 @@ private fun MangaPageImage(
                                 if (!centroid.x.isNaN() && !centroid.y.isNaN() && (zoom != 1f || pan != Offset.Zero)) {
                                     animationJob?.cancel()
                                     animationJob = null
-                                    val oldScale = scale
-                                    val oldOffset = Offset(offsetX, offsetY)
+                                    val oldScale = currentScale
+                                    val oldOffset = if (oldScale <= 1.001f) Offset.Zero else Offset(offsetX, offsetY)
                                     val newScale = (oldScale * zoom).coerceIn(1f, 5f)
                                     val center = Offset(containerSize.width / 2f, containerSize.height / 2f)
                                     val c = centroid - center
@@ -327,7 +334,7 @@ private fun MangaPageImage(
                                         edgePull = 0f
                                         if (isLastPage) resetPull()
                                     }
-                                    scale = newScale
+                                    currentOnScaleChange(newScale)
                                     offsetX = clamped.x
                                     offsetY = clamped.y
                                     if (isLastPage && edgePull < 0f) {
@@ -344,9 +351,6 @@ private fun MangaPageImage(
                                             val forward = edgePull < 0f
                                             edgePull = 0f
                                             edgeTurned = true
-                                            scale = 1f
-                                            offsetX = 0f
-                                            offsetY = 0f
                                             currentOnEdgeTurn(forward)
                                         }
                                     }
@@ -368,9 +372,9 @@ private fun MangaPageImage(
                     onTap = { currentOnTap() },
                     onDoubleTap = { tap ->
                         val image = currentBitmap ?: return@detectTapGestures
-                        val oldScale = scale
-                        val startX = offsetX
-                        val startY = offsetY
+                        val oldScale = currentScale
+                        val startX = if (oldScale <= 1.001f) 0f else offsetX
+                        val startY = if (oldScale <= 1.001f) 0f else offsetY
                         val targetScale = if (oldScale > 1.01f) 1f else 2.5f
                         val targetOffset = if (targetScale <= 1.001f) {
                             Offset.Zero
@@ -391,7 +395,7 @@ private fun MangaPageImage(
                             coroutineScope {
                                 launch {
                                     animate(oldScale, targetScale, animationSpec = spec) { value, _ ->
-                                        scale = value
+                                        currentOnScaleChange(value)
                                     }
                                 }
                                 launch {
@@ -422,10 +426,16 @@ private fun MangaPageImage(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = offsetX
-                            translationY = offsetY
+                            val s = sharedScale
+                            scaleX = s
+                            scaleY = s
+                            if (s <= 1.001f) {
+                                translationX = 0f
+                                translationY = 0f
+                            } else {
+                                translationX = offsetX
+                                translationY = offsetY
+                            }
                         },
                 )
             }
