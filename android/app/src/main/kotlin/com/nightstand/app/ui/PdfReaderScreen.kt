@@ -171,7 +171,7 @@ internal class NativePdf private constructor(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalPdfApi::class)
 @Composable
-fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
+fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight? = null) {
     var retryKey by remember { mutableIntStateOf(0) }
     val download = rememberDownloadedBook(book, retryKey)
     val holder = remember(book.id) { mutableStateOf<NativePdf?>(null) }
@@ -238,8 +238,10 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
     var dragPage by remember { mutableStateOf<Float?>(null) }
     var highlights by remember(book.id) { mutableStateOf<List<Highlight>>(emptyList()) }
     var editHighlight by remember { mutableStateOf<Highlight?>(null) }
-    var currentPageState by remember(book.id) {
-        mutableIntStateOf(((book.progress.page ?: 1) - 1).coerceAtLeast(0))
+    var currentPageState by remember(book.id, initialHighlight?.id) {
+        mutableIntStateOf(
+            ((initialHighlight?.page ?: book.progress.page ?: 1) - 1).coerceAtLeast(0),
+        )
     }
     var selectionBounds by remember(book.id) { mutableStateOf<List<OverlayHighlightRect>>(emptyList()) }
     val handleColor = MaterialTheme.colorScheme.primary.toArgb()
@@ -438,8 +440,8 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit) {
         pdfViewRef?.clearCurrentSelection()
     }
 
-    val initialPage = ((book.progress.page ?: 1) - 1).coerceIn(0, pdf.pageCount - 1)
-    LaunchedEffect(pdfDocument, pdfViewRef) {
+    val initialPage = ((initialHighlight?.page ?: book.progress.page ?: 1) - 1).coerceIn(0, pdf.pageCount - 1)
+    LaunchedEffect(pdfDocument, pdfViewRef, initialHighlight?.id) {
         if (pdfDocument != null && pdfViewRef != null) {
             runCatching { pdfViewRef?.scrollToPage(initialPage) }
         }

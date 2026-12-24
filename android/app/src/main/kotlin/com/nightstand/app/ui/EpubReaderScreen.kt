@@ -59,6 +59,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -93,6 +94,7 @@ import com.nightstand.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -101,7 +103,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
+fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight? = null) {
     var retryKey by remember { mutableIntStateOf(0) }
     val download = rememberDownloadedBook(book, retryKey)
     val context = LocalContext.current
@@ -160,12 +162,15 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
         return
     }
 
-    var chapterIndex by remember(book.id, doc) {
-        val start = book.progress.chapter
+    var chapterIndex by remember(book.id, doc, initialHighlight?.id) {
+        val start = initialHighlight?.chapter
+            ?: book.progress.chapter
             ?: (book.progress.percent * doc.chapters.size).toInt()
         mutableIntStateOf(start.coerceIn(0, doc.chapters.size - 1))
     }
-    var restoreFraction by remember { mutableStateOf(book.progress.offset) }
+    var restoreFraction by remember {
+        mutableStateOf(if (initialHighlight != null) 0f else book.progress.offset)
+    }
     var restoreNonce by remember { mutableIntStateOf(0) }
     val scrollState = rememberScrollState()
     var showChrome by remember { mutableStateOf(true) }
@@ -205,8 +210,22 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
     var ttsBlockIndex by remember(book.id) { mutableIntStateOf(-1) }
     val ttsWordColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f).toArgb()
     var ttsWordRange by remember(book.id) { mutableStateOf<IntRange?>(null) }
-    val blockTops = remember(book.id) { mutableMapOf<Int, Float>() }
+    val blockTops = remember(book.id) { mutableStateMapOf<Int, Float>() }
+    var pendingHighlightBlock by remember(book.id, initialHighlight?.id) {
+        mutableStateOf(initialHighlight?.block)
+    }
     val currentChapterIndex by rememberUpdatedState(chapterIndex)
+
+    LaunchedEffect(chapterIndex, doc, initialHighlight?.id) {
+        val target = pendingHighlightBlock ?: return@LaunchedEffect
+        if (initialHighlight?.chapter != null && chapterIndex != initialHighlight.chapter) {
+            return@LaunchedEffect
+        }
+        val top = snapshotFlow { blockTops[target] }.first { it != null } ?: return@LaunchedEffect
+        pendingHighlightBlock = null
+        withFrameNanos {}
+        scrollState.animateScrollTo((top - 110f).toInt().coerceAtLeast(0))
+    }
 
     fun scrollToBlock(index: Int) {
         val top = blockTops[index] ?: return
@@ -467,7 +486,9 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit) {
                             boldBody = ServerConfig.epubBold,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .onGloballyPositioned { blockTops[blockIndex] = it.positionInParent().y }
+                                .onGloballyPositioned { coordinates ->
+                                    blockTops[blockIndex] = coordinates.positionInParent().y
+                                }
                                 .padding(bottom = if (heading > 0) 22.dp else 20.dp),
                         )
                     }

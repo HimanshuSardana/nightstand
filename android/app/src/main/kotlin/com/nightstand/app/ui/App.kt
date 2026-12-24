@@ -76,6 +76,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
@@ -121,6 +122,7 @@ import kotlinx.coroutines.launch
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
 import com.nightstand.app.data.BooksStore
+import com.nightstand.app.data.Highlight
 import com.nightstand.app.data.NetworkStatus
 import com.nightstand.app.data.OfflineState
 import com.nightstand.app.data.ServerConfig
@@ -128,7 +130,8 @@ import com.nightstand.app.data.RssPost
 
 private sealed interface Route {
     data object Home : Route
-    data class Reader(val book: Book) : Route
+    data class Reader(val book: Book, val highlight: Highlight? = null) : Route
+    data object Highlights : Route
     data class MangaSeries(val id: String) : Route
     data class MangaChapter(val chapterId: String, val seriesId: String) : Route
     data object SearchBooks : Route
@@ -139,7 +142,7 @@ private sealed interface Route {
 
 private fun routeDepth(route: Route): Int = when (route) {
     is Route.MangaChapter -> 2
-    is Route.Reader, is Route.MangaSeries, is Route.RssArticle, is Route.FeedPosts, is Route.Paper, Route.SearchBooks -> 1
+    is Route.Reader, is Route.Highlights, is Route.MangaSeries, is Route.RssArticle, is Route.FeedPosts, is Route.Paper, Route.SearchBooks -> 1
     Route.Home -> 0
 }
 
@@ -326,9 +329,16 @@ fun NightstandApp() {
     when (current) {
         is Route.Reader -> ReaderScreen(
             book = current.book,
+            initialHighlight = current.highlight,
             onBack = {
                 shelfReload++
                 route = Route.Home
+            },
+        )
+        Route.Highlights -> HighlightsScreen(
+            onBack = { route = Route.Home },
+            onOpenHighlight = { book, highlight ->
+                route = Route.Reader(book, highlight)
             },
         )
         is Route.MangaSeries -> MangaSeriesScreen(
@@ -535,6 +545,9 @@ fun NightstandApp() {
                                 ) {
                                     Icon(Icons.Filled.Search, contentDescription = "Search books")
                                 }
+                            }
+                            IconButton(onClick = { route = Route.Highlights }) {
+                                Icon(Icons.Outlined.Bookmark, contentDescription = "Highlights")
                             }
                         }
                         if (tab == 1 && !mangaRemoteOpen) {
