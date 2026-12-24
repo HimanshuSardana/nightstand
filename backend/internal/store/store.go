@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"modernc.org/sqlite"
@@ -19,7 +21,7 @@ var (
 	ErrDuplicate = errors.New("book already exists")
 )
 
-const schemaVersion = 4
+const schemaVersion = 5
 
 // sqliteConstraintUnique is SQLITE_CONSTRAINT_UNIQUE.
 const sqliteConstraintUnique = 2067
@@ -45,9 +47,17 @@ type Progress struct {
 }
 
 type Store struct {
-	db  *sql.DB
-	dir string
+	db      *sql.DB
+	dir     string
+	version atomic.Uint64
+	stmts   sync.Map // map[string]*sql.Stmt
 }
+
+// Version increases after every successful write. Callers can use it to
+// invalidate cached reads without coupling to individual tables.
+func (s *Store) Version() uint64 { return s.version.Load() }
+
+func (s *Store) bump() { s.version.Add(1) }
 
 func Open(dir string) (*Store, error) {
 	for _, sub := range []string{"books", "covers", "papers"} {
@@ -56,7 +66,7 @@ func Open(dir string) (*Store, error) {
 		}
 	}
 	dsn := "file:" + filepath.Join(dir, "nightstand.db") +
-		"?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
+		"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -81,12 +91,57 @@ func (s *Store) migrate(ctx context.Context) error {
 		if version >= step.version {
 			continue
 		}
+		if step.version == 5 {
+			if err := s.ensureMangaSummaryColumns(ctx); err != nil {
+				return fmt.Errorf("migrate to %d: %w", step.version, err)
+			}
+		}
 		if _, err := s.db.ExecContext(ctx, step.sql); err != nil {
 			return fmt.Errorf("migrate to %d: %w", step.version, err)
 		}
 	}
 	if version < schemaVersion {
 		if _, err := s.db.ExecContext(ctx, fmt.Sprintf("pragma user_version = %d", schemaVersion)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureMangaSummaryColumns adds the denormalized columns on databases that
+// predate them; fresh migrations create the table before this step runs too.
+func (s *Store) ensureMangaSummaryColumns(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, "pragma table_info(manga_series)")
+	if err != nil {
+		return err
+	}
+	have := map[string]bool{}
+	for rows.Next() {
+		var (
+			cid, notNull, pk int
+			name, typ        string
+			dflt             sql.NullString
+		)
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+			rows.Close()
+			return err
+		}
+		have[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, column := range []struct{ name, def string }{
+		{"chapter_count", "integer not null default 0"},
+		{"read_chapters", "integer not null default 0"},
+		{"last_read_at", "integer"},
+	} {
+		if have[column.name] {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, "alter table manga_series add column "+column.name+" "+column.def); err != nil {
 			return err
 		}
 	}
@@ -185,6 +240,54 @@ create table if not exists feeds (
 	updated_at   integer not null
 );
 `},
+	{5, `
+update manga_series set
+	chapter_count = (select count(*) from manga_chapters c where c.series_id = manga_series.id),
+	read_chapters = (select coalesce(sum(case when c.read != 0 then 1 else 0 end), 0) from manga_chapters c where c.series_id = manga_series.id),
+	last_read_at = (select max(c.last_read_at) from manga_chapters c where c.series_id = manga_series.id);
+create index if not exists manga_chapters_series_read on manga_chapters (series_id, read);
+`},
+}
+
+// Compiled statements are cached: modernc's SQLite parser is a measurable
+// share of small-query latency, and the server keeps a handful of fixed shapes.
+func (s *Store) prepare(ctx context.Context, query string) (*sql.Stmt, error) {
+	if cached, ok := s.stmts.Load(query); ok {
+		return cached.(*sql.Stmt), nil
+	}
+	stmt, err := s.db.PrepareContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	if actual, loaded := s.stmts.LoadOrStore(query, stmt); loaded {
+		_ = stmt.Close()
+		return actual.(*sql.Stmt), nil
+	}
+	return stmt, nil
+}
+
+func (s *Store) queryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	stmt, err := s.prepare(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	return stmt.QueryContext(ctx, args...)
+}
+
+func (s *Store) queryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	stmt, err := s.prepare(ctx, query)
+	if err != nil {
+		return s.db.QueryRowContext(ctx, query, args...)
+	}
+	return stmt.QueryRowContext(ctx, args...)
+}
+
+func (s *Store) execContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	stmt, err := s.prepare(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	return stmt.ExecContext(ctx, args...)
 }
 
 func (s *Store) BookPath(b Book) string {
@@ -202,11 +305,14 @@ func (s *Store) TempFile() (*os.File, error) {
 func (s *Store) Add(ctx context.Context, b *Book) error {
 	now := time.UnixMilli(time.Now().UnixMilli())
 	b.CreatedAt, b.UpdatedAt = now, now
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.execContext(ctx, `
 		insert into books (id, title, author, description, format, size, hash, cover_mime, created_at, updated_at)
 		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		b.ID, b.Title, b.Author, b.Description, b.Format, b.Size, b.Hash, b.CoverMIME,
 		b.CreatedAt.UnixMilli(), b.UpdatedAt.UnixMilli())
+	if err == nil {
+		s.bump()
+	}
 	var serr *sqlite.Error
 	if errors.As(err, &serr) && serr.Code() == sqliteConstraintUnique {
 		return ErrDuplicate
@@ -219,7 +325,7 @@ const selectBooks = `select id, title, author, description, format, size, hash, 
 	from books`
 
 func (s *Store) List(ctx context.Context) ([]Book, error) {
-	rows, err := s.db.QueryContext(ctx, selectBooks+" order by created_at desc")
+	rows, err := s.queryContext(ctx, selectBooks+" order by created_at desc")
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +342,7 @@ func (s *Store) List(ctx context.Context) ([]Book, error) {
 }
 
 func (s *Store) Get(ctx context.Context, id string) (Book, error) {
-	b, err := scanBook(s.db.QueryRowContext(ctx, selectBooks+" where id = ?", id))
+	b, err := scanBook(s.queryRowContext(ctx, selectBooks+" where id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Book{}, ErrNotFound
 	}
@@ -244,11 +350,12 @@ func (s *Store) Get(ctx context.Context, id string) (Book, error) {
 }
 
 func (s *Store) UpdateMeta(ctx context.Context, id, title, author, description string) (Book, error) {
-	_, err := s.db.ExecContext(ctx, `update books set title = ?, author = ?, description = ?, updated_at = ? where id = ?`,
+	_, err := s.execContext(ctx, `update books set title = ?, author = ?, description = ?, updated_at = ? where id = ?`,
 		title, author, description, time.Now().UnixMilli(), id)
 	if err != nil {
 		return Book{}, err
 	}
+	s.bump()
 	return s.Get(ctx, id)
 }
 
@@ -257,9 +364,10 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, "delete from books where id = ?", id); err != nil {
+	if _, err := s.execContext(ctx, "delete from books where id = ?", id); err != nil {
 		return err
 	}
+	s.bump()
 	for _, path := range []string{s.BookPath(b), s.CoverPath(b)} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -275,7 +383,7 @@ func (s *Store) SetProgress(ctx context.Context, id, location string, percent fl
 		percent = 1
 	}
 	now := time.Now().UnixMilli()
-	res, err := s.db.ExecContext(ctx,
+	res, err := s.execContext(ctx,
 		`update books set progress_location = ?, progress_percent = ?, progress_updated_at = ? where id = ?`,
 		location, percent, now, id)
 	if err != nil {
@@ -286,6 +394,7 @@ func (s *Store) SetProgress(ctx context.Context, id, location string, percent fl
 	} else if n == 0 {
 		return Progress{}, ErrNotFound
 	}
+	s.bump()
 	return Progress{Location: location, Percent: percent, UpdatedAt: time.UnixMilli(now)}, nil
 }
 
@@ -342,10 +451,13 @@ type Highlight struct {
 func (s *Store) AddHighlight(ctx context.Context, h *Highlight) error {
 	now := time.UnixMilli(time.Now().UnixMilli())
 	h.CreatedAt, h.UpdatedAt = now, now
-	_, err := s.db.ExecContext(ctx, `
+	_, err := s.execContext(ctx, `
 		insert into highlights (id, book_id, anchor, text, color, note, created_at, updated_at)
 		values (?, ?, ?, ?, ?, ?, ?, ?)`,
 		h.ID, h.BookID, h.Anchor, h.Text, h.Color, h.Note, h.CreatedAt.UnixMilli(), h.UpdatedAt.UnixMilli())
+	if err == nil {
+		s.bump()
+	}
 	return err
 }
 
@@ -353,7 +465,7 @@ const selectHighlights = `select id, book_id, anchor, text, color, note, created
 	from highlights`
 
 func (s *Store) ListHighlights(ctx context.Context, bookID string) ([]Highlight, error) {
-	rows, err := s.db.QueryContext(ctx, selectHighlights+" where book_id = ? order by created_at", bookID)
+	rows, err := s.queryContext(ctx, selectHighlights+" where book_id = ? order by created_at", bookID)
 	if err != nil {
 		return nil, err
 	}
@@ -371,7 +483,7 @@ func (s *Store) ListHighlights(ctx context.Context, bookID string) ([]Highlight,
 
 // SetCover records the image served at a book's cover url.
 func (s *Store) SetCover(ctx context.Context, id, mime string) (Book, error) {
-	res, err := s.db.ExecContext(ctx, "update books set cover_mime = ?, updated_at = ? where id = ?",
+	res, err := s.execContext(ctx, "update books set cover_mime = ?, updated_at = ? where id = ?",
 		mime, time.Now().UnixMilli(), id)
 	if err != nil {
 		return Book{}, err
@@ -381,11 +493,12 @@ func (s *Store) SetCover(ctx context.Context, id, mime string) (Book, error) {
 	} else if n == 0 {
 		return Book{}, ErrNotFound
 	}
+	s.bump()
 	return s.Get(ctx, id)
 }
 
 func (s *Store) GetHighlight(ctx context.Context, id string) (Highlight, error) {
-	h, err := scanHighlight(s.db.QueryRowContext(ctx, selectHighlights+" where id = ?", id))
+	h, err := scanHighlight(s.queryRowContext(ctx, selectHighlights+" where id = ?", id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Highlight{}, ErrNotFound
 	}
@@ -393,16 +506,17 @@ func (s *Store) GetHighlight(ctx context.Context, id string) (Highlight, error) 
 }
 
 func (s *Store) UpdateHighlight(ctx context.Context, id, color, note string) (Highlight, error) {
-	_, err := s.db.ExecContext(ctx, "update highlights set color = ?, note = ?, updated_at = ? where id = ?",
+	_, err := s.execContext(ctx, "update highlights set color = ?, note = ?, updated_at = ? where id = ?",
 		color, note, time.Now().UnixMilli(), id)
 	if err != nil {
 		return Highlight{}, err
 	}
+	s.bump()
 	return s.GetHighlight(ctx, id)
 }
 
 func (s *Store) DeleteHighlight(ctx context.Context, id string) error {
-	res, err := s.db.ExecContext(ctx, "delete from highlights where id = ?", id)
+	res, err := s.execContext(ctx, "delete from highlights where id = ?", id)
 	if err != nil {
 		return err
 	}
@@ -411,6 +525,7 @@ func (s *Store) DeleteHighlight(ctx context.Context, id string) error {
 	} else if n == 0 {
 		return ErrNotFound
 	}
+	s.bump()
 	return nil
 }
 
