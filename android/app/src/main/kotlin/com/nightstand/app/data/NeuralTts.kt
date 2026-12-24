@@ -44,16 +44,14 @@ enum class NeuralTtsModel(
         url = "https://huggingface.co/neuphonic/neutts-mini-1/resolve/main/",
         dirName = "neutts_mini_1",
         files = listOf(
-            "config.json",
-            "neutts-backbone-q8_0.gguf",
-            "neutts-decoder-q8_0.gguf",
             "amelia.mtv",
+            "neutts-decoder-q8_0.gguf",
+            "neutts-backbone-q8_0.gguf",
         ),
         fileSizes = mapOf(
-            "config.json" to 1_024L,
-            "neutts-backbone-q8_0.gguf" to 35_324_448L,
-            "neutts-decoder-q8_0.gguf" to 1_718_944L,
             "amelia.mtv" to 88_376L,
+            "neutts-decoder-q8_0.gguf" to 1_718_944L,
+            "neutts-backbone-q8_0.gguf" to 35_324_448L,
         ),
     ),
     PHONON_31M(
@@ -109,7 +107,6 @@ object NeuralTtsStore {
                 "voice.bin",
             )
             NeuralTtsModel.NEUTTS_MINI_1 -> listOf(
-                "config.json",
                 "neutts-backbone-q8_0.gguf",
                 "neutts-decoder-q8_0.gguf",
                 "amelia.mtv",
@@ -237,7 +234,19 @@ object NeuralTtsStore {
                 conn.setRequestProperty("User-Agent", "NightstandAndroid/0.1 (personal e-reader)")
                 try {
                     val code = conn.responseCode
-                    if (code !in 200..299) throw ApiException("$name answered $code")
+                    if (code !in 200..299) {
+                        if (code == 401 || code == 403) {
+                            val host = conn.url.host ?: "huggingface.co"
+                            if (host.contains("huggingface.co")) {
+                                throw ApiException(
+                                    "$name needs Hugging Face access ($code). " +
+                                        "Accept the model terms at https://huggingface.co/${model.url.removePrefix("https://huggingface.co/").substringBefore("/resolve/")} " +
+                                        "and download the model files manually."
+                                )
+                            }
+                        }
+                        throw ApiException("$name answered $code")
+                    }
                     conn.inputStream.use { input ->
                         dest.outputStream().use { output ->
                             val buf = ByteArray(64 * 1024)
