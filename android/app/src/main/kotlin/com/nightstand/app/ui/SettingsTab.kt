@@ -1430,23 +1430,34 @@ private fun DownloadQueueSection() {
                     )
                 },
                 supportingContent = {
-                    Text(
-                        buildString {
-                            append(item.seriesTitle)
-                            if (item.status == com.nightstand.app.data.MangaDownloadStatus.Failed) {
-                                append(" · Failed")
-                            } else if (item.status == com.nightstand.app.data.MangaDownloadStatus.Queued) {
-                                append(" · Queued")
-                            }
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = if (item.status == com.nightstand.app.data.MangaDownloadStatus.Failed) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
+                    Column {
+                        Text(
+                            buildString {
+                                append(item.seriesTitle)
+                                if (item.status == com.nightstand.app.data.MangaDownloadStatus.Failed) {
+                                    append(" · Failed")
+                                } else if (item.status == com.nightstand.app.data.MangaDownloadStatus.Queued) {
+                                    append(" · Queued")
+                                }
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (item.status == com.nightstand.app.data.MangaDownloadStatus.Failed) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                        if (item.status == com.nightstand.app.data.MangaDownloadStatus.Failed && !item.error.isNullOrBlank()) {
+                            Text(
+                                item.error,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 },
                 trailingContent = {
                     if (item.status == com.nightstand.app.data.MangaDownloadStatus.Failed) {
