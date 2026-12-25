@@ -118,6 +118,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nightstand.app.data.LibraryLayout
 import com.nightstand.app.data.BooksStore
+import com.nightstand.app.data.MangaDownloadStore
 import com.nightstand.app.data.MangaReadingMode
 import com.nightstand.app.data.NeuralTtsModel
 import com.nightstand.app.data.NeuralTtsStore
@@ -133,6 +134,7 @@ enum class SettingsPage(val pageTitle: String) {
     Manga("Manga Page"),
     Feeds("Feeds Page"),
     AppIcon("App Icon"),
+    DownloadQueue("Download queue"),
 }
 
 @Composable
@@ -300,7 +302,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                     icon = Icons.Filled.CloudOff,
                     title = "Offline mode",
                     subtitle = buildString {
-                        append("Read downloaded books only")
+                        append("Read downloaded books and manga only")
                         if (BooksStore.pendingCount > 0) {
                             append(" · ${BooksStore.pendingCount} progress waiting to sync")
                         }
@@ -311,6 +313,12 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             onCheckedChange = { ServerConfig.updateOfflineMode(it) },
                         )
                     },
+                )
+                SettingsRow(
+                    icon = Icons.Filled.Download,
+                    title = "Download queue",
+                    value = if (MangaDownloadStore.queue.isEmpty()) "Empty" else "${MangaDownloadStore.queue.size}",
+                    onClick = { onPageChange(SettingsPage.DownloadQueue) },
                 )
             }
 
@@ -450,6 +458,9 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             onClick = { showMangaReadingMode = true },
                         )
                     }
+                }
+                SettingsPage.DownloadQueue -> {
+                    DownloadQueueSection()
                 }
                 SettingsPage.AppIcon -> {
                     SettingsSection(title = "Icon") {
@@ -1384,3 +1395,81 @@ private fun IconColorSwatch(option: IconColorOption, selected: Boolean, onClick:
         },
     )
 }
+
+@Composable
+private fun DownloadQueueSection() {
+    val queue = MangaDownloadStore.queue
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    if (queue.isEmpty()) {
+        SettingsSection(title = "Queue") {
+            Text(
+                "No chapter downloads queued.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            )
+        }
+        return
+    }
+
+    SettingsSection(title = "Queue") {
+        queue.forEach { item ->
+            val progress by animateFloatAsState(
+                targetValue = item.progress.coerceIn(0f, 1f),
+                label = "dlProgress",
+            )
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                headlineContent = {
+                    Text(
+                        item.chapterTitle.ifBlank { "Chapter ${formatChapterNumber(item.chapterNumber)}" },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                supportingContent = {
+                    Text(
+                        buildString {
+                            append(item.seriesTitle)
+                            if (item.status == com.nightstand.app.data.MangaDownloadStatus.Failed) {
+                                append(" · Failed")
+                            } else if (item.status == com.nightstand.app.data.MangaDownloadStatus.Queued) {
+                                append(" · Queued")
+                            }
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (item.status == com.nightstand.app.data.MangaDownloadStatus.Failed) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                },
+                trailingContent = {
+                    if (item.status == com.nightstand.app.data.MangaDownloadStatus.Failed) {
+                        TextButton(onClick = { MangaDownloadStore.retryFailed(context) }) {
+                            Text("Retry")
+                        }
+                    } else {
+                        FilledDownloadIndicator(
+                            progress = progress,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.padding(horizontal = 16.dp)) {
+            OutlinedButton(onClick = { MangaDownloadStore.cancelAll() }) {
+                Text("Cancel queued")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+private fun formatChapterNumber(number: Double): String =
+    if (number % 1.0 == 0.0) number.toInt().toString() else number.toString()
