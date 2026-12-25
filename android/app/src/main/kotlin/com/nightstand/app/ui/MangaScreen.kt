@@ -81,6 +81,8 @@ import coil3.compose.AsyncImage
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.BrowseItem
 import com.nightstand.app.data.MangaSeries
+import com.nightstand.app.data.MangaDownloadStore
+import com.nightstand.app.data.OfflineState
 import kotlinx.coroutines.launch
 
 private enum class MangaTab(val label: String) {
@@ -139,6 +141,7 @@ fun MangaScreen(
     var pendingRemove by remember { mutableStateOf<MangaSeries?>(null) }
     val scope = rememberCoroutineScope()
     val reducedMotion = rememberReducedMotion()
+    val offline = OfflineState.isOffline
 
     suspend fun loadFollowed() {
         loading = true
@@ -206,7 +209,8 @@ fun MangaScreen(
         }
     }
 
-    LaunchedEffect(tab, reloadKey) {
+    LaunchedEffect(tab, reloadKey, offline) {
+        if (offline) return@LaunchedEffect
         failure = null
         when (tab) {
             MangaTab.Following -> {
@@ -262,6 +266,56 @@ fun MangaScreen(
                 busyId = null
             }
         }
+    }
+
+    if (offline) {
+        Column(Modifier.fillMaxSize()) {
+            val downloaded = MangaDownloadStore.offlineSeries()
+            val filtered = downloaded.filter {
+                libraryQuery.isBlank() || it.title.contains(libraryQuery, ignoreCase = true)
+            }
+            if (filtered.isEmpty()) {
+                Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        "No downloaded manga chapters.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else if (ServerConfig.mangaLayout == LibraryLayout.List) {
+                LazyColumn(
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    lazyItems(filtered, key = { it.id }) { meta ->
+                        MangaRow(
+                            title = meta.title,
+                            imageUrl = meta.coverUrl,
+                            author = meta.author ?: "Unknown author",
+                            onClick = { onOpenSeries(meta.id) },
+                        )
+                    }
+                }
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(responsiveGridColumns()),
+                    contentPadding = PaddingValues(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(filtered, key = { it.id }) { meta ->
+                        MangaCard(
+                            title = meta.title,
+                            imageUrl = meta.coverUrl,
+                            author = meta.author ?: "Unknown author",
+                            onClick = { onOpenSeries(meta.id) },
+                        )
+                    }
+                }
+            }
+        }
+        return
     }
 
     if (remoteOpen) {
