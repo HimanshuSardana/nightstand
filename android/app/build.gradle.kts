@@ -18,7 +18,7 @@ android {
         applicationId = "com.nightstand.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 17
+        versionCode = 18
         versionName = "0.6.7"
         ndk {
             abiFilters += listOf("arm64-v8a")
