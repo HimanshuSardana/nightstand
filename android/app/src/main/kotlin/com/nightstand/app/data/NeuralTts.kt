@@ -36,24 +36,6 @@ enum class NeuralTtsModel(
         url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
         dirName = "supertonic3",
     ),
-    NEUTTS_MINI_1(
-        key = "neutts_mini_1",
-        label = "NeuTTS Mini 1",
-        description = "Tiny, very fast, natural",
-        sizeLabel = "36 MB",
-        url = "https://huggingface.co/neuphonic/neutts-mini-1/resolve/main/",
-        dirName = "neutts_mini_1",
-        files = listOf(
-            "amelia.mtv",
-            "neutts-decoder-q8_0.gguf",
-            "neutts-backbone-q8_0.gguf",
-        ),
-        fileSizes = mapOf(
-            "amelia.mtv" to 88_376L,
-            "neutts-decoder-q8_0.gguf" to 1_718_944L,
-            "neutts-backbone-q8_0.gguf" to 35_324_448L,
-        ),
-    ),
     PHONON_31M(
         key = "phonon_31m",
         label = "Phonon 31M",
@@ -105,11 +87,6 @@ object NeuralTtsStore {
                 "tts.json",
                 "unicode_indexer.bin",
                 "voice.bin",
-            )
-            NeuralTtsModel.NEUTTS_MINI_1 -> listOf(
-                "neutts-backbone-q8_0.gguf",
-                "neutts-decoder-q8_0.gguf",
-                "amelia.mtv",
             )
             NeuralTtsModel.PHONON_31M -> listOf(
                 "config.json",
@@ -206,12 +183,6 @@ object NeuralTtsStore {
         }
     }
 
-    private fun resolveFileUrl(model: NeuralTtsModel, name: String): String = when {
-        model == NeuralTtsModel.NEUTTS_MINI_1 && name.endsWith(".mtv") ->
-            "https://raw.githubusercontent.com/neuphonic/neutts/main/neutts/voices/$name"
-        else -> model.url + name
-    }
-
     private suspend fun downloadFiles(
         context: Context,
         model: NeuralTtsModel,
@@ -227,26 +198,14 @@ object NeuralTtsStore {
         try {
             for (name in model.files) {
                 val dest = File(tmpDir, name)
-                val conn = URL(resolveFileUrl(model, name)).openConnection() as HttpURLConnection
+                val conn = URL(model.url + name).openConnection() as HttpURLConnection
                 conn.connectTimeout = 15_000
                 conn.readTimeout = 180_000
                 conn.instanceFollowRedirects = true
                 conn.setRequestProperty("User-Agent", "NightstandAndroid/0.1 (personal e-reader)")
                 try {
                     val code = conn.responseCode
-                    if (code !in 200..299) {
-                        if (code == 401 || code == 403) {
-                            val host = conn.url.host ?: "huggingface.co"
-                            if (host.contains("huggingface.co")) {
-                                throw ApiException(
-                                    "$name needs Hugging Face access ($code). " +
-                                        "Accept the model terms at https://huggingface.co/${model.url.removePrefix("https://huggingface.co/").substringBefore("/resolve/")} " +
-                                        "and download the model files manually."
-                                )
-                            }
-                        }
-                        throw ApiException("$name answered $code")
-                    }
+                    if (code !in 200..299) throw ApiException("$name answered $code")
                     conn.inputStream.use { input ->
                         dest.outputStream().use { output ->
                             val buf = ByteArray(64 * 1024)
@@ -300,23 +259,6 @@ object NeuralTtsStore {
         return tts
     }
 
-    fun createNeuTtsEngine(context: Context, model: NeuralTtsModel): NeuTts {
-        if (!NativeTtsEngines.hasNeutts(context)) {
-            throw IllegalStateException("NeuTTS voice engine is not downloaded")
-        }
-        val dir = modelDir(context, model)
-        val voice = File(dir, "amelia.mtv")
-        val transcript = "It is part of the National Underground Railroad Network"
-        val dataDir = runCatching { NativeTtsEngines.neuttsDataDir() }.getOrElse { dir.absolutePath }
-        return NeuTts(
-            modelDir = dir.absolutePath,
-            dataDir = dataDir,
-            voicePath = voice.absolutePath,
-            voiceTranscript = transcript,
-            voiceLanguage = "en",
-        )
-    }
-
     fun delete(context: Context, model: NeuralTtsModel) {
         modelDir(context, model).deleteRecursively()
     }
@@ -339,7 +281,6 @@ object NeuralTtsStore {
                     debug = false,
                 ),
             )
-            NeuralTtsModel.NEUTTS_MINI_1 -> throw IllegalArgumentException("NeuTTS uses NeuTts")
             NeuralTtsModel.PHONON_31M -> throw IllegalArgumentException("Phonon uses PhononTTS")
             NeuralTtsModel.PIPER_LESSAC -> OfflineTtsConfig(
                 model = OfflineTtsModelConfig(

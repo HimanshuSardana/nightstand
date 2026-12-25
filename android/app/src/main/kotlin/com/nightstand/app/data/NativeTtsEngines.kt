@@ -19,8 +19,6 @@ object NativeTtsEngines {
         "libsherpa-onnx-jni.so",
         "libptts_ffi.so",
     )
-    private const val neuttsLib = "libneutts.so"
-    private const val neuttsData = "neutts-data"
 
     private var libDir: File? = null
     private var sherpaLoaded = false
@@ -37,12 +35,6 @@ object NativeTtsEngines {
     fun isInstalled(context: Context): Boolean {
         val dir = dir(context)
         return files.all { File(dir, it).let { file -> file.exists() && file.length() > 0 } }
-    }
-
-    fun hasNeutts(context: Context): Boolean {
-        val dir = dir(context)
-        return File(dir, neuttsLib).let { it.exists() && it.length() > 0 } &&
-            File(dir, neuttsData).isDirectory
     }
 
     private fun setProgress(onProgress: ((Float?) -> Unit)?, value: Float?) {
@@ -101,27 +93,8 @@ object NativeTtsEngines {
                 ZipInputStream(archive.inputStream().buffered()).use { zip ->
                     while (true) {
                         val entry = zip.nextEntry ?: break
+                        if (entry.isDirectory) continue
                         val name = entry.name.substringAfterLast('/')
-                        if (entry.isDirectory) {
-                            if (entry.name.contains(neuttsData)) {
-                                File(tmpDir, neuttsData).mkdirs()
-                            }
-                            continue
-                        }
-                        if (name == neuttsLib) {
-                            val target = File(tmpDir, name)
-                            target.outputStream().use { output -> zip.copyTo(output) }
-                            continue
-                        }
-                        if (entry.name.contains("$neuttsData/")) {
-                            val rel = entry.name.substringAfter("$neuttsData/")
-                            if (rel.isNotBlank()) {
-                                val target = File(File(tmpDir, neuttsData), rel)
-                                target.parentFile?.mkdirs()
-                                target.outputStream().use { output -> zip.copyTo(output) }
-                            }
-                            continue
-                        }
                         if (name !in files) continue
                         val target = File(tmpDir, name)
                         target.outputStream().use { output -> zip.copyTo(output) }
@@ -171,21 +144,5 @@ object NativeTtsEngines {
             throw IllegalStateException("Phonon voice engine is not downloaded")
         }
         return file.absolutePath
-    }
-
-    fun neuttsPath(): String {
-        val file = File(currentDir(), neuttsLib)
-        if (!file.exists() || file.length() == 0L) {
-            throw IllegalStateException("NeuTTS voice engine is not downloaded")
-        }
-        return file.absolutePath
-    }
-
-    fun neuttsDataDir(): String {
-        val dir = File(currentDir(), neuttsData)
-        if (!dir.isDirectory) {
-            throw IllegalStateException("NeuTTS voice data is not downloaded")
-        }
-        return dir.absolutePath
     }
 }
