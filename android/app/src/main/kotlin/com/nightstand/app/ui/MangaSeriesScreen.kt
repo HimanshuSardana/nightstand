@@ -177,7 +177,8 @@ fun MangaSeriesScreen(
 
     fun downloadSelected() {
         if (selectedIds.isEmpty()) return
-        val seriesTitle = series?.title ?: "Manga"
+        val currentSeries = series
+        val seriesTitle = currentSeries?.title ?: "Manga"
         val items = chapters.filter { it.id in selectedIds }.map { ch ->
             MangaDownloadItem(
                 chapterId = ch.id,
@@ -185,6 +186,8 @@ fun MangaSeriesScreen(
                 seriesTitle = seriesTitle,
                 chapterTitle = ch.title,
                 chapterNumber = ch.number,
+                seriesCoverUrl = currentSeries?.coverUrl,
+                seriesAuthor = currentSeries?.author,
             )
         }
         MangaDownloadStore.enqueue(context, items)
