@@ -179,7 +179,7 @@ private fun MangaPageImage(
     var offsetY by remember(pageIndex, pdfFile) { mutableFloatStateOf(0f) }
     var animationJob by remember(pageIndex, pdfFile) { mutableStateOf<Job?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    var didSetInitialOffset by remember(pageIndex, pdfFile) { mutableStateOf(false) }
+    var userAdjusted by remember(pageIndex, pdfFile) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     val currentBitmap by rememberUpdatedState(bitmap)
@@ -229,18 +229,19 @@ private fun MangaPageImage(
         }
     }
 
-    // When arriving at a page while already zoomed, start at the top edge so the
-    // reader doesn't inherit a centered/mid-page viewport from the previous page.
+    // Whenever a page is (or becomes) zoomed in without the user having panned
+    // it, start at the top edge instead of the centered origin. This also runs
+    // for preloaded neighbouring pages, so turning to a zoomed page lands at
+    // its top rather than the middle.
     LaunchedEffect(bitmap, containerSize, sharedScale) {
         val image = bitmap ?: return@LaunchedEffect
         if (containerSize.width <= 0 || containerSize.height <= 0) return@LaunchedEffect
-        if (didSetInitialOffset) return@LaunchedEffect
+        if (userAdjusted) return@LaunchedEffect
         if (sharedScale > 1.001f) {
             val top = clampOffset(Offset(0f, Float.MAX_VALUE), sharedScale, image, containerSize)
             offsetX = top.x
             offsetY = top.y
         }
-        didSetInitialOffset = true
     }
 
 
@@ -313,6 +314,7 @@ private fun MangaPageImage(
                                 val centroid = event.calculateCentroid(useCurrent = true)
                                 var consumed = false
                                 if (!centroid.x.isNaN() && !centroid.y.isNaN() && (zoom != 1f || pan != Offset.Zero)) {
+                                    userAdjusted = true
                                     animationJob?.cancel()
                                     animationJob = null
                                     val oldScale = currentScale
@@ -352,7 +354,6 @@ private fun MangaPageImage(
                                     currentOnScaleChange(newScale)
                                     offsetX = clamped.x
                                     offsetY = clamped.y
-                                    didSetInitialOffset = true
                                     if (isLastPage && edgePull < 0f) {
                                         pullTracking = true
                                         pullDistance = -edgePull
@@ -387,7 +388,7 @@ private fun MangaPageImage(
                 detectTapGestures(
                     onTap = { currentOnTap() },
                     onDoubleTap = { tap ->
-                        didSetInitialOffset = true
+                        userAdjusted = true
                         val image = currentBitmap ?: return@detectTapGestures
                         val oldScale = currentScale
                         val startX = if (oldScale <= 1.001f) 0f else offsetX
