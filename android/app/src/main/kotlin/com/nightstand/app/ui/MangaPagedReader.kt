@@ -179,6 +179,7 @@ private fun MangaPageImage(
     var offsetY by remember(pageIndex, pdfFile) { mutableFloatStateOf(0f) }
     var animationJob by remember(pageIndex, pdfFile) { mutableStateOf<Job?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var didSetInitialOffset by remember(pageIndex, pdfFile) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     val currentBitmap by rememberUpdatedState(bitmap)
@@ -226,6 +227,20 @@ private fun MangaPageImage(
             PageLoad.Failed -> failed = true
             PageLoad.Waiting -> Unit
         }
+    }
+
+    // When arriving at a page while already zoomed, start at the top edge so the
+    // reader doesn't inherit a centered/mid-page viewport from the previous page.
+    LaunchedEffect(bitmap, containerSize, sharedScale) {
+        val image = bitmap ?: return@LaunchedEffect
+        if (containerSize.width <= 0 || containerSize.height <= 0) return@LaunchedEffect
+        if (didSetInitialOffset) return@LaunchedEffect
+        if (sharedScale > 1.001f) {
+            val top = clampOffset(Offset(0f, Float.MAX_VALUE), sharedScale, image, containerSize)
+            offsetX = top.x
+            offsetY = top.y
+        }
+        didSetInitialOffset = true
     }
 
 
@@ -337,6 +352,7 @@ private fun MangaPageImage(
                                     currentOnScaleChange(newScale)
                                     offsetX = clamped.x
                                     offsetY = clamped.y
+                                    didSetInitialOffset = true
                                     if (isLastPage && edgePull < 0f) {
                                         pullTracking = true
                                         pullDistance = -edgePull
@@ -371,6 +387,7 @@ private fun MangaPageImage(
                 detectTapGestures(
                     onTap = { currentOnTap() },
                     onDoubleTap = { tap ->
+                        didSetInitialOffset = true
                         val image = currentBitmap ?: return@detectTapGestures
                         val oldScale = currentScale
                         val startX = if (oldScale <= 1.001f) 0f else offsetX
