@@ -311,6 +311,9 @@ object MangaPdfCache {
             ?: return
         var total = 0L
         for (file in finals) {
+            val chapterId = file.name.removeSuffix(".pdf")
+            val keep = runCatching { MangaDownloadStore.isDownloaded(chapterId) }.getOrDefault(false)
+            if (keep) continue
             total += file.length()
             if (total > CAP_BYTES) {
                 file.delete()
