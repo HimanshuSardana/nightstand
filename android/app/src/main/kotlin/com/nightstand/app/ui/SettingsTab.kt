@@ -9,6 +9,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
 
 import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 
 import android.content.pm.PackageManager
 
@@ -65,6 +74,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -120,6 +130,8 @@ import androidx.compose.ui.unit.dp
 import com.nightstand.app.data.LibraryLayout
 import com.nightstand.app.data.BooksStore
 import com.nightstand.app.data.MangaDownloadStore
+import com.nightstand.app.data.MangaDownloadStatus
+import com.nightstand.app.data.MangaDownloadItem
 import com.nightstand.app.data.MangaReadingMode
 import com.nightstand.app.data.NeuralTtsModel
 import com.nightstand.app.data.NeuralTtsStore
@@ -232,6 +244,9 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
         },
         label = "settingsPage",
     ) { page ->
+    if (page == SettingsPage.DownloadQueue) {
+        DownloadQueueScreen()
+    } else
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -459,9 +474,6 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             onClick = { showMangaReadingMode = true },
                         )
                     }
-                }
-                SettingsPage.DownloadQueue -> {
-                    DownloadQueueSection()
                 }
                 SettingsPage.AppIcon -> {
                     SettingsSection(title = "Icon") {
@@ -1397,89 +1409,209 @@ private fun IconColorSwatch(option: IconColorOption, selected: Boolean, onClick:
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-private fun DownloadQueueSection() {
+private fun DownloadQueueScreen() {
     val queue = MangaDownloadStore.queue
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    if (queue.isEmpty()) {
-        SettingsSection(title = "Queue") {
+    val reducedMotion = rememberReducedMotion()
+    var sheetItem by remember { mutableStateOf<MangaDownloadItem?>(null) }
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+
+    Box(Modifier.fillMaxSize()) {
+        if (queue.isEmpty()) {
             Text(
                 "No chapter downloads queued.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier.align(Alignment.Center),
             )
-        }
-        return
-    }
-
-    SettingsSection(title = "Queue") {
-        queue.forEach { item ->
-            val progress by animateFloatAsState(
-                targetValue = item.progress.coerceIn(0f, 1f),
-                label = "dlProgress",
-            )
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = {
-                    Text(
-                        item.chapterTitle.ifBlank { "Chapter ${formatChapterNumber(item.chapterNumber)}" },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+            ) {
+                itemsIndexed(queue, key = { _, item -> item.chapterId }) { _, item ->
+                    var rowHeightPx by remember(item.chapterId) { mutableIntStateOf(0) }
+                    val progress by animateFloatAsState(
+                        targetValue = item.progress.coerceIn(0f, 1f),
+                        label = "dlProgress",
                     )
-                },
-                supportingContent = {
-                    Column {
-                        Text(
-                            buildString {
-                                append(item.seriesTitle)
-                                if (item.status == com.nightstand.app.data.MangaDownloadStatus.Failed) {
-                                    append(" · Failed")
-                                } else if (item.status == com.nightstand.app.data.MangaDownloadStatus.Queued) {
-                                    append(" · Queued")
+                    val isDragging = draggingId == item.chapterId
+                    val dragModifier = Modifier.pointerInput(item.chapterId) {
+                        detectDragGestures(
+                            onDragStart = {
+                                draggingId = item.chapterId
+                                dragOffset = 0f
+                            },
+                            onDragEnd = {
+                                draggingId = null
+                                dragOffset = 0f
+                            },
+                            onDragCancel = {
+                                draggingId = null
+                                dragOffset = 0f
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                dragOffset += dragAmount.y
+                                val h = rowHeightPx.coerceAtLeast(1)
+                                val current = MangaDownloadStore.queue
+                                val idx = current.indexOfFirst { it.chapterId == item.chapterId }
+                                if (idx >= 0) {
+                                    if (dragOffset > h * 0.5f && idx < current.lastIndex) {
+                                        MangaDownloadStore.move(item.chapterId, idx + 1)
+                                        dragOffset -= h
+                                    } else if (dragOffset < -h * 0.5f && idx > 0) {
+                                        MangaDownloadStore.move(item.chapterId, idx - 1)
+                                        dragOffset += h
+                                    }
                                 }
                             },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (item.status == com.nightstand.app.data.MangaDownloadStatus.Failed) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                        if (item.status == com.nightstand.app.data.MangaDownloadStatus.Failed && !item.error.isNullOrBlank()) {
-                            Text(
-                                item.error,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                },
-                trailingContent = {
-                    if (item.status == com.nightstand.app.data.MangaDownloadStatus.Failed) {
-                        TextButton(onClick = { MangaDownloadStore.retryFailed(context) }) {
-                            Text("Retry")
-                        }
-                    } else {
-                        FilledDownloadIndicator(
-                            progress = progress,
-                            modifier = Modifier.size(28.dp),
                         )
                     }
-                },
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.padding(horizontal = 16.dp)) {
-            OutlinedButton(onClick = { MangaDownloadStore.cancelAll() }) {
-                Text("Cancel queued")
+                    QueueRow(
+                        item = item,
+                        progress = progress,
+                        dragModifier = dragModifier,
+                        onLongClick = { sheetItem = item },
+                        modifier = Modifier
+                            .nightstandAnimateItem(reducedMotion)
+                            .graphicsLayer { translationY = if (isDragging) dragOffset else 0f }
+                            .onSizeChanged { rowHeightPx = it.height },
+                    )
+                }
+                item {
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        OutlinedButton(onClick = { MangaDownloadStore.cancelAll() }) {
+                            Text("Cancel queued")
+                        }
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
+    }
+
+    sheetItem?.let { item ->
+        ModalBottomSheet(
+            onDismissRequest = { sheetItem = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text(
+                    item.chapterTitle.ifBlank { "Chapter ${formatChapterNumber(item.chapterNumber)}" },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+                val canRemove = item.status != MangaDownloadStatus.Downloading
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = canRemove) {
+                            sheetItem = null
+                            MangaDownloadStore.cancel(item.chapterId)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 14.dp),
+                ) {
+                    val tint = if (canRemove) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                    }
+                    Icon(Icons.Filled.Delete, contentDescription = null, tint = tint)
+                    Spacer(Modifier.width(16.dp))
+                    Text(
+                        if (canRemove) "Remove from queue" else "Downloading…",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = tint,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun QueueRow(
+    item: MangaDownloadItem,
+    progress: Float,
+    dragModifier: Modifier,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 72.dp)
+            .combinedClickable(
+                onClick = {},
+                onLongClick = onLongClick,
+            )
+            .padding(start = 8.dp, end = 16.dp),
+    ) {
+        Icon(
+            Icons.Filled.DragHandle,
+            contentDescription = "Reorder",
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = dragModifier.size(40.dp).padding(4.dp),
+        )
+        Column(Modifier.weight(1f).padding(start = 4.dp)) {
+            Text(
+                item.chapterTitle.ifBlank { "Chapter ${formatChapterNumber(item.chapterNumber)}" },
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row {
+                Text(
+                    buildString {
+                        append(item.seriesTitle)
+                        if (item.status == MangaDownloadStatus.Failed) {
+                            append(" · Failed")
+                        } else if (item.status == MangaDownloadStatus.Queued) {
+                            append(" · Queued")
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (item.status == MangaDownloadStatus.Failed) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+            if (item.status == MangaDownloadStatus.Failed && !item.error.isNullOrBlank()) {
+                Text(
+                    item.error,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        if (item.status == MangaDownloadStatus.Failed) {
+            TextButton(onClick = { MangaDownloadStore.retryFailed(LocalContext.current) }) {
+                Text("Retry")
+            }
+        } else {
+            FilledDownloadIndicator(
+                progress = progress,
+                modifier = Modifier.size(28.dp),
+            )
+        }
     }
 }
 
