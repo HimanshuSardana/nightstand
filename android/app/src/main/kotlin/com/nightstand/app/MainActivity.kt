@@ -44,10 +44,10 @@ class MainActivity : ComponentActivity() {
                 }
                 .build()
         }
-        Thread { runCatching { MangaPdfCache.purgeStaleCopies(applicationContext) } }.start()
         ServerConfig.init(applicationContext)
         BooksStore.init(applicationContext)
         MangaDownloadStore.init(applicationContext)
+        Thread { runCatching { MangaPdfCache.purgeStaleCopies(applicationContext) } }.start()
         NativeTtsEngines.init(applicationContext)
         RssStore.init(applicationContext)
         PapersStore.init(applicationContext)

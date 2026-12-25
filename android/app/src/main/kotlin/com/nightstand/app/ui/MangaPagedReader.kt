@@ -71,6 +71,7 @@ internal fun MangaPagedReader(
     initialPage: Int,
     pageVersion: Int,
     theme: ReaderTheme,
+    fitToWidth: Boolean,
     onPageSettled: (Int) -> Unit,
     onTap: () -> Unit,
     onLongPress: () -> Unit,
@@ -113,6 +114,7 @@ internal fun MangaPagedReader(
             placeholderMode = placeholderMode,
             pageVersion = pageVersion,
             theme = theme,
+            fitToWidth = fitToWidth,
             cache = pageCache,
             sharedScale = sharedScale.floatValue,
             onSharedScaleChange = { sharedScale.floatValue = it },
@@ -161,6 +163,7 @@ private fun MangaPageImage(
     placeholderMode: Boolean,
     pageVersion: Int,
     theme: ReaderTheme,
+    fitToWidth: Boolean,
     cache: LruCache<Int, Bitmap>,
     sharedScale: Float,
     onSharedScaleChange: (Float) -> Unit,
@@ -190,6 +193,7 @@ private fun MangaPageImage(
     val currentOnPullState by rememberUpdatedState(onPullState)
     val currentScale by rememberUpdatedState(sharedScale)
     val currentOnScaleChange by rememberUpdatedState(onSharedScaleChange)
+    val currentFitToWidth by rememberUpdatedState(fitToWidth)
 
     LaunchedEffect(pageIndex, pdfFile, placeholderMode, store, pageVersion) {
         if (bitmap != null || failed) return@LaunchedEffect
@@ -229,19 +233,20 @@ private fun MangaPageImage(
         }
     }
 
-    // Whenever a page is (or becomes) zoomed in without the user having panned
-    // it, start at the top edge instead of the centered origin. This also runs
-    // for preloaded neighbouring pages, so turning to a zoomed page lands at
-    // its top rather than the middle.
-    LaunchedEffect(bitmap, containerSize, sharedScale) {
+    // Whenever a page is (or becomes) zoomed in or is a tall long-strip page
+    // without the user having panned it, start at the top edge instead of the
+    // centered origin. This also runs for preloaded neighbouring pages, so
+    // turning to a page lands at its top rather than the middle.
+    LaunchedEffect(fitToWidth) {
+        userAdjusted = false
+    }
+    LaunchedEffect(bitmap, containerSize, sharedScale, fitToWidth, userAdjusted) {
         val image = bitmap ?: return@LaunchedEffect
         if (containerSize.width <= 0 || containerSize.height <= 0) return@LaunchedEffect
         if (userAdjusted) return@LaunchedEffect
-        if (sharedScale > 1.001f) {
-            val top = clampOffset(Offset(0f, Float.MAX_VALUE), sharedScale, image, containerSize)
-            offsetX = top.x
-            offsetY = top.y
-        }
+        val top = clampOffset(Offset(0f, Float.MAX_VALUE), sharedScale, image, containerSize, fitToWidth)
+        offsetX = top.x
+        offsetY = top.y
     }
 
 
@@ -261,6 +266,19 @@ private fun MangaPageImage(
                     val edgeThreshold = 64.dp.toPx()
                     val pullThreshold = 150.dp.toPx()
                     val touchSlop = viewConfiguration.touchSlop
+                    val startBitmap = currentBitmap
+                    val startTall = startBitmap != null &&
+                        overflowsVertically(startBitmap, containerSize, currentFitToWidth)
+                    // On a tall page, swiping up scrolls through the page first.
+                    // Only start the last-page pull gesture if we're already at
+                    // the bottom edge when the touch begins.
+                    val pullAllowed = currentScale > 1.01f || startBitmap == null || !startTall ||
+                        offsetY <= -maxOffset(
+                            startBitmap,
+                            containerSize,
+                            currentScale,
+                            currentFitToWidth,
+                        ).y + 1f
                     fun resetPull() {
                         if (pullTracking) {
                             pullTracking = false
@@ -286,7 +304,7 @@ private fun MangaPageImage(
                                 resetPull()
                             }
                             val currentScaleValue = currentScale
-                            if (!edgeTurned && !multiTouch && isLastPage && currentScaleValue <= 1.01f) {
+                            if (!edgeTurned && !multiTouch && isLastPage && currentScaleValue <= 1.01f && pullAllowed) {
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: event.changes.firstOrNull()
                                 if (change != null) {
                                     val dx = change.position.x - down.position.x
@@ -308,17 +326,34 @@ private fun MangaPageImage(
                                     }
                                 }
                             }
-                            if (!edgeTurned && (multiTouch || currentScaleValue > 1.01f) && currentBitmap != null) {
+                            val panBitmap = currentBitmap
+                            val tallAtBase = panBitmap != null && currentScaleValue <= 1.01f &&
+                                overflowsVertically(panBitmap, containerSize, currentFitToWidth)
+                            if (!edgeTurned && (multiTouch || currentScaleValue > 1.01f || tallAtBase) && panBitmap != null) {
                                 val zoom = event.calculateZoom()
                                 val pan = event.calculatePan()
                                 val centroid = event.calculateCentroid(useCurrent = true)
+                                // At base scale on a tall page only vertical drags
+                                // scroll the page; leave horizontal swipes to the
+                                // pager so changing pages still feels native.
+                                val horizontalSwipe = !multiTouch && zoom == 1f &&
+                                    currentScaleValue <= 1.01f &&
+                                    kotlin.math.abs(pan.y) < kotlin.math.abs(pan.x)
                                 var consumed = false
-                                if (!centroid.x.isNaN() && !centroid.y.isNaN() && (zoom != 1f || pan != Offset.Zero)) {
+                                if (!horizontalSwipe && !centroid.x.isNaN() && !centroid.y.isNaN() &&
+                                    (zoom != 1f || pan != Offset.Zero)
+                                ) {
                                     userAdjusted = true
                                     animationJob?.cancel()
                                     animationJob = null
                                     val oldScale = currentScale
-                                    val oldOffset = if (oldScale <= 1.001f) Offset.Zero else Offset(offsetX, offsetY)
+                                    val oldOffset = if (oldScale <= 1.001f &&
+                                        !overflowsVertically(panBitmap, containerSize, currentFitToWidth)
+                                    ) {
+                                        Offset.Zero
+                                    } else {
+                                        Offset(offsetX, offsetY)
+                                    }
                                     val newScale = (oldScale * zoom).coerceIn(1f, 5f)
                                     val center = Offset(containerSize.width / 2f, containerSize.height / 2f)
                                     val c = centroid - center
@@ -328,17 +363,22 @@ private fun MangaPageImage(
                                     } else {
                                         oldOffset + pan
                                     }
-                                    val clamped = if (newScale <= 1.001f) {
-                                        Offset.Zero
-                                    } else {
-                                        clampOffset(raw, newScale, currentBitmap, containerSize)
-                                    }
+                                    val clamped = clampOffset(
+                                        raw,
+                                        newScale,
+                                        panBitmap,
+                                        containerSize,
+                                        currentFitToWidth,
+                                    )
                                     val overflow = if (verticalPaging) {
                                         raw.y - clamped.y
                                     } else {
                                         raw.x - clamped.x
                                     }
-                                    if (!multiTouch && zoom == 1f && newScale == oldScale && newScale > 1.01f) {
+                                    val panningAtBase = !multiTouch && zoom == 1f && newScale == oldScale &&
+                                        (newScale > 1.01f ||
+                                            overflowsVertically(panBitmap, containerSize, currentFitToWidth))
+                                    if (panningAtBase) {
                                         if (overflow == 0f) {
                                             edgePull = 0f
                                             if (isLastPage) resetPull()
@@ -391,18 +431,19 @@ private fun MangaPageImage(
                         userAdjusted = true
                         val image = currentBitmap ?: return@detectTapGestures
                         val oldScale = currentScale
-                        val startX = if (oldScale <= 1.001f) 0f else offsetX
-                        val startY = if (oldScale <= 1.001f) 0f else offsetY
+                        val tallPage = overflowsVertically(image, containerSize, currentFitToWidth)
+                        val startX = if (oldScale <= 1.001f && !tallPage) 0f else offsetX
+                        val startY = if (oldScale <= 1.001f && !tallPage) 0f else offsetY
                         val targetScale = if (oldScale > 1.01f) 1f else 2.5f
                         val targetOffset = if (targetScale <= 1.001f) {
-                            Offset.Zero
+                            clampOffset(Offset(startX, startY), 1f, image, containerSize, currentFitToWidth)
                         } else {
                             val oldOffset = Offset(startX, startY)
                             val center = Offset(containerSize.width / 2f, containerSize.height / 2f)
                             val c = tap - center
                             val ratio = targetScale / oldScale
                             val raw = oldOffset * ratio + c * (1f - ratio)
-                            clampOffset(raw, targetScale, image, containerSize)
+                            clampOffset(raw, targetScale, image, containerSize, currentFitToWidth)
                         }
                         animationJob?.cancel()
                         val spec = tween<Float>(
@@ -437,10 +478,11 @@ private fun MangaPageImage(
         val current = bitmap
         when {
             current != null -> {
+                val fillWidth = shouldFillWidth(current, containerSize, fitToWidth)
                 Image(
                     bitmap = current.asImageBitmap(),
                     contentDescription = "Page ${pageIndex + 1}",
-                    contentScale = ContentScale.Fit,
+                    contentScale = if (fillWidth) ContentScale.FillWidth else ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -476,12 +518,52 @@ private fun MangaPageImage(
     }
 }
 
-private fun clampOffset(offset: Offset, scale: Float, bitmap: Bitmap, size: IntSize): Offset {
-    if (scale <= 1.001f || size.width <= 0 || size.height <= 0) return Offset.Zero
-    val fit = minOf(size.width / bitmap.width.toFloat(), size.height / bitmap.height.toFloat())
-    val displayWidth = bitmap.width * fit * scale
-    val displayHeight = bitmap.height * fit * scale
-    val maxX = ((displayWidth - size.width) / 2f).coerceAtLeast(0f)
-    val maxY = ((displayHeight - size.height) / 2f).coerceAtLeast(0f)
-    return Offset(offset.x.coerceIn(-maxX, maxX), offset.y.coerceIn(-maxY, maxY))
+// When "Fit to width" is enabled, pages fill the viewport width instead of
+// being shrunk to fit entirely inside it. Tall pages are then scrolled
+// vertically.
+private fun shouldFillWidth(bitmap: Bitmap, size: IntSize, fitToWidth: Boolean): Boolean {
+    if (!fitToWidth) return false
+    return size.width > 0 && size.height > 0 && bitmap.width > 0
+}
+
+private fun overflowsVertically(bitmap: Bitmap, size: IntSize, fitToWidth: Boolean): Boolean {
+    if (!shouldFillWidth(bitmap, size, fitToWidth)) return false
+    val displayHeight = bitmap.height.toFloat() * size.width.toFloat() / bitmap.width.toFloat()
+    return displayHeight > size.height + 0.5f
+}
+
+private fun maxOffset(
+    bitmap: Bitmap,
+    size: IntSize,
+    scale: Float,
+    fitToWidth: Boolean,
+): Offset {
+    if (size.width <= 0 || size.height <= 0 || bitmap.width <= 0 || bitmap.height <= 0) {
+        return Offset.Zero
+    }
+    val base = if (shouldFillWidth(bitmap, size, fitToWidth)) {
+        size.width.toFloat() / bitmap.width.toFloat()
+    } else {
+        minOf(size.width / bitmap.width.toFloat(), size.height / bitmap.height.toFloat())
+    }
+    val displayWidth = bitmap.width * base * scale
+    val displayHeight = bitmap.height * base * scale
+    return Offset(
+        ((displayWidth - size.width) / 2f).coerceAtLeast(0f),
+        ((displayHeight - size.height) / 2f).coerceAtLeast(0f),
+    )
+}
+
+private fun clampOffset(
+    offset: Offset,
+    scale: Float,
+    bitmap: Bitmap,
+    size: IntSize,
+    fitToWidth: Boolean,
+): Offset {
+    if (size.width <= 0 || size.height <= 0 || bitmap.width <= 0 || bitmap.height <= 0) {
+        return Offset.Zero
+    }
+    val max = maxOffset(bitmap, size, scale, fitToWidth)
+    return Offset(offset.x.coerceIn(-max.x, max.x), offset.y.coerceIn(-max.y, max.y))
 }

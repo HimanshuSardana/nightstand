@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -19,6 +20,9 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Box
@@ -64,14 +68,17 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -123,6 +130,7 @@ fun MangaSeriesScreen(
     var likeBusy by remember { mutableStateOf(false) }
     var selectedChapter by remember { mutableStateOf<MangaChapter?>(null) }
     var selectedIds by remember(seriesId) { mutableStateOf(setOf<String>()) }
+    var revealedChapterId by remember(seriesId) { mutableStateOf<String?>(null) }
     val selectionMode = selectedIds.isNotEmpty()
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -175,11 +183,14 @@ fun MangaSeriesScreen(
         }
     }
 
-    fun downloadSelected() {
-        if (selectedIds.isEmpty()) return
+    fun enqueueChapters(targets: List<MangaChapter>) {
+        val pending = targets.filterNot {
+            MangaDownloadStore.isDownloaded(it.id) || MangaDownloadStore.isQueuedOrDownloading(it.id)
+        }
+        if (pending.isEmpty()) return
         val currentSeries = series
         val seriesTitle = currentSeries?.title ?: "Manga"
-        val items = chapters.filter { it.id in selectedIds }.map { ch ->
+        val items = pending.map { ch ->
             MangaDownloadItem(
                 chapterId = ch.id,
                 seriesId = seriesId,
@@ -192,11 +203,27 @@ fun MangaSeriesScreen(
         }
         MangaDownloadStore.enqueue(context, items)
         val count = items.size
-        selectedIds = emptySet()
         Toast.makeText(context, "Queued $count chapter${if (count == 1) "" else "s"}", Toast.LENGTH_SHORT).show()
     }
 
-    BackHandler(selectionMode) { selectedIds = emptySet() }
+    fun downloadSelected() {
+        if (selectedIds.isEmpty()) return
+        enqueueChapters(chapters.filter { it.id in selectedIds })
+        selectedIds = emptySet()
+        revealedChapterId = null
+    }
+
+    fun toggleSelection(id: String) {
+        val next = if (id in selectedIds) selectedIds - id else selectedIds + id
+        selectedIds = next
+        if (next.isEmpty()) revealedChapterId = null
+    }
+
+    BackHandler(selectionMode) {
+        selectedIds = emptySet()
+        revealedChapterId = null
+    }
+    BackHandler(!selectionMode && revealedChapterId != null) { revealedChapterId = null }
 
     Scaffold(
         topBar = {
@@ -220,7 +247,14 @@ fun MangaSeriesScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = { if (selectionMode) selectedIds = emptySet() else onBack() }) {
+                    IconButton(onClick = {
+                        if (selectionMode) {
+                            selectedIds = emptySet()
+                            revealedChapterId = null
+                        } else {
+                            onBack()
+                        }
+                    }) {
                         AnimatedContent(targetState = selectionMode, label = "seriesNavIcon") { selecting ->
                             Icon(
                                 if (selecting) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack,
@@ -425,22 +459,20 @@ fun MangaSeriesScreen(
                         chapter = chapter,
                         selected = selected,
                         selectionMode = selectionMode,
+                        revealed = revealedChapterId == chapter.id,
                         downloaded = downloaded,
                         downloadProgress = dlProgress,
                         onClick = {
                             if (selectionMode) {
-                                selectedIds = if (selected) selectedIds - chapter.id else selectedIds + chapter.id
+                                toggleSelection(chapter.id)
                             } else {
                                 onOpenChapter(chapter.id, seriesId)
                             }
                         },
-                        onLongClick = {
-                            if (selectionMode) {
-                                selectedIds = if (selected) selectedIds - chapter.id else selectedIds + chapter.id
-                            } else {
-                                selectedIds = setOf(chapter.id)
-                            }
-                        },
+                        onLongClick = { selectedChapter = chapter },
+                        onReveal = { revealedChapterId = chapter.id },
+                        onHide = { if (revealedChapterId == chapter.id) revealedChapterId = null },
+                        onToggleSelected = { toggleSelection(chapter.id) },
                     )
                 }
             }
@@ -500,6 +532,18 @@ fun MangaSeriesScreen(
                         applyRead(belowUnread.map { it.id }.toSet(), true)
                     },
                 )
+                val downloaded = MangaDownloadStore.isDownloaded(chapter.id)
+                val queued = MangaDownloadStore.isQueuedOrDownloading(chapter.id)
+                if (!downloaded && !queued) {
+                    ChapterActionRow(
+                        icon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                        label = "Download chapter",
+                        onClick = {
+                            selectedChapter = null
+                            enqueueChapters(listOf(chapter))
+                        },
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
             }
         }
@@ -573,10 +617,14 @@ private fun ChapterRow(
     chapter: MangaChapter,
     selected: Boolean,
     selectionMode: Boolean,
+    revealed: Boolean,
     downloaded: Boolean,
     downloadProgress: Float?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onReveal: () -> Unit,
+    onHide: () -> Unit,
+    onToggleSelected: () -> Unit,
 ) {
     val number = if (chapter.number % 1.0 == 0.0) chapter.number.toInt().toString() else chapter.number.toString()
     val haptics = LocalHapticFeedback.current
@@ -585,73 +633,137 @@ private fun ChapterRow(
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    val checkboxSlot = 48.dp
+    val maxRevealPx = with(LocalDensity.current) { checkboxSlot.toPx() }
+    var revealFraction by remember(chapter.id) { mutableFloatStateOf(0f) }
+    var dragging by remember(chapter.id) { mutableStateOf(false) }
+    val currentSelectionMode by rememberUpdatedState(selectionMode)
+    val currentRevealed by rememberUpdatedState(revealed)
+    val currentOnReveal by rememberUpdatedState(onReveal)
+    val currentOnHide by rememberUpdatedState(onHide)
+
+    LaunchedEffect(selectionMode, revealed, dragging) {
+        if (!dragging) {
+            val target = if (selectionMode || revealed) 1f else 0f
+            if (revealFraction != target) {
+                animate(revealFraction, target, animationSpec = tween(160)) { value, _ ->
+                    revealFraction = value
+                }
+            }
+        }
+    }
+
+    val dragState = rememberDraggableState { delta ->
+        if (!currentSelectionMode) {
+            val next = (revealFraction + delta / maxRevealPx).coerceIn(0f, 1f)
+            if (next > 0f && !currentRevealed) currentOnReveal()
+            revealFraction = next
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                },
-            )
-            .padding(start = 8.dp, top = 4.dp, bottom = 4.dp, end = 16.dp),
+            .heightIn(min = 56.dp),
     ) {
-        AnimatedVisibility(
-            visible = selectionMode,
-            enter = expandHorizontally() + fadeIn(),
-            exit = shrinkHorizontally() + fadeOut(),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .draggable(
+                    state = dragState,
+                    orientation = Orientation.Horizontal,
+                    enabled = !selectionMode,
+                    onDragStarted = {
+                        if (!currentSelectionMode) dragging = true
+                    },
+                    onDragStopped = {
+                        dragging = false
+                        if (!currentSelectionMode) {
+                            if (revealFraction >= 0.35f) {
+                                currentOnReveal()
+                            } else {
+                                currentOnHide()
+                            }
+                        }
+                    },
+                )
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongClick()
+                    },
+                )
+                .padding(
+                    start = 8.dp + checkboxSlot * revealFraction.coerceIn(0f, 1f),
+                    top = 4.dp,
+                    bottom = 4.dp,
+                    end = 16.dp,
+                ),
         ) {
-            Checkbox(
-                checked = selected,
-                onCheckedChange = { onClick() },
-            )
-        }
-        val textStart by animateDpAsState(
-            targetValue = if (selectionMode) 0.dp else 8.dp,
-            label = "chapterTextPad",
-        )
-        Column(Modifier.weight(1f).padding(start = textStart)) {
-            Text(
-                chapter.title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Normal,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                color = titleColor,
-            )
-            val dateText = formatChapterDate(chapter.dateUpload)
-            val pageText = if (chapter.lastPageRead > 0 && !chapter.read) {
-                "Page ${chapter.lastPageRead + 1}"
-            } else {
-                null
-            }
-            val detail = listOfNotNull("#$number", dateText, pageText).joinToString(" · ")
-                .ifBlank { chapter.scanlator.orEmpty() }
-            if (!detail.isNullOrBlank()) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    detail,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = titleColor.copy(alpha = 0.75f),
+                    chapter.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    color = titleColor,
                 )
+                val dateText = formatChapterDate(chapter.dateUpload)
+                val pageText = if (chapter.lastPageRead > 0 && !chapter.read) {
+                    "Page ${chapter.lastPageRead + 1}"
+                } else {
+                    null
+                }
+                val detail = listOfNotNull("#$number", dateText, pageText).joinToString(" · ")
+                    .ifBlank { chapter.scanlator.orEmpty() }
+                if (!detail.isNullOrBlank()) {
+                    Text(
+                        detail,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = titleColor.copy(alpha = 0.75f),
+                    )
+                }
+            }
+            when {
+                downloadProgress != null -> {
+                    FilledDownloadIndicator(
+                        progress = downloadProgress,
+                        modifier = Modifier.padding(start = 8.dp).size(22.dp),
+                    )
+                }
+                downloaded -> {
+                    Icon(
+                        Icons.Filled.DownloadDone,
+                        contentDescription = "Downloaded",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 8.dp).size(20.dp),
+                    )
+                }
             }
         }
-        when {
-            downloadProgress != null -> {
-                FilledDownloadIndicator(
-                    progress = downloadProgress,
-                    modifier = Modifier.padding(start = 8.dp).size(22.dp),
-                )
-            }
-            downloaded -> {
-                Icon(
-                    Icons.Filled.DownloadDone,
-                    contentDescription = "Downloaded",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 8.dp).size(20.dp),
-                )
+        if (selectionMode || revealed || revealFraction > 0.001f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(checkboxSlot * revealFraction.coerceIn(0f, 1f))
+                    .height(checkboxSlot)
+                    .clipToBounds(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(checkboxSlot)
+                        .height(checkboxSlot),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = { onToggleSelected() },
+                    )
+                }
             }
         }
     }
