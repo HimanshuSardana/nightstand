@@ -1476,8 +1476,7 @@ private fun DownloadQueueScreen() {
                         progress = progress,
                         dragModifier = dragModifier,
                         onLongClick = { sheetItem = item },
-                        modifier = Modifier
-                            .nightstandAnimateItem(reducedMotion)
+                        modifier = nightstandAnimateItem(reducedMotion)
                             .graphicsLayer { translationY = if (isDragging) dragOffset else 0f }
                             .onSizeChanged { rowHeightPx = it.height },
                     )
@@ -1547,6 +1546,7 @@ private fun QueueRow(
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -1603,7 +1603,7 @@ private fun QueueRow(
         }
         Spacer(Modifier.width(8.dp))
         if (item.status == MangaDownloadStatus.Failed) {
-            TextButton(onClick = { MangaDownloadStore.retryFailed(LocalContext.current) }) {
+            TextButton(onClick = { MangaDownloadStore.retryFailed(context) }) {
                 Text("Retry")
             }
         } else {
