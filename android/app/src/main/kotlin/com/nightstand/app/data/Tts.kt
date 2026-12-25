@@ -53,7 +53,6 @@ class TtsManager(context: Context) {
     private var engine: TextToSpeech? = null
     private var neuralTts: OfflineTts? = null
     private var phononTts: PhononTTS? = null
-    private var neuTts: NeuTts? = null
     private var neuralModelKey: String? = null
     private var activeAudioTrack: AudioTrack? = null
     private var previewJob: Job? = null
@@ -270,7 +269,7 @@ class TtsManager(context: Context) {
                         currentSentenceStart = sentenceStart
                         val model = selectedNeuralModel()
                         if (model != null) {
-                            if (model == NeuralTtsModel.PHONON_31M || model == NeuralTtsModel.NEUTTS_MINI_1) {
+                            if (model == NeuralTtsModel.PHONON_31M) {
                                 val cached = pending
                                 pending = null
                                 val prefetched = if (
@@ -302,7 +301,7 @@ class TtsManager(context: Context) {
                                 } else {
                                     val next = nextSentenceAfter(itemCount, provider, item, sentences, index)
                                     val prefetchHolder = arrayOf<PrefetchedSentence?>(null)
-                                    val onSynthesisDone = {
+                                    speakPhononStreaming(model, item, sentenceStart, sentenceText) {
                                         if (prefetchHolder[0] == null && next != null) {
                                             val (nextItem, nextStart, nextText) = next
                                             prefetchHolder[0] = PrefetchedSentence(
@@ -313,11 +312,6 @@ class TtsManager(context: Context) {
                                                 audio = async(Dispatchers.IO) { synthesize(model, nextText) },
                                             )
                                         }
-                                    }
-                                    if (model == NeuralTtsModel.NEUTTS_MINI_1) {
-                                        speakNeuTtsStreaming(model, item, sentenceStart, sentenceText, onSynthesisDone)
-                                    } else {
-                                        speakPhononStreaming(model, item, sentenceStart, sentenceText, onSynthesisDone)
                                     }
                                     pending = prefetchHolder[0]
                                 }
@@ -428,8 +422,6 @@ class TtsManager(context: Context) {
         neuralTts = null
         runCatching { phononTts?.close() }
         phononTts = null
-        runCatching { neuTts?.close() }
-        neuTts = null
         neuralModelKey = null
     }
 
@@ -452,8 +444,6 @@ class TtsManager(context: Context) {
             neuralTts = null
             runCatching { phononTts?.close() }
             phononTts = null
-            runCatching { neuTts?.close() }
-            neuTts = null
             neuralTts = created
             neuralModelKey = model.key
             return created
@@ -478,37 +468,7 @@ class TtsManager(context: Context) {
             runCatching { neuralTts?.release() }
             neuralTts = null
             runCatching { phononTts?.close() }
-            phononTts = null
-            runCatching { neuTts?.close() }
-            neuTts = null
             phononTts = created
-            neuralModelKey = model.key
-            return created
-        }
-    }
-
-    private suspend fun neuttsEngine(model: NeuralTtsModel): NeuTts {
-        synchronized(this) {
-            val existing = neuTts
-            if (existing != null && neuralModelKey == model.key) return existing
-        }
-        val created = withContext(Dispatchers.IO) {
-            NativeTtsEngines.ensureInstalled(appContext)
-            NeuralTtsStore.createNeuTtsEngine(appContext, model)
-        }
-        synchronized(this) {
-            val existing = neuTts
-            if (existing != null && neuralModelKey == model.key) {
-                runCatching { created.close() }
-                return existing
-            }
-            runCatching { neuralTts?.release() }
-            neuralTts = null
-            runCatching { phononTts?.close() }
-            phononTts = null
-            runCatching { neuTts?.close() }
-            neuTts = null
-            neuTts = created
             neuralModelKey = model.key
             return created
         }
@@ -520,32 +480,6 @@ class TtsManager(context: Context) {
         val speed = ServerConfig.ttsRate
         if (model == NeuralTtsModel.PHONON_31M) {
             val engine = phononEngine(model)
-            return withContext(Dispatchers.IO) {
-                try {
-                    val chunks = ArrayList<FloatArray>()
-                    engine.speak(clean) { pcm ->
-                        chunks.add(pcm)
-                        true
-                    }
-                    val total = chunks.sumOf { it.size }
-                    val merged = FloatArray(total)
-                    var offset = 0
-                    for (chunk in chunks) {
-                        chunk.copyInto(merged, offset)
-                        offset += chunk.size
-                    }
-                    GeneratedAudio(merged, 24000)
-                } catch (e: IllegalStateException) {
-                    if (e.message?.contains("nothing to synthesize", ignoreCase = true) == true) {
-                        GeneratedAudio(FloatArray(0), 24000)
-                    } else {
-                        throw e
-                    }
-                }
-            }
-        }
-        if (model == NeuralTtsModel.NEUTTS_MINI_1) {
-            val engine = neuttsEngine(model)
             return withContext(Dispatchers.IO) {
                 try {
                     val chunks = ArrayList<FloatArray>()
@@ -587,7 +521,6 @@ class TtsManager(context: Context) {
                     sid = 0,
                     speed = speed,
                 )
-                NeuralTtsModel.NEUTTS_MINI_1,
                 NeuralTtsModel.PHONON_31M -> error("handled above")
             }
         }
@@ -788,110 +721,12 @@ class TtsManager(context: Context) {
         }
     }
 
-    private suspend fun speakNeuTtsStreaming(
-        model: NeuralTtsModel,
-        item: Int,
-        sentenceStart: Int,
-        sentenceText: String,
-        onSynthesisDone: () -> Unit = {},
-    ) {
-        val clean = sentenceText.trim()
-        if (clean.isEmpty() || !clean.any { it.isLetterOrDigit() }) return
-        val engine = neuttsEngine(model)
-        val sampleRate = 24000
-        val track = createStreamingTrack(sampleRate)
-        activeAudioTrack = track
-        val rate = ServerConfig.ttsRate.coerceIn(0.5f, 2f)
-        val samplesWritten = AtomicLong(0)
-        val synthesisDone = AtomicBoolean(false)
-        val words = wordRanges(sentenceText)
-        val cancelled = AtomicBoolean(false)
-        try {
-            if (rate != 1f) {
-                runCatching {
-                    val params = track.playbackParams
-                    params.speed = rate
-                    params.pitch = 1f
-                    track.playbackParams = params
-                }
-            }
-            track.play()
-            withContext(Dispatchers.IO) {
-                val highlightJob = launch(Dispatchers.Main) {
-                    var lastWord = -1
-                    val estimatedMs = (words.size * 350.0 / rate).toLong().coerceAtLeast(500L)
-                    while (isActive && !cancelled.get()) {
-                        val written = samplesWritten.get()
-                        val playedMs = (track.playbackHeadPosition.toLong() * 1000L / sampleRate / rate).toLong()
-                        val totalMs = if (synthesisDone.get() && written > 0) {
-                            (written * 1000L / sampleRate / rate).toLong().coerceAtLeast(1L)
-                        } else {
-                            maxOf(estimatedMs, playedMs + 1L)
-                        }
-                        if (words.isNotEmpty() && written > 0) {
-                            val index = ((playedMs.toFloat() / totalMs) * words.size)
-                                .toInt()
-                                .coerceIn(0, words.size - 1)
-                            if (index != lastWord) {
-                                lastWord = index
-                                val (start, end) = words[index]
-                                listener?.onWord(item, sentenceStart + start, sentenceStart + end)
-                            }
-                        }
-                        if (synthesisDone.get()) {
-                            if (track.playbackHeadPosition.toLong() >= written) break
-                        }
-                        delay(40)
-                    }
-                    val written = samplesWritten.get()
-                    while (isActive && !cancelled.get() && written > 0 && track.playbackHeadPosition.toLong() < written) {
-                        delay(20)
-                    }
-                }
-                try {
-                    engine.speak(clean) { pcm ->
-                        if (cancelled.get() || !isActive) return@speak false
-                        val shortPcm = ShortArray(pcm.size) { i ->
-                            (pcm[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
-                        }
-                        var offset = 0
-                        while (offset < shortPcm.size) {
-                            if (cancelled.get() || !isActive) return@speak false
-                            val n = track.write(shortPcm, offset, shortPcm.size - offset)
-                            if (n <= 0) return@speak false
-                            offset += n
-                            samplesWritten.addAndGet(n.toLong())
-                        }
-                        !cancelled.get() && isActive
-                    }
-                } catch (e: IllegalStateException) {
-                    if (e.message?.contains("nothing to synthesize", ignoreCase = true) != true) throw e
-                } finally {
-                    synthesisDone.set(true)
-                    onSynthesisDone()
-                }
-                highlightJob.join()
-            }
-        } catch (e: CancellationException) {
-            cancelled.set(true)
-            throw e
-        } finally {
-            if (activeAudioTrack === track) activeAudioTrack = null
-            runCatching { track.stop() }
-            runCatching { track.release() }
-        }
-    }
-
     private suspend fun previewNeural(model: NeuralTtsModel, text: String): Boolean {
         val audio = runCatching { synthesize(model, text) }.getOrNull() ?: return false
         val pcm = samplesToPcm(audio.samples)
         if (pcm.isEmpty()) return false
         val track = createTrack(audio) ?: return false
-        val rate = if (model == NeuralTtsModel.PHONON_31M || model == NeuralTtsModel.NEUTTS_MINI_1) {
-            ServerConfig.ttsRate.coerceIn(0.5f, 2f)
-        } else {
-            1f
-        }
+        val rate = if (model == NeuralTtsModel.PHONON_31M) ServerConfig.ttsRate.coerceIn(0.5f, 2f) else 1f
         previewTrack = track
         try {
             track.write(pcm, 0, pcm.size)
