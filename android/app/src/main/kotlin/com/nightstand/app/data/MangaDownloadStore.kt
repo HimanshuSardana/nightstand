@@ -119,7 +119,7 @@ object MangaDownloadStore {
         updateItem(chapterId) { it.copy(status = MangaDownloadStatus.Downloading, progress = 0f, error = null) }
         try {
             val page = Api.getChapter(chapterId)
-            val urls = page.pages
+            val urls = page.pages.mapNotNull { Api.absolute(it) }
             if (urls.isEmpty()) throw IllegalStateException("No pages found")
             val pdfFile = MangaPdfBuilder.build(
                 context = context,
