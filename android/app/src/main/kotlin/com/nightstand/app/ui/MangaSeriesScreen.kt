@@ -2,10 +2,7 @@
 
 package com.nightstand.app.ui
 
-import android.content.ContentValues
 import android.content.Context
-import android.os.Environment
-import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -44,6 +41,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.Button
@@ -94,17 +92,17 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.MangaChapter
+import com.nightstand.app.data.MangaDownloadItem
+import com.nightstand.app.data.MangaDownloadStore
+import com.nightstand.app.data.OfflineState
 import com.nightstand.app.data.MangaSeries
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 private val mangaWriteScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -126,8 +124,6 @@ fun MangaSeriesScreen(
     var selectedChapter by remember { mutableStateOf<MangaChapter?>(null) }
     var selectedIds by remember(seriesId) { mutableStateOf(setOf<String>()) }
     val selectionMode = selectedIds.isNotEmpty()
-    var downloading by remember(seriesId) { mutableStateOf(false) }
-    var downloadProgress by remember(seriesId) { mutableStateOf<Pair<Int, Int>?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val titleThresholdPx = with(LocalDensity.current) { 72.dp.roundToPx() }
@@ -180,45 +176,24 @@ fun MangaSeriesScreen(
     }
 
     fun downloadSelected() {
-        if (downloading || selectedIds.isEmpty()) return
-        val ids = chapters.filter { it.id in selectedIds }.map { it.id }
+        if (selectedIds.isEmpty()) return
         val seriesTitle = series?.title ?: "Manga"
-        val chaptersById = chapters.associateBy { it.id }
-        downloading = true
-        downloadProgress = 0 to ids.size
-        scope.launch {
-            var ok = 0
-            var failed = 0
-            try {
-                for ((idx, chapterId) in ids.withIndex()) {
-                    downloadProgress = (idx + 1) to ids.size
-                    val chapter = chaptersById[chapterId]
-                    val result = runCatching {
-                        downloadChapterCbz(context, seriesTitle, chapter, chapterId)
-                    }
-                    if (result.isSuccess) {
-                        ok++
-                    } else {
-                        val err = result.exceptionOrNull()
-                        if (err is kotlinx.coroutines.CancellationException) throw err
-                        failed++
-                    }
-                }
-                val msg = when {
-                    failed == 0 -> "Downloaded $ok chapter${if (ok == 1) "" else "s"}"
-                    ok == 0 -> "Download failed"
-                    else -> "Downloaded $ok, failed $failed"
-                }
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-            } finally {
-                downloading = false
-                downloadProgress = null
-                selectedIds = emptySet()
-            }
+        val items = chapters.filter { it.id in selectedIds }.map { ch ->
+            MangaDownloadItem(
+                chapterId = ch.id,
+                seriesId = seriesId,
+                seriesTitle = seriesTitle,
+                chapterTitle = ch.title,
+                chapterNumber = ch.number,
+            )
         }
+        MangaDownloadStore.enqueue(context, items)
+        val count = items.size
+        selectedIds = emptySet()
+        Toast.makeText(context, "Queued $count chapter${if (count == 1) "" else "s"}", Toast.LENGTH_SHORT).show()
     }
 
-    BackHandler(selectionMode) { if (!downloading) selectedIds = emptySet() }
+    BackHandler(selectionMode) { selectedIds = emptySet() }
 
     Scaffold(
         topBar = {
@@ -226,10 +201,8 @@ fun MangaSeriesScreen(
                 title = {
                     AnimatedContent(targetState = selectionMode, label = "seriesTitleMode") { selecting ->
                         if (selecting) {
-                            val progress = downloadProgress
                             Text(
-                                if (downloading && progress != null) "Downloading ${progress.first}/${progress.second}"
-                                else "${selectedIds.size} selected",
+                                "${selectedIds.size} selected",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -244,7 +217,7 @@ fun MangaSeriesScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = { if (selectionMode) { if (!downloading) selectedIds = emptySet() } else onBack() }) {
+                    IconButton(onClick = { if (selectionMode) selectedIds = emptySet() else onBack() }) {
                         AnimatedContent(targetState = selectionMode, label = "seriesNavIcon") { selecting ->
                             Icon(
                                 if (selecting) Icons.Filled.Close else Icons.AutoMirrored.Filled.ArrowBack,
@@ -259,21 +232,8 @@ fun MangaSeriesScreen(
                         enter = expandHorizontally() + fadeIn(),
                         exit = shrinkHorizontally() + fadeOut(),
                     ) {
-                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                            AnimatedContent(targetState = downloading, label = "downloadState") { busy ->
-                                if (busy) {
-                                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(22.dp),
-                                            strokeWidth = 2.dp,
-                                        )
-                                    }
-                                } else {
-                                    IconButton(onClick = { downloadSelected() }) {
-                                        Icon(Icons.Filled.Download, "Download selected")
-                                    }
-                                }
-                            }
+                        IconButton(onClick = { downloadSelected() }) {
+                            Icon(Icons.Filled.Download, "Download selected")
                         }
                     }
                 },
@@ -427,27 +387,43 @@ fun MangaSeriesScreen(
                         }
                     }
                 }
+                val offline = OfflineState.isOffline
+                val visibleChapters = if (offline) chapters.filter { MangaDownloadStore.isDownloaded(it.id) } else chapters
                 item {
                     Text(
-                        "Chapters (${chapters.size})",
+                        if (offline) "Downloaded chapters (${visibleChapters.size})" else "Chapters (${chapters.size})",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                 }
-                if (chapters.isEmpty() && loading) {
+                if (visibleChapters.isEmpty() && loading) {
                     item {
                         Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
                             LoadingIndicator(Modifier.size(44.dp))
                         }
                     }
                 }
-                items(chapters, key = { it.id }) { chapter ->
+                if (visibleChapters.isEmpty() && !loading) {
+                    item {
+                        Text(
+                            if (offline) "No downloaded chapters." else "No chapters found.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+                items(visibleChapters, key = { it.id }) { chapter ->
                     val selected = chapter.id in selectedIds
+                    val downloaded = MangaDownloadStore.isDownloaded(chapter.id)
+                    val dlProgress = MangaDownloadStore.progressFor(chapter.id)
                     ChapterRow(
                         chapter = chapter,
                         selected = selected,
                         selectionMode = selectionMode,
+                        downloaded = downloaded,
+                        downloadProgress = dlProgress,
                         onClick = {
                             if (selectionMode) {
                                 selectedIds = if (selected) selectedIds - chapter.id else selectedIds + chapter.id
@@ -594,6 +570,8 @@ private fun ChapterRow(
     chapter: MangaChapter,
     selected: Boolean,
     selectionMode: Boolean,
+    downloaded: Boolean,
+    downloadProgress: Float?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -657,6 +635,22 @@ private fun ChapterRow(
                 )
             }
         }
+        when {
+            downloadProgress != null -> {
+                FilledDownloadIndicator(
+                    progress = downloadProgress,
+                    modifier = Modifier.padding(start = 8.dp).size(22.dp),
+                )
+            }
+            downloaded -> {
+                Icon(
+                    Icons.Filled.DownloadDone,
+                    contentDescription = "Downloaded",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 8.dp).size(20.dp),
+                )
+            }
+        }
     }
 }
 
@@ -696,86 +690,3 @@ private fun formatChapterDate(epochMillis: Long): String? {
     return SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(millis))
 }
 
-private suspend fun downloadChapterCbz(
-    context: Context,
-    seriesTitle: String,
-    chapter: MangaChapter?,
-    chapterId: String,
-) = withContext(Dispatchers.IO) {
-    val page = Api.getChapter(chapterId)
-    val urls = page.pages
-    if (urls.isEmpty()) throw IllegalStateException("No pages found")
-
-    val chapterLabel = chapter?.let {
-        val num = if (it.number % 1.0 == 0.0) it.number.toInt().toString() else it.number.toString()
-        "Chapter $num"
-    } ?: "Chapter"
-    val rawName = "$seriesTitle - $chapterLabel".sanitizeFileName()
-    val fileName = "$rawName.cbz"
-
-    val resolver = context.contentResolver
-    val values = ContentValues().apply {
-        put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-        put(MediaStore.Downloads.MIME_TYPE, "application/vnd.comicbook+zip")
-        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Nightstand")
-        put(MediaStore.Downloads.IS_PENDING, 1)
-    }
-    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-        ?: throw IllegalStateException("Could not create download")
-
-    try {
-        resolver.openOutputStream(uri)?.use { out ->
-            ZipOutputStream(out.buffered()).use { zip ->
-                urls.forEachIndexed { index, url ->
-                    val bytes = downloadBytes(url)
-                    val ext = imageExtension(bytes, url)
-                    val entryName = "%03d.%s".format(index + 1, ext)
-                    zip.putNextEntry(ZipEntry(entryName))
-                    zip.write(bytes)
-                    zip.closeEntry()
-                }
-            }
-        } ?: throw IllegalStateException("Could not open download")
-        values.clear()
-        values.put(MediaStore.Downloads.IS_PENDING, 0)
-        resolver.update(uri, values, null, null)
-    } catch (e: Exception) {
-        resolver.delete(uri, null, null)
-        throw e
-    }
-}
-
-private fun downloadBytes(url: String): ByteArray {
-    val conn = java.net.URL(Api.absolute(url) ?: url).openConnection() as java.net.HttpURLConnection
-    conn.connectTimeout = 15_000
-    conn.readTimeout = 60_000
-    conn.instanceFollowRedirects = true
-    conn.setRequestProperty("User-Agent", "NightstandAndroid/0.1 (personal e-reader)")
-    try {
-        val code = conn.responseCode
-        if (code !in 200..299) throw IllegalStateException("Page download failed ($code)")
-        return conn.inputStream.use { it.readBytes() }
-    } finally {
-        conn.disconnect()
-    }
-}
-
-private fun imageExtension(bytes: ByteArray, url: String): String {
-    if (bytes.size >= 12) {
-        if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) return "jpg"
-        if (bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte()) return "png"
-        if (bytes[0] == 0x47.toByte() && bytes[1] == 0x49.toByte()) return "gif"
-        if (bytes[0] == 0x52.toByte() && bytes[1] == 0x49.toByte() &&
-            bytes[8] == 0x57.toByte() && bytes[9] == 0x45.toByte()) return "webp"
-    }
-    val lower = url.lowercase()
-    return when {
-        lower.contains(".png") -> "png"
-        lower.contains(".webp") -> "webp"
-        lower.contains(".gif") -> "gif"
-        else -> "jpg"
-    }
-}
-
-private fun String.sanitizeFileName(): String =
-    replace(Regex("[\\\\/:*?\"<>|]"), "_").replace(Regex("\\s+"), " ").trim().take(120)
