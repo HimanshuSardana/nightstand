@@ -63,11 +63,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.key
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.graphicsLayer
@@ -261,16 +263,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                     val result = loader.execute(ImageRequest.Builder(context).data(urls[index]).build())
                     var bitmap = (result.image as? BitmapImage)?.bitmap
                         ?: error("page ${index + 1} could not be loaded")
-                    val maxDim = 1400
-                    if (bitmap.width > maxDim || bitmap.height > maxDim) {
-                        val scale = maxDim.toFloat() / maxOf(bitmap.width, bitmap.height)
-                        bitmap = Bitmap.createScaledBitmap(
-                            bitmap,
-                            (bitmap.width * scale).toInt().coerceAtLeast(1),
-                            (bitmap.height * scale).toInt().coerceAtLeast(1),
-                            true,
-                        )
-                    }
+                    bitmap = MangaPdfBuilder.scalePage(bitmap)
                     val tmp = File(dir, "$index.jpg.part")
                     val target = File(dir, "$index.jpg")
                     withContext(Dispatchers.IO) {
@@ -537,6 +530,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                             initialPage = currentPage,
                             pageVersion = pageVersion,
                             theme = theme,
+                            fitToWidth = ServerConfig.mangaFitWidth,
                             onPageSettled = { currentPage = it },
                             onTap = { showChrome = !showChrome },
                             onLongPress = {
@@ -940,6 +934,40 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                             }
                         }
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Page display",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = ServerConfig.mangaFitWidth,
+                                role = Role.Switch,
+                            ) { ServerConfig.updateMangaFitWidth(it) }
+                            .padding(horizontal = 24.dp, vertical = 10.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Fit to width",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                "Fill the screen width and scroll tall pages vertically",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = ServerConfig.mangaFitWidth,
+                            onCheckedChange = null,
+                        )
+                    }
                 }
             }
         }
@@ -983,8 +1011,19 @@ internal suspend fun renderMangaPage(file: File, page: Int): Bitmap? = withConte
             PdfRenderer(pfd).use { renderer ->
                 if (page !in 0 until renderer.pageCount) return@withContext null
                 renderer.openPage(page).use { pg ->
-                    val maxDim = 2000
-                    val scale = minOf(1f, maxDim.toFloat() / maxOf(pg.width, pg.height))
+                    // Render at the page's actual width (up to a cap) rather than
+                    // fitting the longest side, otherwise long-strip pages lose
+                    // their horizontal resolution and look pixelated.
+                    val maxWidth = 1600
+                    val maxPixels = 24_000_000L
+                    val widthScale = minOf(1f, maxWidth.toFloat() / pg.width.coerceAtLeast(1))
+                    val pixels = pg.width.toLong() * pg.height.toLong()
+                    val pixelScale = if (pixels > maxPixels) {
+                        kotlin.math.sqrt(maxPixels.toDouble() / pixels.toDouble()).toFloat()
+                    } else {
+                        1f
+                    }
+                    val scale = minOf(widthScale, pixelScale, 1f)
                     val w = (pg.width * scale).toInt().coerceAtLeast(1)
                     val h = (pg.height * scale).toInt().coerceAtLeast(1)
                     val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

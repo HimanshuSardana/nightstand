@@ -643,6 +643,8 @@ object ServerConfig {
         private set
     var mangaReadingMode by mutableStateOf(MangaReadingMode.LongStrip)
         private set
+    var mangaFitWidth by mutableStateOf(true)
+        private set
     var rssFontScale by mutableFloatStateOf(1f)
         private set
     var rssSerif by mutableStateOf(true)
@@ -687,6 +689,7 @@ object ServerConfig {
         mangaLayout = LibraryLayout.entries.firstOrNull { it.key == mangaKey } ?: LibraryLayout.Grid
         val mangaReadingKey = prefs.getString("manga_reading_mode", MangaReadingMode.LongStrip.key)
         mangaReadingMode = MangaReadingMode.entries.firstOrNull { it.key == mangaReadingKey } ?: MangaReadingMode.LongStrip
+        mangaFitWidth = prefs.getBoolean("manga_fit_width", true)
         rssFontScale = prefs.getFloat("rss_font_scale", 1f)
         rssSerif = prefs.getBoolean("rss_serif", true)
         rssLineScale = prefs.getFloat("rss_line_scale", 1f)
@@ -759,6 +762,11 @@ object ServerConfig {
     fun updateMangaReadingMode(mode: MangaReadingMode) {
         prefs.edit().putString("manga_reading_mode", mode.key).apply()
         mangaReadingMode = mode
+    }
+
+    fun updateMangaFitWidth(enabled: Boolean) {
+        prefs.edit().putBoolean("manga_fit_width", enabled).apply()
+        mangaFitWidth = enabled
     }
 
     fun updateEpubLineScale(scale: Float) {

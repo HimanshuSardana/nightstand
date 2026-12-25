@@ -13,6 +13,8 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.RandomAccessFile
 import kotlin.coroutines.coroutineContext
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 // Minimal streaming PDF writer for JPEG image pages. Objects are appended as
 // pages arrive; a snapshot copy can be finalized (xref/trailer appended to the
@@ -166,6 +168,34 @@ object MangaPdfBuilder {
     const val PLACEHOLDER_WIDTH = 1200
     const val PLACEHOLDER_HEIGHT = 1700
 
+    // Keep long-strip pages legible: scale by width (not longest side), so a
+    // 800x12000 webtoon page keeps its 800px width instead of shrinking to
+    // ~100px. The pixel cap only stops pathological images from exhausting
+    // memory.
+    private const val MAX_PAGE_WIDTH = 1400
+    private const val MAX_PAGE_HEIGHT = 14_000
+    private const val MAX_PAGE_PIXELS = 24_000_000L
+
+    fun scalePage(bitmap: Bitmap): Bitmap {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return bitmap
+        val widthScale = if (w > MAX_PAGE_WIDTH) MAX_PAGE_WIDTH.toFloat() / w else 1f
+        val heightScale = if (h > MAX_PAGE_HEIGHT) MAX_PAGE_HEIGHT.toFloat() / h else 1f
+        val pixels = w.toLong() * h.toLong()
+        val pixelScale = if (pixels > MAX_PAGE_PIXELS) {
+            sqrt(MAX_PAGE_PIXELS.toDouble() / pixels.toDouble()).toFloat()
+        } else {
+            1f
+        }
+        val scale = minOf(widthScale, heightScale, pixelScale, 1f)
+        if (scale >= 0.999f) return bitmap
+        val newW = (w * scale).roundToInt().coerceAtLeast(1)
+        val newH = (h * scale).roundToInt().coerceAtLeast(1)
+        if (newW == w && newH == h) return bitmap
+        return Bitmap.createScaledBitmap(bitmap, newW, newH, true)
+    }
+
     fun chapterDir(context: Context): File = File(context.filesDir, "manga-pdf").apply { mkdirs() }
     fun chapterPdf(context: Context, chapterId: String): File = File(chapterDir(context), "$chapterId.pdf")
     fun chapterSnapshot(context: Context, chapterId: String): File = File(chapterDir(context), "$chapterId.snapshot.pdf")
@@ -245,16 +275,7 @@ object MangaPdfBuilder {
                 val result = loader.execute(ImageRequest.Builder(context).data(url).build())
                 var bitmap = (result.image as? BitmapImage)?.bitmap
                     ?: throw IllegalStateException("page ${index + 1} could not be loaded")
-                val maxDim = 2600
-                if (bitmap.width > maxDim || bitmap.height > maxDim) {
-                    val scale = maxDim.toFloat() / maxOf(bitmap.width, bitmap.height)
-                    bitmap = Bitmap.createScaledBitmap(
-                        bitmap,
-                        (bitmap.width * scale).toInt().coerceAtLeast(1),
-                        (bitmap.height * scale).toInt().coerceAtLeast(1),
-                        true,
-                    )
-                }
+                bitmap = scalePage(bitmap)
                 val bytes = ByteArrayOutputStream().also { out ->
                     bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
                 }.toByteArray()
@@ -297,6 +318,24 @@ object MangaPdfCache {
         }
         // Leftover per-page download files from interrupted sessions.
         File(context.cacheDir, "manga-pages").listFiles()?.forEach { it.deleteRecursively() }
+        // Older builds downscaled long-strip pages by their longest side, which
+        // baked pixelated pages into the cached PDFs. Drop the cached (not
+        // user-downloaded) copies once so they rebuild at the new resolution.
+        val prefs = context.getSharedPreferences("nightstand_manga_cache", Context.MODE_PRIVATE)
+        if (prefs.getInt("page_scale_version", 1) < 2) {
+            dir.listFiles()?.forEach { file ->
+                if (file.name.endsWith(".pdf") &&
+                    !file.name.endsWith(".placeholder.pdf") &&
+                    !file.name.endsWith(".snapshot.pdf") &&
+                    !file.name.endsWith(".tmp.pdf")
+                ) {
+                    val chapterId = file.name.removeSuffix(".pdf")
+                    val keep = runCatching { MangaDownloadStore.isDownloaded(chapterId) }.getOrDefault(false)
+                    if (!keep) file.delete()
+                }
+            }
+            prefs.edit().putInt("page_scale_version", 2).apply()
+        }
         pruneChapterCache(context)
     }
 
