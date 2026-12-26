@@ -7,3 +7,8 @@
 -keep class com.sun.jna.** { *; }
 -keep class * implements com.sun.jna.** { *; }
 -dontwarn java.awt.**
+
+# Flexmark's EnumBitSet resolves enum constants reflectively from field names.
+# R8 renames enum fields unless they are kept, which causes startup crashes
+# with "No enum constant ..." in release builds.
+-keep enum com.vladsch.flexmark.** { *; }
