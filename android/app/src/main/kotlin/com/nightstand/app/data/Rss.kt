@@ -32,6 +32,7 @@ data class RssPost(
     val author: String,
     val feedTitle: String,
     val scrapeFull: Boolean = false,
+    val read: Boolean = false,
 )
 
 /**
@@ -45,6 +46,9 @@ object RssStore {
     var feeds by mutableStateOf<List<RssFeed>>(emptyList())
         private set
 
+    var readLinks by mutableStateOf<Set<String>>(emptySet())
+        private set
+
     fun init(context: android.content.Context) {
         prefs = context.getSharedPreferences("nightstand_rss", android.content.Context.MODE_PRIVATE)
         val raw = prefs.getString("feeds", null) ?: "[]"
@@ -55,6 +59,21 @@ object RssStore {
                 RssFeed(o.optString("url"), o.optString("title"), o.optBoolean("scrape", false))
             }.filter { it.url.isNotBlank() }
         }.getOrDefault(emptyList())
+        val readRaw = prefs.getString("read_links", null) ?: "[]"
+        readLinks = runCatching {
+            val arr = JSONArray(readRaw)
+            List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+        }.getOrDefault(emptySet())
+    }
+
+    fun isRead(link: String): Boolean = link.isNotBlank() && link in readLinks
+
+    fun markRead(link: String) {
+        if (link.isBlank() || link in readLinks) return
+        readLinks = readLinks + link
+        val arr = JSONArray()
+        readLinks.forEach { arr.put(it) }
+        prefs.edit().putString("read_links", arr.toString()).apply()
     }
 
     private fun persist() {

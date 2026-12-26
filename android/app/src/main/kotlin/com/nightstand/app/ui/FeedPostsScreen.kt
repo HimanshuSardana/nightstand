@@ -1,17 +1,28 @@
 package com.nightstand.app.ui
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -25,11 +36,17 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +55,7 @@ import com.nightstand.app.data.RssApi
 import com.nightstand.app.data.RssFeed
 import com.nightstand.app.data.RssPost
 import com.nightstand.app.data.RssStore
+import kotlinx.coroutines.launch
 
 private object FeedPostsCache {
     val posts = mutableMapOf<String, List<RssPost>>()
@@ -66,7 +84,11 @@ fun FeedPostsScreen(
             val feedTitle = feed?.title?.ifBlank { title ?: feedUrl } ?: (title ?: feedUrl)
             if (!title.isNullOrBlank()) RssStore.rename(feedUrl, title)
             val mapped = fetched.map {
-                it.copy(feedTitle = feedTitle, scrapeFull = feed?.scrapeFull ?: false)
+                it.copy(
+                    feedTitle = feedTitle,
+                    scrapeFull = feed?.scrapeFull ?: false,
+                    read = RssStore.isRead(it.link.ifBlank { it.title }),
+                )
             }
             posts = mapped
             FeedPostsCache.posts[feedUrl] = mapped
@@ -145,10 +167,94 @@ fun FeedPostsScreen(
                         }
                     }
                     items(posts, key = { it.link.ifBlank { it.title } }) { post ->
-                        PostCard(post, onClick = { onOpenArticle(post) })
+                        SwipeToMarkReadRow(
+                            read = post.read,
+                            onMarkRead = {
+                                val key = post.link.ifBlank { post.title }
+                                RssStore.markRead(key)
+                                val updated = posts.map {
+                                    if (it.link.ifBlank { it.title } == key) it.copy(read = true) else it
+                                }
+                                posts = updated
+                                FeedPostsCache.posts[feedUrl] = updated
+                            },
+                        ) {
+                            PostCard(post, onClick = { onOpenArticle(post) })
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SwipeToMarkReadRow(
+    read: Boolean,
+    onMarkRead: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val density = LocalDensity.current
+    val thresholdPx = with(density) { 72.dp.toPx() }
+    val maxSwipePx = with(density) { 132.dp.toPx() }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    val currentRead by rememberUpdatedState(read)
+    val currentOnMarkRead by rememberUpdatedState(onMarkRead)
+    val scope = rememberCoroutineScope()
+    val dragState = rememberDraggableState { delta ->
+        if (!currentRead) {
+            offsetX = (offsetX + delta).coerceIn(-maxSwipePx, 0f)
+        }
+    }
+    Box(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)),
+    ) {
+        if (!read && offsetX < -0.5f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(end = 16.dp),
+                ) {
+                    Text(
+                        "Mark read",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .graphicsLayer { translationX = offsetX }
+                .draggable(
+                    state = dragState,
+                    orientation = Orientation.Horizontal,
+                    enabled = !read,
+                    onDragStopped = {
+                        val shouldMark = offsetX <= -thresholdPx && !currentRead
+                        if (shouldMark) currentOnMarkRead()
+                        scope.launch {
+                            animate(offsetX, 0f, animationSpec = tween(180)) { value, _ ->
+                                offsetX = value
+                            }
+                        }
+                    },
+                ),
+        ) {
+            content()
         }
     }
 }

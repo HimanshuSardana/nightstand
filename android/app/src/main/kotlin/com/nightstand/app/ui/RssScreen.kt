@@ -285,10 +285,12 @@ internal fun PostCard(post: RssPost, onClick: () -> Unit) {
             .padding(vertical = 10.dp),
     ) {
         Column(Modifier.weight(1f)) {
+            val readAlpha = if (post.read) 0.5f else 1f
             Text(
                 post.title,
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = readAlpha),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -302,7 +304,7 @@ internal fun PostCard(post: RssPost, onClick: () -> Unit) {
                 Text(
                     byline,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = readAlpha),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -312,7 +314,7 @@ internal fun PostCard(post: RssPost, onClick: () -> Unit) {
                 Text(
                     post.description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = readAlpha),
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
