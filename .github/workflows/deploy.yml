@@ -93,21 +93,29 @@ jobs:
           chmod +x nightstand.new
           mv -f nightstand.new nightstand
 
-          linger=$(loginctl show-user -p Linger --value 2>/dev/null || echo no)
-          if [ "$linger" = "yes" ] && systemctl --user cat nightstand >/dev/null 2>&1; then
-            systemctl --user restart nightstand
+          export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+          if [ -S "$XDG_RUNTIME_DIR/bus" ] && systemctl --user cat nightstand >/dev/null 2>&1; then
+            systemctl --user stop nightstand
+            pkill -TERM -x nightstand 2>/dev/null || true
+            for _ in $(seq 1 50); do
+              pgrep -x nightstand >/dev/null || break
+              sleep 0.2
+            done
+            pkill -KILL -x nightstand 2>/dev/null || true
+            systemctl --user start nightstand
           else
             if [ -f nightstand.pid ]; then
               old_pid=$(cat nightstand.pid)
               if kill -0 "$old_pid" 2>/dev/null; then
                 kill -TERM "$old_pid" 2>/dev/null || true
-                for _ in $(seq 1 50); do
-                  kill -0 "$old_pid" 2>/dev/null || break
-                  sleep 0.2
-                done
-                kill -9 "$old_pid" 2>/dev/null || true
               fi
             fi
+            pkill -TERM -x nightstand 2>/dev/null || true
+            for _ in $(seq 1 50); do
+              pgrep -x nightstand >/dev/null || break
+              sleep 0.2
+            done
+            pkill -KILL -x nightstand 2>/dev/null || true
             nohup ./nightstand -addr 127.0.0.1:8000 -data ./data >>nightstand.log 2>&1 &
             echo $! > nightstand.pid
           fi
