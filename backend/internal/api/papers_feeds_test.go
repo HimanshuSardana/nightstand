@@ -235,3 +235,57 @@ func TestFeedValidation(t *testing.T) {
 		t.Errorf("delete without url status = %d, want 400", res.StatusCode)
 	}
 }
+
+func TestFeedReads(t *testing.T) {
+	srv, _ := newTestServer(t)
+
+	res := do(t, http.MethodGet, srv.URL+"/api/feeds/read", nil)
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("list reads status = %d", res.StatusCode)
+	}
+	var reads feedReadsJSON
+	decodeJSON(t, res.Body, &reads)
+	closeBody(t, res)
+	if reads.Links == nil || len(reads.Links) != 0 {
+		t.Fatalf("initial reads = %+v", reads)
+	}
+
+	res = do(t, http.MethodPut, srv.URL+"/api/feeds/read", map[string]any{
+		"links": []string{"https://example.com/a", "https://example.com/b", "https://example.com/a", "  "},
+	})
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("mark reads status = %d", res.StatusCode)
+	}
+	decodeJSON(t, res.Body, &reads)
+	closeBody(t, res)
+	if len(reads.Links) != 2 {
+		t.Fatalf("marked reads = %+v", reads)
+	}
+
+	res = do(t, http.MethodGet, srv.URL+"/api/feeds/read", nil)
+	decodeJSON(t, res.Body, &reads)
+	closeBody(t, res)
+	seen := map[string]bool{}
+	for _, link := range reads.Links {
+		seen[link] = true
+	}
+	if len(reads.Links) != 2 || !seen["https://example.com/a"] || !seen["https://example.com/b"] {
+		t.Fatalf("reads after mark = %+v", reads)
+	}
+
+	res = do(t, http.MethodPut, srv.URL+"/api/feeds/read", map[string]any{
+		"links": []string{"https://example.com/c"},
+	})
+	decodeJSON(t, res.Body, &reads)
+	closeBody(t, res)
+	if len(reads.Links) != 3 {
+		t.Fatalf("merged reads = %+v", reads)
+	}
+
+	res = do(t, http.MethodGet, srv.URL+"/api/feeds/read", nil)
+	decodeJSON(t, res.Body, &reads)
+	closeBody(t, res)
+	if len(reads.Links) != 3 {
+		t.Fatalf("cached reads after merge = %+v", reads)
+	}
+}

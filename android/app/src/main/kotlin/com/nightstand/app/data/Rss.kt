@@ -7,7 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -42,6 +45,7 @@ data class RssPost(
 object RssStore {
     private lateinit var prefs: SharedPreferences
     private var loaded = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     var feeds by mutableStateOf<List<RssFeed>>(emptyList())
         private set
@@ -68,12 +72,32 @@ object RssStore {
 
     fun isRead(link: String): Boolean = link.isNotBlank() && link in readLinks
 
-    fun markRead(link: String) {
-        if (link.isBlank() || link in readLinks) return
-        readLinks = readLinks + link
+    private fun applyReadLinks(links: Set<String>) {
+        if (links == readLinks) return
+        readLinks = links
         val arr = JSONArray()
         readLinks.forEach { arr.put(it) }
         prefs.edit().putString("read_links", arr.toString()).apply()
+    }
+
+    fun markRead(link: String) {
+        if (link.isBlank() || link in readLinks) return
+        applyReadLinks(readLinks + link)
+        val snapshot = readLinks
+        scope.launch {
+            runCatching { Api.markFeedsRead(snapshot) }
+        }
+    }
+
+    private suspend fun syncReadLinks() {
+        try {
+            val remote = Api.listFeedReads().toSet()
+            val merged = readLinks + remote
+            applyReadLinks(if (remote.containsAll(readLinks)) merged else readLinks + Api.markFeedsRead(merged))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        }
     }
 
     private fun persist() {
@@ -104,6 +128,7 @@ object RssStore {
             throw e
         } catch (_: Exception) {
         }
+        syncReadLinks()
     }
 
     suspend fun add(feed: RssFeed) {

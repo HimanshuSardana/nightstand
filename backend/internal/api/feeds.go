@@ -37,6 +37,44 @@ func (s *Server) feedFail(w http.ResponseWriter, err error) {
 	writeError(w, http.StatusInternalServerError, "internal error")
 }
 
+type feedReadsJSON struct {
+	Links []string `json:"links"`
+}
+
+func (s *Server) listFeedReads(w http.ResponseWriter, r *http.Request) {
+	links, err := s.store.ListFeedReads(r.Context())
+	if err != nil {
+		s.feedFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, feedReadsJSON{Links: links})
+}
+
+func (s *Server) putFeedReads(w http.ResponseWriter, r *http.Request) {
+	var body feedReadsJSON
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	keys := make([]string, 0, len(body.Links))
+	for _, link := range body.Links {
+		link = strings.TrimSpace(link)
+		if link != "" {
+			keys = append(keys, link)
+		}
+	}
+	if err := s.store.MarkFeedsRead(r.Context(), keys); err != nil {
+		s.feedFail(w, err)
+		return
+	}
+	links, err := s.store.ListFeedReads(r.Context())
+	if err != nil {
+		s.feedFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, feedReadsJSON{Links: links})
+}
+
 func (s *Server) listFeeds(w http.ResponseWriter, r *http.Request) {
 	feeds, err := s.store.ListFeeds(r.Context())
 	if err != nil {

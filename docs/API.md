@@ -47,6 +47,8 @@ single-user and unauthenticated.
 | Route | Purpose |
 | --- | --- |
 | `GET /api/feeds` | subscribed RSS/Atom feeds, oldest first |
+| `GET /api/feeds/read` | read RSS post keys, oldest first |
+| `PUT /api/feeds/read` | mark posts read: `{"links": ["..."]}` (idempotent merge, returns all read keys) |
 | `POST /api/feeds` | upsert `{"url": "...", "title": "...", "scrapeFull": false}` |
 | `PATCH /api/feeds` | update `title` / `scrapeFull` for `{"url": "..."}` |
 | `DELETE /api/feeds?url=...` | unsubscribe a feed |
