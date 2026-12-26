@@ -89,6 +89,8 @@ kotlin {
 dependencies {
     implementation("org.apache.commons:commons-compress:1.21")
     implementation("org.jsoup:jsoup:1.18.3")
+    implementation("com.vladsch.flexmark:flexmark-html2md-converter:0.64.8")
+    implementation("com.vladsch.flexmark:flexmark:0.64.8")
     implementation("net.java.dev.jna:jna:5.17.0@aar")
     implementation(compose.runtime)
     implementation(compose.foundation)

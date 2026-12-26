@@ -116,6 +116,35 @@ fun BooksSkeleton(layout: LibraryLayout) {
 }
 
 @Composable
+fun RssPostsSkeleton() {
+    val alpha = skeletonAlpha()
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        userScrollEnabled = false,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        lazyItems((0 until 8).toList()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            ) {
+                SkeletonBox(Modifier.fillMaxWidth(0.88f).height(14.dp), alpha)
+                Spacer(Modifier.height(6.dp))
+                SkeletonBox(Modifier.fillMaxWidth(0.6f).height(14.dp), alpha)
+                Spacer(Modifier.height(6.dp))
+                SkeletonBox(Modifier.fillMaxWidth(0.42f).height(10.dp), alpha)
+                Spacer(Modifier.height(10.dp))
+                SkeletonBox(Modifier.fillMaxWidth().height(11.dp), alpha)
+                Spacer(Modifier.height(6.dp))
+                SkeletonBox(Modifier.fillMaxWidth().height(11.dp), alpha)
+                Spacer(Modifier.height(6.dp))
+                SkeletonBox(Modifier.fillMaxWidth(0.65f).height(11.dp), alpha)
+            }
+        }
+    }
+}
+
+@Composable
 fun MangaSkeleton(layout: LibraryLayout) {
     val alpha = skeletonAlpha()
     if (layout == LibraryLayout.List) {

@@ -34,7 +34,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nightstand.app.data.LibraryLayout
 import com.nightstand.app.data.RssApi
 import com.nightstand.app.data.RssFeed
 import com.nightstand.app.data.RssPost
@@ -109,7 +108,7 @@ fun FeedPostsScreen(
             modifier = Modifier.fillMaxSize().padding(padding),
         ) {
             when {
-                loading && posts.isEmpty() -> MangaSkeleton(LibraryLayout.List)
+                loading && posts.isEmpty() -> RssPostsSkeleton()
                 failure != null && posts.isEmpty() -> Column(
                     modifier = Modifier.fillMaxSize().padding(32.dp),
                     verticalArrangement = Arrangement.Center,
