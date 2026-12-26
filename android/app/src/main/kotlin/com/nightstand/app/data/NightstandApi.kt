@@ -377,6 +377,19 @@ object Api {
         call("DELETE", "/api/feeds?url=${enc(url)}")
     }
 
+    private fun parseFeedReads(text: String): List<String> {
+        val arr = JSONObject(text).optJSONArray("links") ?: JSONArray()
+        return List(arr.length()) { arr.optString(it) }.filter { it.isNotBlank() }
+    }
+
+    suspend fun listFeedReads(): List<String> = parseFeedReads(get("/api/feeds/read"))
+
+    suspend fun markFeedsRead(links: Collection<String>): List<String> {
+        val arr = JSONArray()
+        links.forEach { arr.put(it) }
+        return parseFeedReads(send("PUT", "/api/feeds/read", JSONObject().put("links", arr)))
+    }
+
     suspend fun downloadBook(book: Book, dest: File, onProgress: (Float?) -> Unit): File = withContext(Dispatchers.IO) {
         if (dest.exists() && dest.length() > 0) return@withContext dest
         dest.parentFile?.mkdirs()
