@@ -91,13 +91,9 @@ object RssStore {
 
     private suspend fun syncReadLinks() {
         try {
-            val remote = withContext(Dispatchers.IO) { Api.listFeedReads() }.toSet()
-            var merged = readLinks + remote
-            if (!remote.containsAll(readLinks)) {
-                val saved = withContext(Dispatchers.IO) { Api.markFeedsRead(merged) }.toSet()
-                merged = readLinks + saved
-            }
-            applyReadLinks(readLinks + merged)
+            val remote = Api.listFeedReads().toSet()
+            val merged = readLinks + remote
+            applyReadLinks(if (remote.containsAll(readLinks)) merged else readLinks + Api.markFeedsRead(merged))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

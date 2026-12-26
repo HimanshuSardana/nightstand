@@ -47,16 +47,11 @@ func (s *Server) listFeedReads(w http.ResponseWriter, r *http.Request) {
 		s.feedFail(w, err)
 		return
 	}
-	if links == nil {
-		links = []string{}
-	}
 	writeJSON(w, http.StatusOK, feedReadsJSON{Links: links})
 }
 
 func (s *Server) putFeedReads(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Links []string `json:"links"`
-	}
+	var body feedReadsJSON
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid json body")
 		return
