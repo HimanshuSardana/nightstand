@@ -353,7 +353,7 @@ fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    post.feedTitle.ifBlank { "Article" },
+                    post.title,
                     style = MaterialTheme.typography.titleMedium,
                     color = theme.ink,
                     fontWeight = FontWeight.Medium,

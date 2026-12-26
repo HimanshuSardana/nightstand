@@ -640,10 +640,11 @@ private val mathDelimiterRegex = Regex(
                 last = m.range.last + 1
                 matched = true
             }
-            if (last < run.text.length) {
+            if (!matched) {
+                out.add(run)
+            } else if (last < run.text.length) {
                 out.add(run.copy(text = run.text.substring(last)))
             }
-            if (!matched) out.add(run)
         }
         return out.filter { it.text.isNotEmpty() }
     }

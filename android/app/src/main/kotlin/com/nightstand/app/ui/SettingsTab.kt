@@ -1097,17 +1097,14 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                                     }
                                     else -> {
                                         {
-                                            TextButton(
+                                            IconButton(
                                                 onClick = { startNeuralDownload(model) },
                                                 enabled = downloadingModel == null,
                                             ) {
                                                 Icon(
                                                     Icons.Filled.Download,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(18.dp),
+                                                    contentDescription = "Download ${model.label}",
                                                 )
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("Download")
                                             }
                                         }
                                     }
