@@ -168,12 +168,62 @@ func TestResolveAndOpen(t *testing.T) {
 	}
 }
 
+func TestSearchFallsBackToNextMirror(t *testing.T) {
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(broken.Close)
+	server := fakeLibrary(t)
+	client := &Client{
+		Mirrors:  []string{broken.URL, server.URL},
+		HTTP:     server.Client(),
+		Download: server.Client(),
+	}
+
+	results, err := client.Search(context.Background(), "craft", 1)
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("got %d results after fallback, want 2", len(results))
+	}
+}
+
+func TestSearchReportsEveryFailedMirror(t *testing.T) {
+	broken := func() *httptest.Server {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+		}))
+		t.Cleanup(server.Close)
+		return server
+	}
+	first, second := broken(), broken()
+	client := &Client{
+		Mirrors:  []string{first.URL, second.URL},
+		HTTP:     second.Client(),
+		Download: second.Client(),
+	}
+
+	_, err := client.Search(context.Background(), "craft", 1)
+	if err == nil {
+		t.Fatal("Search succeeded with every mirror down")
+	}
+	for _, mirror := range client.Mirrors {
+		if !strings.Contains(err.Error(), mirror) {
+			t.Errorf("error %q does not name %s", err, mirror)
+		}
+	}
+}
+
 func TestAllowed(t *testing.T) {
 	client := New()
 	for _, url := range []string{
 		"https://libgen.li/ads.php?md5=a",
 		"https://libgen.bz/get.php?md5=a&key=b",
 		"https://cdn.libgen.li/get.php?md5=a",
+		"https://libgen.is/ads.php?md5=a",
+		"https://libgen.rs/ads.php?md5=a",
+		"https://libgen.st/ads.php?md5=a",
 	} {
 		if !client.Allowed(url) {
 			t.Errorf("%q should be allowed", url)
