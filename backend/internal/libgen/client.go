@@ -6,6 +6,7 @@ package libgen
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -55,9 +56,24 @@ const userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, li
 
 var formats = map[string]bool{"pdf": true, "epub": true}
 
+// defaultMirrors are the two libgen forks that speak the same protocol. The
+// first pair is the .li family (which carries fiction too); the .is family is
+// the long-running original and serves as a fallback when .li/.bz refuse
+// connections.
+var defaultMirrors = []string{
+	"https://libgen.li",
+	"https://libgen.bz",
+	"https://libgen.is",
+	"https://libgen.rs",
+	"https://libgen.st",
+}
+
+// each mirror gets its own budget so one silent host cannot hold up the rest.
+const mirrorTimeout = 10 * time.Second
+
 func New() *Client {
 	return &Client{
-		Mirrors:  []string{"https://libgen.li", "https://libgen.bz"},
+		Mirrors:  append([]string(nil), defaultMirrors...),
 		HTTP:     &http.Client{Timeout: 30 * time.Second},
 		Download: &http.Client{Timeout: 5 * time.Minute},
 	}
@@ -80,19 +96,26 @@ func (c *Client) Search(ctx context.Context, query string, page int) ([]Result, 
 	})
 	key := fmt.Sprintf("%d\x00%s", page, strings.ToLower(query))
 	return c.searchCache.GetOrLoad(ctx, key, func(ctx context.Context) ([]Result, error) {
-		var lastErr error
+		var errs []error
+		answered := false
 		for _, mirror := range c.Mirrors {
-			results, err := c.searchAt(ctx, mirror, query, page)
+			attemptCtx, cancel := context.WithTimeout(ctx, mirrorTimeout)
+			results, err := c.searchAt(attemptCtx, mirror, query, page)
+			cancel()
 			if err != nil {
-				lastErr = err
+				errs = append(errs, fmt.Errorf("%s: %w", mirror, err))
 				continue
 			}
+			answered = true
 			if len(results) > 0 {
 				return results, nil
 			}
 		}
-		if lastErr != nil {
-			return nil, lastErr
+		if !answered {
+			if len(errs) > 0 {
+				return nil, fmt.Errorf("every library mirror failed: %w", errors.Join(errs...))
+			}
+			return nil, fmt.Errorf("no library mirrors are configured")
 		}
 		return []Result{}, nil
 	})
@@ -156,7 +179,7 @@ func (c *Client) Resolve(ctx context.Context, result Result) (string, error) {
 		return "", err
 	}
 	request.Header.Set("User-Agent", userAgent)
-	request.Header.Set("Referer", "https://libgen.li/")
+	request.Header.Set("Referer", refererFor(result.Mirror))
 	response, err := c.HTTP.Do(request)
 	if err != nil {
 		return "", err
@@ -210,7 +233,7 @@ func (c *Client) OpenWithSize(ctx context.Context, downloadURL string) (io.ReadC
 		return nil, 0, err
 	}
 	request.Header.Set("User-Agent", userAgent)
-	request.Header.Set("Referer", "https://libgen.li/")
+	request.Header.Set("Referer", refererFor(downloadURL))
 	response, err := c.Download.Do(request)
 	if err != nil {
 		return nil, 0, err
@@ -248,6 +271,18 @@ func mirrorRoot(raw string) string {
 		return raw
 	}
 	return parsed.Scheme + "://" + parsed.Host
+}
+
+// refererFor is the site referer a mirror or its cdn expects: the origin of
+// the request, with a cdn prefix dropped so it points at the mirror itself.
+func refererFor(raw string) string {
+	root := mirrorRoot(raw)
+	parsed, err := url.Parse(root)
+	if err != nil {
+		return root + "/"
+	}
+	parsed.Host = strings.TrimPrefix(parsed.Host, "cdn.")
+	return parsed.Scheme + "://" + parsed.Host + "/"
 }
 
 var spaces = regexp.MustCompile(`\s+`)
