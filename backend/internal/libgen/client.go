@@ -39,6 +39,10 @@ type Result struct {
 type Client struct {
 	// Mirrors are tried in order; the protocol is the same on each.
 	Mirrors []string
+	// APIs are the JSON search endpoints, tried before the html mirrors.
+	APIs []string
+	// APIDownload is the host that serves files named by an API result.
+	APIDownload string
 	// HTTP answers searches and detail pages, which are quick.
 	HTTP *http.Client
 	// Download is separate because a book can be tens of megabytes.
@@ -68,14 +72,26 @@ var defaultMirrors = []string{
 	"https://libgen.st",
 }
 
+// defaultAPIs are the JSON frontend and its file host that currently answer
+// from the server; the html mirrors stay as fallbacks.
+var defaultAPIs = []string{
+	"https://libgen.pw",
+	"https://libgen.xyz",
+	"https://libgen.me",
+}
+
+const defaultAPIDownload = "https://libgen.download"
+
 // each mirror gets its own budget so one silent host cannot hold up the rest.
 const mirrorTimeout = 10 * time.Second
 
 func New() *Client {
 	return &Client{
-		Mirrors:  append([]string(nil), defaultMirrors...),
-		HTTP:     &http.Client{Timeout: 30 * time.Second},
-		Download: &http.Client{Timeout: 5 * time.Minute},
+		Mirrors:     append([]string(nil), defaultMirrors...),
+		APIs:        append([]string(nil), defaultAPIs...),
+		APIDownload: defaultAPIDownload,
+		HTTP:        &http.Client{Timeout: 30 * time.Second},
+		Download:    &http.Client{Timeout: 5 * time.Minute},
 	}
 }
 
@@ -98,6 +114,18 @@ func (c *Client) Search(ctx context.Context, query string, page int) ([]Result, 
 	return c.searchCache.GetOrLoad(ctx, key, func(ctx context.Context) ([]Result, error) {
 		var errs []error
 		answered := false
+		for _, base := range c.APIs {
+			attemptCtx, cancel := context.WithTimeout(ctx, mirrorTimeout)
+			results, err := c.searchAPI(attemptCtx, base, query, page)
+			cancel()
+			if err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", base, err))
+				continue
+			}
+			// The JSON API is authoritative: an empty answer is a real miss,
+			// not a reason to wait on unreachable html mirrors.
+			return results, nil
+		}
 		for _, mirror := range c.Mirrors {
 			attemptCtx, cancel := context.WithTimeout(ctx, mirrorTimeout)
 			results, err := c.searchAt(attemptCtx, mirror, query, page)
@@ -173,6 +201,9 @@ func (c *Client) searchAt(ctx context.Context, mirror, query string, page int) (
 func (c *Client) Resolve(ctx context.Context, result Result) (string, error) {
 	if result.Mirror == "" || result.MD5 == "" {
 		return "", fmt.Errorf("the result has no mirror to resolve")
+	}
+	if c.isAPIDownload(result.Mirror) {
+		return result.Mirror, nil
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, result.Mirror, nil)
 	if err != nil {
@@ -253,9 +284,13 @@ func (c *Client) Allowed(raw string) bool {
 		return false
 	}
 	host := parsed.Hostname()
-	for _, mirror := range c.Mirrors {
+	allowed := append(append([]string(nil), c.Mirrors...), c.APIs...)
+	if c.APIDownload != "" {
+		allowed = append(allowed, c.APIDownload)
+	}
+	for _, mirror := range allowed {
 		root, err := url.Parse(mirror)
-		if err != nil {
+		if err != nil || root.Hostname() == "" {
 			continue
 		}
 		if host == root.Hostname() || strings.HasSuffix(host, "."+root.Hostname()) {

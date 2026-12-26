@@ -215,6 +215,104 @@ func TestSearchReportsEveryFailedMirror(t *testing.T) {
 	}
 }
 
+func TestAPISearchAndDownload(t *testing.T) {
+	const apiBooks = `{"result":{"books":[
+		{"id":"1","title":"Piranesi","author":["Susanna Clarke"],"year":2020,"language":"eng","fileExtension":"epub","fileSize":4194304},
+		{"id":"2","title":"Dune","author":["Frank Herbert"],"year":1965,"language":"eng","fileExtension":"pdf","fileSize":2048000},
+		{"id":"3","title":"A Comic","author":["Someone"],"year":2001,"language":"eng","fileExtension":"cbr","fileSize":1024}
+	],"total":3},"isError":false}`
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/search/by-params":
+			if r.URL.Query().Get("query") != "piranesi" || r.URL.Query().Get("collection") != "libgen" {
+				t.Errorf("search query = %q", r.URL.RawQuery)
+			}
+			if r.URL.Query().Get("from") != "100" {
+				t.Errorf("from = %q, want 100 for page 2", r.URL.Query().Get("from"))
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, apiBooks)
+		case "/api/download":
+			if r.URL.Query().Get("id") != "1" {
+				t.Errorf("download id = %q", r.URL.Query().Get("id"))
+			}
+			w.Header().Set("Content-Type", "application/epub+zip")
+			_, _ = io.WriteString(w, bookBody)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	client := &Client{
+		APIs:        []string{server.URL},
+		APIDownload: server.URL,
+		HTTP:        server.Client(),
+		Download:    server.Client(),
+	}
+	results, err := client.Search(context.Background(), "piranesi", 2)
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("results = %+v", results)
+	}
+	first := results[0]
+	if first.Title != "Piranesi" || first.Author != "Susanna Clarke" || first.Year != "2020" || first.Format != "epub" {
+		t.Errorf("first = %+v", first)
+	}
+	if first.MD5 != "1" || first.Mirror != server.URL+"/api/download?id=1" || first.Size == "" {
+		t.Errorf("first = %+v", first)
+	}
+	if results[1].Format != "pdf" || results[1].Year != "1965" {
+		t.Errorf("second = %+v", results[1])
+	}
+	if !client.Allowed(first.Mirror) {
+		t.Errorf("%q should be allowed", first.Mirror)
+	}
+	download, err := client.Resolve(context.Background(), first)
+	if err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	if download != first.Mirror {
+		t.Errorf("download = %q, want %q", download, first.Mirror)
+	}
+	body, err := client.Open(context.Background(), download)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer body.Close()
+	data, err := io.ReadAll(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != bookBody {
+		t.Errorf("body = %q", data)
+	}
+}
+
+func TestAPISearchFallsBackToMirror(t *testing.T) {
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(broken.Close)
+	server := fakeLibrary(t)
+	client := &Client{
+		APIs:     []string{broken.URL},
+		Mirrors:  []string{server.URL},
+		HTTP:     server.Client(),
+		Download: server.Client(),
+	}
+	results, err := client.Search(context.Background(), "craft", 1)
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("got %d results after fallback, want 2", len(results))
+	}
+}
+
 func TestAllowed(t *testing.T) {
 	client := New()
 	for _, url := range []string{
@@ -224,6 +322,8 @@ func TestAllowed(t *testing.T) {
 		"https://libgen.is/ads.php?md5=a",
 		"https://libgen.rs/ads.php?md5=a",
 		"https://libgen.st/ads.php?md5=a",
+		"https://libgen.pw/api/search/by-params?query=dune",
+		"https://libgen.download/api/download?id=1",
 	} {
 		if !client.Allowed(url) {
 			t.Errorf("%q should be allowed", url)
