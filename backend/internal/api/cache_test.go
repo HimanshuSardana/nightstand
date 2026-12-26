@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+
+	"nightstand/backend/internal/store"
 )
 
 func TestResponseCacheInvalidatesOnWrites(t *testing.T) {
@@ -91,5 +93,33 @@ func TestResponseCacheInvalidatesOnWrites(t *testing.T) {
 	defer closeBody(t, res)
 	if res.StatusCode != http.StatusNotFound {
 		t.Fatalf("get deleted book status = %d, want 404", res.StatusCode)
+	}
+}
+
+func TestResponseCacheDomainsAreIndependent(t *testing.T) {
+	_, st := newTestServer(t)
+	ctx := t.Context()
+	if err := st.Add(ctx, &store.Book{ID: "b1", Title: "Book", Format: "pdf", Size: 1, Hash: "h1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertSeries(ctx, &store.MangaSeries{ID: "s1", Source: "weebcentral", SourceID: "src1", Title: "Series"}); err != nil {
+		t.Fatal(err)
+	}
+	booksBefore, mangaBefore := st.Version("books"), st.Version("manga")
+	if _, err := st.SetProgress(ctx, "b1", `{"page":1}`, 0.1); err != nil {
+		t.Fatal(err)
+	}
+	if st.Version("books") == booksBefore {
+		t.Fatal("book progress write did not bump books version")
+	}
+	if st.Version("manga") != mangaBefore {
+		t.Fatal("book progress write invalidated the manga cache domain")
+	}
+	highlightsBefore := st.Version("highlights")
+	if _, err := st.UpdateMeta(ctx, "b1", "Renamed", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if st.Version("highlights") != highlightsBefore {
+		t.Fatal("book metadata write invalidated the highlights cache domain")
 	}
 }

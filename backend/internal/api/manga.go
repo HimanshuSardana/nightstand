@@ -127,8 +127,14 @@ func (s *Server) source() *weebcentral.Client {
 
 // ensureSeries returns the stored series for a source id, fetching + upserting
 // from Weeb Central when missing or when refresh is asked. follow marks it followed.
-func (s *Server) ensureSeries(ctx context.Context, sourceID string, follow bool) (store.MangaSeries, weebcentral.Detail, error) {
-	det, err := s.source().FetchDetail(ctx, sourceID)
+func (s *Server) ensureSeries(ctx context.Context, sourceID string, follow bool, refresh ...bool) (store.MangaSeries, weebcentral.Detail, error) {
+	var det weebcentral.Detail
+	var err error
+	if len(refresh) > 0 && refresh[0] {
+		det, err = s.source().FetchDetailFresh(ctx, sourceID)
+	} else {
+		det, err = s.source().FetchDetail(ctx, sourceID)
+	}
 	if err != nil {
 		return store.MangaSeries{}, weebcentral.Detail{}, err
 	}
@@ -203,8 +209,14 @@ func (s *Server) fetchCover(ctx context.Context, m store.MangaSeries, imageURL s
 	}
 }
 
-func (s *Server) refreshChapters(ctx context.Context, m store.MangaSeries) ([]store.MangaChapter, error) {
-	remote, err := s.source().Chapters(ctx, m.SourceID)
+func (s *Server) refreshChapters(ctx context.Context, m store.MangaSeries, force ...bool) ([]store.MangaChapter, error) {
+	var remote []weebcentral.Chapter
+	var err error
+	if len(force) > 0 && force[0] {
+		remote, err = s.source().ChaptersFresh(ctx, m.SourceID)
+	} else {
+		remote, err = s.source().Chapters(ctx, m.SourceID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +314,7 @@ func (s *Server) getSeries(w http.ResponseWriter, r *http.Request) {
 	}
 	out := detailJSON{seriesJSON: newSeriesJSON(m)}
 	if r.URL.Query().Get("refresh") == "1" {
-		stored, det, ferr := s.ensureSeries(r.Context(), m.SourceID, m.Following)
+		stored, det, ferr := s.ensureSeries(r.Context(), m.SourceID, m.Following, true)
 		if ferr != nil {
 			s.mangaFail(w, ferr)
 			return
@@ -407,7 +419,7 @@ func (s *Server) listChapters(w http.ResponseWriter, r *http.Request) {
 	}
 	var chs []store.MangaChapter
 	if r.URL.Query().Get("refresh") == "1" {
-		chs, err = s.refreshChapters(r.Context(), m)
+		chs, err = s.refreshChapters(r.Context(), m, true)
 		if err != nil {
 			s.mangaFail(w, err)
 			return
@@ -580,22 +592,42 @@ func (s *Server) chapterPage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "the page points somewhere unexpected")
 		return
 	}
-	resp, err := s.source().OpenImage(r.Context(), pages[idx])
+	entry, err := s.images.get(r.Context(), pages[idx], func(ctx context.Context) (imageEntry, error) {
+		resp, err := s.source().OpenImage(ctx, pages[idx])
+		if err != nil {
+			return imageEntry{}, err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode != http.StatusOK {
+			return imageEntry{}, &pageStatusError{status: resp.StatusCode}
+		}
+		data, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+		if err != nil {
+			return imageEntry{}, err
+		}
+		ct := resp.Header.Get("Content-Type")
+		if ct == "" {
+			ct = "image/jpeg"
+		}
+		return imageEntry{data: data, contentType: ct}, nil
+	})
 	if err != nil {
+		var se *pageStatusError
+		if errors.As(err, &se) {
+			writeError(w, http.StatusBadGateway, se.Error())
+			return
+		}
 		s.mangaFail(w, err)
 		return
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		writeError(w, http.StatusBadGateway, fmt.Sprintf("the page answered %d", resp.StatusCode))
-		return
-	}
-	ct := resp.Header.Get("Content-Type")
-	if ct == "" {
-		ct = "image/jpeg"
-	}
-	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Type", entry.contentType)
 	w.Header().Set("Cache-Control", "public, max-age=86400")
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, resp.Body)
+	_, _ = w.Write(entry.data)
+}
+
+type pageStatusError struct{ status int }
+
+func (e *pageStatusError) Error() string {
+	return fmt.Sprintf("the page answered %d", e.status)
 }

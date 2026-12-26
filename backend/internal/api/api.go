@@ -32,6 +32,7 @@ type Server struct {
 	libgen    *libgen.Client
 	weeb      *weebcentral.Client
 	cache     *responseCache
+	images    *imageCache
 }
 
 // Option replaces a dependency, which is how tests point the search at a local
@@ -49,14 +50,14 @@ func WithWeebCentral(client *weebcentral.Client) Option {
 }
 
 func New(st *store.Store, web fs.FS, maxUpload int64, options ...Option) http.Handler {
-	s := &Server{store: st, web: web, maxUpload: maxUpload, libgen: libgen.New(), weeb: weebcentral.New(), cache: newResponseCache()}
+	s := &Server{store: st, web: web, maxUpload: maxUpload, libgen: libgen.New(), weeb: weebcentral.New(), cache: newResponseCache(), images: newImageCache(st.CacheDir())}
 	for _, option := range options {
 		option(s)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/books", s.cached(s.listBooks))
+	mux.HandleFunc("GET /api/books", s.cached("books", s.listBooks))
 	mux.HandleFunc("POST /api/books", s.uploadBook)
-	mux.HandleFunc("GET /api/books/{id}", s.cached(s.getBook))
+	mux.HandleFunc("GET /api/books/{id}", s.cached("books", s.getBook))
 	mux.HandleFunc("GET /api/books/{id}/info", s.bookInfo)
 	mux.HandleFunc("PATCH /api/books/{id}", s.updateBook)
 	mux.HandleFunc("DELETE /api/books/{id}", s.deleteBook)
@@ -65,22 +66,22 @@ func New(st *store.Store, web fs.FS, maxUpload int64, options ...Option) http.Ha
 	mux.HandleFunc("GET /api/books/{id}/{name}", s.bookFile)
 	mux.HandleFunc("GET /api/books/{id}/cover", s.bookCover)
 	mux.HandleFunc("PUT /api/books/{id}/cover", s.putCover)
-	mux.HandleFunc("GET /api/books/{id}/highlights", s.cached(s.listHighlights))
+	mux.HandleFunc("GET /api/books/{id}/highlights", s.cached("highlights", s.listHighlights))
 	mux.HandleFunc("POST /api/books/{id}/highlights", s.addHighlight)
 	mux.HandleFunc("PATCH /api/highlights/{id}", s.updateHighlight)
 	mux.HandleFunc("DELETE /api/highlights/{id}", s.deleteHighlight)
 	mux.HandleFunc("GET /api/search", s.searchBooks)
 	mux.HandleFunc("POST /api/import", s.importBook)
 	mux.HandleFunc("POST /api/import/stream", s.importBookStream)
-	mux.HandleFunc("GET /api/books/{id}/progress", s.cached(s.getProgress))
+	mux.HandleFunc("GET /api/books/{id}/progress", s.cached("books", s.getProgress))
 	mux.HandleFunc("PUT /api/books/{id}/progress", s.putProgress)
-	mux.HandleFunc("GET /api/papers", s.cached(s.listPapers))
+	mux.HandleFunc("GET /api/papers", s.cached("papers", s.listPapers))
 	mux.HandleFunc("POST /api/papers", s.uploadPaper)
-	mux.HandleFunc("GET /api/papers/{id}", s.cached(s.getPaper))
+	mux.HandleFunc("GET /api/papers/{id}", s.cached("papers", s.getPaper))
 	mux.HandleFunc("PATCH /api/papers/{id}", s.patchPaper)
 	mux.HandleFunc("DELETE /api/papers/{id}", s.deletePaper)
 	mux.HandleFunc("GET /api/papers/{id}/file", s.paperFile)
-	mux.HandleFunc("GET /api/feeds", s.cached(s.listFeeds))
+	mux.HandleFunc("GET /api/feeds", s.cached("feeds", s.listFeeds))
 	mux.HandleFunc("POST /api/feeds", s.saveFeed)
 	mux.HandleFunc("PATCH /api/feeds", s.patchFeed)
 	mux.HandleFunc("DELETE /api/feeds", s.deleteFeed)
@@ -88,14 +89,14 @@ func New(st *store.Store, web fs.FS, maxUpload int64, options ...Option) http.Ha
 	mux.HandleFunc("GET /api/manga/popular", s.mangaPopular)
 	mux.HandleFunc("GET /api/manga/latest", s.mangaLatest)
 	mux.HandleFunc("GET /api/manga/search", s.mangaSearch)
-	mux.HandleFunc("GET /api/manga/series", s.cached(s.listSeries))
+	mux.HandleFunc("GET /api/manga/series", s.cached("manga", s.listSeries))
 	mux.HandleFunc("POST /api/manga/series", s.createSeries)
-	mux.HandleFunc("GET /api/manga/series/{id}", s.cached(s.getSeries))
+	mux.HandleFunc("GET /api/manga/series/{id}", s.cached("manga", s.getSeries))
 	mux.HandleFunc("PATCH /api/manga/series/{id}", s.patchSeries)
 	mux.HandleFunc("DELETE /api/manga/series/{id}", s.deleteSeries)
 	mux.HandleFunc("GET /api/manga/series/{id}/cover", s.seriesCover)
-	mux.HandleFunc("GET /api/manga/series/{id}/chapters", s.cached(s.listChapters))
-	mux.HandleFunc("GET /api/manga/series/{id}/continue", s.cached(s.continueSeries))
+	mux.HandleFunc("GET /api/manga/series/{id}/chapters", s.cached("manga", s.listChapters))
+	mux.HandleFunc("GET /api/manga/series/{id}/continue", s.cached("manga", s.continueSeries))
 	mux.HandleFunc("GET /api/manga/chapters/{id}", s.getChapter)
 	mux.HandleFunc("PUT /api/manga/chapters/{id}/progress", s.putChapterProgress)
 	mux.HandleFunc("PATCH /api/manga/chapters/{id}", s.patchChapter)

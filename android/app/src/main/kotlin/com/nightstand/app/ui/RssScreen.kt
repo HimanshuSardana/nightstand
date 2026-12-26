@@ -333,7 +333,7 @@ fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
     LaunchedEffect(post.link, post.scrapeFull) {
         if (post.scrapeFull && post.link.isNotBlank()) {
             loadingArticle = true
-            articleBlocks = runCatching { ArticleFetcher.fetchArticle(post.link) }.getOrNull()
+            articleBlocks = runCatching { ArticleFetcher.fetchArticle(context, post.link) }.getOrNull()
             loadingArticle = false
         }
     }

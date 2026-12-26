@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"html"
+	"log"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -11,6 +13,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"nightstand/backend/internal/cache"
+	"nightstand/backend/internal/store"
 )
 
 // Upstream bases are variables so tests can point them at local servers.
@@ -42,9 +47,18 @@ type bookInfoJSON struct {
 type bookInfoCacheEntry struct {
 	info    bookInfoJSON
 	expires time.Time
+	err     error
 }
 
-var bookInfoCache sync.Map // map[string]bookInfoCacheEntry, keyed by book ID
+var (
+	bookInfoCache    sync.Map // map[string]bookInfoCacheEntry, keyed by book ID
+	bookInfoGroup    cache.Group[bookInfoJSON]
+	errBookInfoFetch = errors.New("could not look up this book")
+)
+
+const bookInfoFailureTTL = time.Minute
+
+func bookInfoCacheKey(id string) string { return "bookinfo:" + id }
 
 func (s *Server) bookInfo(w http.ResponseWriter, r *http.Request) {
 	book, err := s.store.Get(r.Context(), r.PathValue("id"))
@@ -52,13 +66,46 @@ func (s *Server) bookInfo(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if entry, ok := bookInfoCache.Load(book.ID); ok {
-		if cached, ok := entry.(bookInfoCacheEntry); ok && time.Now().Before(cached.expires) {
-			writeJSON(w, http.StatusOK, cached.info)
+	if entry, ok := cachedBookInfo(book.ID); ok {
+		if entry.err != nil {
+			writeError(w, http.StatusBadGateway, entry.err.Error())
 			return
 		}
+		writeJSON(w, http.StatusOK, entry.info)
+		return
 	}
 
+	info, err := bookInfoGroup.Do(r.Context(), book.ID, func(ctx context.Context) (bookInfoJSON, error) {
+		if entry, ok := cachedBookInfo(book.ID); ok {
+			return entry.info, entry.err
+		}
+		now := time.Now()
+		if raw, expires, ok, cerr := s.store.GetCache(ctx, bookInfoCacheKey(book.ID), now); cerr == nil && ok {
+			var stored bookInfoJSON
+			if json.Unmarshal(raw, &stored) == nil {
+				bookInfoCache.Store(book.ID, bookInfoCacheEntry{info: stored, expires: expires})
+				return stored, nil
+			}
+		}
+		return s.loadBookInfo(ctx, book)
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func cachedBookInfo(id string) (bookInfoCacheEntry, bool) {
+	if entry, ok := bookInfoCache.Load(id); ok {
+		if cached, ok := entry.(bookInfoCacheEntry); ok && time.Now().Before(cached.expires) {
+			return cached, true
+		}
+	}
+	return bookInfoCacheEntry{}, false
+}
+
+func (s *Server) loadBookInfo(ctx context.Context, book store.Book) (bookInfoJSON, error) {
 	title := cleanBookTitle(book.Title)
 	author := book.Author
 	if strings.HasPrefix(strings.ToLower(author), "unknown") {
@@ -71,19 +118,24 @@ func (s *Server) bookInfo(w http.ResponseWriter, r *http.Request) {
 
 	googleCh := make(chan *bookInfoJSON, 1)
 	olCh := make(chan *bookInfoJSON, 1)
-	go func() { googleCh <- googleBooksInfo(r.Context(), title, author) }()
-	go func() { olCh <- openLibraryInfo(r.Context(), title, author) }()
+	go func() { googleCh <- googleBooksInfo(ctx, title, author) }()
+	go func() { olCh <- openLibraryInfo(ctx, title, author) }()
 	google := <-googleCh
 	openLib := <-olCh
 
 	if google == nil && openLib == nil {
-		writeError(w, http.StatusBadGateway, "could not look up this book")
-		return
+		bookInfoCache.Store(book.ID, bookInfoCacheEntry{expires: time.Now().Add(bookInfoFailureTTL), err: errBookInfoFetch})
+		return bookInfoJSON{}, errBookInfoFetch
 	}
-
 	info := mergeBookInfo(google, openLib, title, author, query)
-	bookInfoCache.Store(book.ID, bookInfoCacheEntry{info: info, expires: time.Now().Add(bookInfoCacheTTL)})
-	writeJSON(w, http.StatusOK, info)
+	expires := time.Now().Add(bookInfoCacheTTL)
+	bookInfoCache.Store(book.ID, bookInfoCacheEntry{info: info, expires: expires})
+	if raw, err := json.Marshal(info); err == nil {
+		if err := s.store.PutCache(ctx, bookInfoCacheKey(book.ID), raw, expires); err != nil {
+			log.Printf("persist book info %s: %v", book.ID, err)
+		}
+	}
+	return info, nil
 }
 
 func mergeBookInfo(google, openLib *bookInfoJSON, title, author, query string) bookInfoJSON {

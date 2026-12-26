@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"golang.org/x/net/html"
+
+	"nightstand/backend/internal/cache"
 )
 
 const defaultBase = "https://weebcentral.com"
@@ -29,6 +31,13 @@ const defaultBase = "https://weebcentral.com"
 const fetchLimit = 32
 
 const userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36"
+
+const (
+	browseTTL   = 10 * time.Minute
+	detailTTL   = 30 * time.Minute
+	chaptersTTL = 10 * time.Minute
+	pagesTTL    = 10 * time.Minute
+)
 
 // Series is an entry of a browse/search listing. ID is the ULID path segment.
 type Series struct {
@@ -66,9 +75,9 @@ type Chapter struct {
 	DateUpload int64 // millis
 }
 
-type cachedPages struct {
-	pages []string
-	at    time.Time
+type browseResult struct {
+	list    []Series
+	hasNext bool
 }
 
 // Client talks to Weeb Central. Base overrides the origin for tests.
@@ -80,17 +89,38 @@ type Client struct {
 	mu   sync.Mutex
 	last time.Time
 
-	cacheMu sync.Mutex
-	cache   map[string]cachedPages
+	cacheOnce     sync.Once
+	browseCache   *cache.Cache[browseResult]
+	detailCache   *cache.Cache[Detail]
+	chaptersCache *cache.Cache[[]Chapter]
+	pagesCache    *cache.Cache[[]string]
 }
 
 func New() *Client {
-	return &Client{
+	c := &Client{
 		Base:        defaultBase,
 		HTTP:        &http.Client{Timeout: 30 * time.Second},
 		MinInterval: 800 * time.Millisecond,
-		cache:       map[string]cachedPages{},
 	}
+	c.ensureCaches()
+	return c
+}
+
+func (c *Client) ensureCaches() {
+	c.cacheOnce.Do(func() {
+		if c.browseCache == nil {
+			c.browseCache = cache.New[browseResult](browseTTL, 128)
+		}
+		if c.detailCache == nil {
+			c.detailCache = cache.New[Detail](detailTTL, 128)
+		}
+		if c.chaptersCache == nil {
+			c.chaptersCache = cache.New[[]Chapter](chaptersTTL, 128)
+		}
+		if c.pagesCache == nil {
+			c.pagesCache = cache.New[[]string](pagesTTL, 256)
+		}
+	})
 }
 
 func (c *Client) base() string {
@@ -210,23 +240,48 @@ func (c *Client) browse(ctx context.Context, page int, text, sort string) ([]Ser
 	if page < 1 {
 		page = 1
 	}
-	params := url.Values{}
-	params.Set("text", text)
-	params.Set("limit", strconv.Itoa(fetchLimit))
-	params.Set("offset", strconv.Itoa((page-1)*fetchLimit))
-	params.Set("display_mode", "Full Display")
-	params.Set("sort", sort)
-	params.Set("order", "Descending")
-	doc, err := c.getDocument(ctx, c.base()+"/search/data?"+params.Encode())
+	c.ensureCaches()
+	key := fmt.Sprintf("%s\x00%s\x00%d", sort, text, page)
+	res, err := c.browseCache.GetOrLoad(ctx, key, func(ctx context.Context) (browseResult, error) {
+		params := url.Values{}
+		params.Set("text", text)
+		params.Set("limit", strconv.Itoa(fetchLimit))
+		params.Set("offset", strconv.Itoa((page-1)*fetchLimit))
+		params.Set("display_mode", "Full Display")
+		params.Set("sort", sort)
+		params.Set("order", "Descending")
+		doc, err := c.getDocument(ctx, c.base()+"/search/data?"+params.Encode())
+		if err != nil {
+			return browseResult{}, err
+		}
+		return browseResult{list: parseSearch(doc), hasNext: firstElementNamed(doc, "button") != nil}, nil
+	})
 	if err != nil {
 		return nil, false, err
 	}
-	list := parseSearch(doc)
-	return list, firstElementNamed(doc, "button") != nil, nil
+	return res.list, res.hasNext, nil
 }
 
-// FetchDetail loads a series page. The path works without the slug.
+// FetchDetail loads a series page, using the short-lived cache. The path works
+// without the slug.
 func (c *Client) FetchDetail(ctx context.Context, id string) (Detail, error) {
+	c.ensureCaches()
+	return c.detailCache.GetOrLoad(ctx, id, func(ctx context.Context) (Detail, error) {
+		return c.fetchDetail(ctx, id)
+	})
+}
+
+// FetchDetailFresh bypasses the cache and refreshes it with the upstream page.
+func (c *Client) FetchDetailFresh(ctx context.Context, id string) (Detail, error) {
+	c.ensureCaches()
+	detail, err := c.fetchDetail(ctx, id)
+	if err == nil {
+		c.detailCache.Set(id, detail)
+	}
+	return detail, err
+}
+
+func (c *Client) fetchDetail(ctx context.Context, id string) (Detail, error) {
 	doc, err := c.getDocument(ctx, c.base()+"/series/"+url.PathEscape(id))
 	if err != nil {
 		return Detail{}, err
@@ -236,8 +291,25 @@ func (c *Client) FetchDetail(ctx context.Context, id string) (Detail, error) {
 	return detail, nil
 }
 
-// Chapters loads the full chapter list, newest first.
+// Chapters loads the full chapter list, newest first, using the cache.
 func (c *Client) Chapters(ctx context.Context, id string) ([]Chapter, error) {
+	c.ensureCaches()
+	return c.chaptersCache.GetOrLoad(ctx, id, func(ctx context.Context) ([]Chapter, error) {
+		return c.chapters(ctx, id)
+	})
+}
+
+// ChaptersFresh bypasses the cache and refreshes it with the upstream list.
+func (c *Client) ChaptersFresh(ctx context.Context, id string) ([]Chapter, error) {
+	c.ensureCaches()
+	chs, err := c.chapters(ctx, id)
+	if err == nil {
+		c.chaptersCache.Set(id, chs)
+	}
+	return chs, err
+}
+
+func (c *Client) chapters(ctx context.Context, id string) ([]Chapter, error) {
 	doc, err := c.getDocument(ctx, c.base()+"/series/"+url.PathEscape(id)+"/full-chapter-list")
 	if err != nil {
 		return nil, err
@@ -249,43 +321,18 @@ func (c *Client) Chapters(ctx context.Context, id string) ([]Chapter, error) {
 // every proxied image would otherwise refetch the reader page.
 func (c *Client) Pages(ctx context.Context, mangaID, chapterID string) ([]string, error) {
 	_ = mangaID // the reader endpoint is chapter-scoped
-	c.cacheMu.Lock()
-	entry, ok := c.cache[chapterID]
-	c.cacheMu.Unlock()
-	if ok && time.Since(entry.at) < 10*time.Minute {
-		return entry.pages, nil
-	}
-
-	params := url.Values{}
-	params.Set("is_prev", "False")
-	params.Set("reading_style", "long_strip")
-	raw := c.base() + "/chapters/" + url.PathEscape(chapterID) + "/images?" + params.Encode()
-	doc, err := c.getDocument(ctx, raw)
-	if err != nil {
-		return nil, err
-	}
-	pages := parsePages(doc)
-
-	c.cacheMu.Lock()
-	if len(c.cache) > 256 {
-		c.pruneLocked()
-	}
-	c.cache[chapterID] = cachedPages{pages: pages, at: time.Now()}
-	c.cacheMu.Unlock()
-	return pages, nil
-}
-
-func (c *Client) pruneLocked() {
-	var oldestKey string
-	var oldest time.Time
-	for key, entry := range c.cache {
-		if oldestKey == "" || entry.at.Before(oldest) {
-			oldestKey, oldest = key, entry.at
+	c.ensureCaches()
+	return c.pagesCache.GetOrLoad(ctx, chapterID, func(ctx context.Context) ([]string, error) {
+		params := url.Values{}
+		params.Set("is_prev", "False")
+		params.Set("reading_style", "long_strip")
+		raw := c.base() + "/chapters/" + url.PathEscape(chapterID) + "/images?" + params.Encode()
+		doc, err := c.getDocument(ctx, raw)
+		if err != nil {
+			return nil, err
 		}
-	}
-	if oldestKey != "" {
-		delete(c.cache, oldestKey)
-	}
+		return parsePages(doc), nil
+	})
 }
 
 // OpenImage fetches one page or cover image with the site's referer.

@@ -1,5 +1,6 @@
 package com.nightstand.app.data
 
+import android.content.Context
 import com.vladsch.flexmark.ast.AutoLink
 import com.vladsch.flexmark.ast.BlockQuote
 import com.vladsch.flexmark.ast.Code
@@ -33,10 +34,15 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.nodes.TextNode
+import java.io.File
+import java.io.ObjectInputStream
+import java.io.ObjectOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
+import java.util.Collections
 
-sealed interface ArticleBlock {
+sealed interface ArticleBlock : java.io.Serializable {
     data class Heading(val level: Int, val text: String) : ArticleBlock
     data class Paragraph(val runs: List<InlineRun>) : ArticleBlock
     data class CodeBlock(val code: String) : ArticleBlock
@@ -53,10 +59,11 @@ data class InlineRun(
     val code: Boolean = false,
     val linkUrl: String? = null,
     val math: Boolean = false,
-)
+) : java.io.Serializable
 
 object ArticleFetcher {
-    private val cache = mutableMapOf<String, List<ArticleBlock>>()
+    private const val DISK_CACHE_MAX = 200
+    private val cache = Collections.synchronizedMap(mutableMapOf<String, List<ArticleBlock>>())
 
     private const val NOISE_SELECTOR =
         "script, style, noscript, svg, form, nav, header, footer, aside, iframe, object, embed, canvas, button, input, select, textarea, template"
@@ -89,12 +96,65 @@ object ArticleFetcher {
     private val whitespaceRegex = Regex("[ \\t\\r\\n]+")
     private val mathTokenRegex = Regex("NIGHTSTANDMATH(\\d+)TOKEN")
 
-    suspend fun fetchArticle(url: String): List<ArticleBlock> = withContext(Dispatchers.IO) {
+    suspend fun fetchArticle(context: Context, url: String): List<ArticleBlock> = withContext(Dispatchers.IO) {
         cache[url]?.let { return@withContext it }
+        readDiskCache(context, url)?.let {
+            cache[url] = it
+            return@withContext it
+        }
         val html = fetchHtml(url)
         val blocks = extractBlocks(html, url)
-        if (blocks.isNotEmpty()) cache[url] = blocks
+        if (blocks.isNotEmpty()) {
+            cache[url] = blocks
+            writeDiskCache(context, url, blocks)
+        }
         blocks
+    }
+
+    private fun articleCacheDir(context: Context): File =
+        File(context.cacheDir, "articles").apply { mkdirs() }
+
+    private fun articleCacheKey(url: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+    }
+
+    private fun readDiskCache(context: Context, url: String): List<ArticleBlock>? {
+        val file = File(articleCacheDir(context), articleCacheKey(url))
+        if (!file.isFile) return null
+        return runCatching {
+            ObjectInputStream(file.inputStream()).use { input ->
+                @Suppress("UNCHECKED_CAST")
+                (input.readObject() as? List<ArticleBlock>)?.takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+    }
+
+    private fun writeDiskCache(context: Context, url: String, blocks: List<ArticleBlock>) {
+        runCatching {
+            val dir = articleCacheDir(context)
+            val target = File(dir, articleCacheKey(url))
+            val tmp = File.createTempFile("article-", ".tmp", dir)
+            try {
+                ObjectOutputStream(tmp.outputStream()).use { output ->
+                    output.writeObject(ArrayList(blocks))
+                }
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
+            } finally {
+                if (tmp.exists()) tmp.delete()
+            }
+            pruneDiskCache(dir)
+        }
+    }
+
+    private fun pruneDiskCache(dir: File) {
+        val files = dir.listFiles { f -> f.isFile && !f.name.endsWith(".tmp") } ?: return
+        if (files.size <= DISK_CACHE_MAX) return
+        files.sortBy { it.lastModified() }
+        files.take(files.size - DISK_CACHE_MAX).forEach { it.delete() }
     }
 
     private fun fetchHtml(url: String): String {

@@ -71,3 +71,40 @@ the cheaper response encoding.
    by modernc SQLite.
 4. **`synchronous=NORMAL`** in WAL mode, plus `json.Marshal` instead of
    `json.Encoder` for response bodies.
+
+## External-source caching and scoped invalidation
+
+These benchmarks use local fake upstreams (Weeb Central, Libgen, and a proxied
+page image) so they measure server work and cache effectiveness rather than
+internet latency. Before = uncached external requests / one global store
+version invalidating every response-cache entry; after = TTL caches with
+singleflight for browse/detail/chapter lists/search, an on-disk page-image
+cache, and per-domain store versions. Medians of 3 runs (`-benchtime=50x`,
+`-cpu=1`), ~Intel i5-8250U:
+
+```bash
+go test ./backend/internal/api -run '^$' \
+  -bench 'Benchmark(MangaSearchWarm|MangaPopularWarm|LibgenSearchWarm|ChapterPageWarm|SeriesListWarmWhileBookProgressChanges)' \
+  -benchmem -cpu=1 -benchtime=50x -count=3
+```
+
+| Benchmark | Before | After | Speedup | B/op before → after |
+| --- | ---: | ---: | ---: | ---: |
+| `MangaSearchWarm` | 954 µs | 16.4 µs | **58×** | 22,364 → 3,382 |
+| `MangaPopularWarm` | 1.06 ms | 13.9 µs | **76×** | 21,734 → 2,774 |
+| `LibgenSearchWarm` | 924 µs | 18.2 µs | **51×** | 23,265 → 2,917 |
+| `ChapterPageWarm` (proxied image) | 1.15 ms | 83.0 µs | **14×** | 45,683 → 7,990 |
+| `SeriesListWarmWhileBookProgressChanges` (PUT+GET pair) | 8.71 ms | 37.6 µs | **232×** | 523,538 → 12,790 |
+
+The last row alternates a book progress write with a manga series list read:
+with one global version every progress write invalidated the series cache, so
+the list was rebuilt every time; with per-domain versions a book write leaves
+manga, papers, feeds, and highlight caches warm.
+
+Additional cache behaviour covered by tests: explicit `refresh=1` bypasses and
+updates the Weeb Central detail/chapter caches; concurrent misses coalesce via
+singleflight (libgen search, Weeb Central browse, book info); book info is
+persisted in SQLite (`cache_entries`) across restarts with a short negative
+cache for failed lookups; proxied page images are stored under
+`<data>/cache/` and survive a new handler/store instance; Android article
+blocks persist in `cacheDir/articles`.

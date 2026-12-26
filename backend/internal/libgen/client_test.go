@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -195,4 +196,27 @@ func min(a, b int) int {
 		return a
 	}
 	return b
+}
+
+func TestSearchIsCached(t *testing.T) {
+	var hits int32
+	library := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		_, _ = io.WriteString(w, searchPage)
+	}))
+	t.Cleanup(library.Close)
+
+	client := clientFor(t, library)
+	for i := 0; i < 3; i++ {
+		results, err := client.Search(context.Background(), "craft", 1)
+		if err != nil {
+			t.Fatalf("Search %d: %v", i, err)
+		}
+		if len(results) != 2 {
+			t.Fatalf("results = %+v", results)
+		}
+	}
+	if got := atomic.LoadInt32(&hits); got != 1 {
+		t.Errorf("upstream search hits = %d, want 1", got)
+	}
 }

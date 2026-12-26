@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -244,5 +245,102 @@ func TestStalledRequestIsRetried(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&calls); got < 2 {
 		t.Errorf("upstream calls = %d, want a retry", got)
+	}
+}
+
+func TestBrowseDetailChaptersCached(t *testing.T) {
+	var searchHits, detailHits, chaptersHits int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/search/data", func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&searchHits, 1)
+		fmt.Fprint(w, `<article><section><a href="/series/x/X">
+			<span class="tooltip" data-tip="X"><a href="/series/x/X" class="line-clamp-1">X</a></span>
+		</a></section></article>`)
+	})
+	mux.HandleFunc("/series/x", func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&detailHits, 1)
+		fmt.Fprint(w, `<section><h1>X</h1><ul><li><strong>Description</strong><p>D.</p></li></ul></section>`)
+	})
+	mux.HandleFunc("/series/x/full-chapter-list", func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&chaptersHits, 1)
+		fmt.Fprint(w, `<div id="chapter-list"><div><a href="/chapters/c1">
+			<span class="grow flex items-center gap-2"><span>Chapter 1</span></span>
+			<time datetime="2024-01-01T00:00:00Z"></time>
+		</a></div></div>`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := newTestClient(srv)
+
+	for i := 0; i < 3; i++ {
+		if _, _, err := c.Search(context.Background(), "x", 1); err != nil {
+			t.Fatalf("Search %d: %v", i, err)
+		}
+	}
+	if got := atomic.LoadInt32(&searchHits); got != 1 {
+		t.Errorf("search hits = %d, want 1", got)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := c.FetchDetail(context.Background(), "x"); err != nil {
+			t.Fatalf("FetchDetail %d: %v", i, err)
+		}
+	}
+	if got := atomic.LoadInt32(&detailHits); got != 1 {
+		t.Errorf("detail hits = %d, want 1", got)
+	}
+	if _, err := c.FetchDetailFresh(context.Background(), "x"); err != nil {
+		t.Fatalf("FetchDetailFresh: %v", err)
+	}
+	if got := atomic.LoadInt32(&detailHits); got != 2 {
+		t.Errorf("detail hits after fresh = %d, want 2", got)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := c.Chapters(context.Background(), "x"); err != nil {
+			t.Fatalf("Chapters %d: %v", i, err)
+		}
+	}
+	if got := atomic.LoadInt32(&chaptersHits); got != 1 {
+		t.Errorf("chapters hits = %d, want 1", got)
+	}
+	if _, err := c.ChaptersFresh(context.Background(), "x"); err != nil {
+		t.Fatalf("ChaptersFresh: %v", err)
+	}
+	if got := atomic.LoadInt32(&chaptersHits); got != 2 {
+		t.Errorf("chapters hits after fresh = %d, want 2", got)
+	}
+}
+
+func TestConcurrentBrowseLoadsOnce(t *testing.T) {
+	var hits int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/search/data", func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		time.Sleep(100 * time.Millisecond)
+		fmt.Fprint(w, `<article><section><a href="/series/x/X">
+			<span class="tooltip" data-tip="X"><a href="/series/x/X" class="line-clamp-1">X</a></span>
+		</a></section></article>`)
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := newTestClient(srv)
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, _, err := c.Popular(context.Background(), 1); err != nil {
+				errs <- err
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if got := atomic.LoadInt32(&hits); got != 1 {
+		t.Errorf("concurrent hits = %d, want 1", got)
 	}
 }

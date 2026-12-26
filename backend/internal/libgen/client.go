@@ -12,9 +12,12 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/net/html"
+
+	"nightstand/backend/internal/cache"
 )
 
 // A result is what the search table offers: enough to show a row and to ask for
@@ -39,7 +42,12 @@ type Client struct {
 	HTTP *http.Client
 	// Download is separate because a book can be tens of megabytes.
 	Download *http.Client
+
+	cacheOnce   sync.Once
+	searchCache *cache.Cache[[]Result]
 }
+
+const searchTTL = 10 * time.Minute
 
 // Headers the mirrors and their cdn expect: the cdn refuses a request without
 // a browser user agent and a referer.
@@ -65,21 +73,29 @@ func (c *Client) Search(ctx context.Context, query string, page int) ([]Result, 
 	if page < 1 {
 		page = 1
 	}
-	var lastErr error
-	for _, mirror := range c.Mirrors {
-		results, err := c.searchAt(ctx, mirror, query, page)
-		if err != nil {
-			lastErr = err
-			continue
+	c.cacheOnce.Do(func() {
+		if c.searchCache == nil {
+			c.searchCache = cache.New[[]Result](searchTTL, 256)
 		}
-		if len(results) > 0 {
-			return results, nil
+	})
+	key := fmt.Sprintf("%d\x00%s", page, strings.ToLower(query))
+	return c.searchCache.GetOrLoad(ctx, key, func(ctx context.Context) ([]Result, error) {
+		var lastErr error
+		for _, mirror := range c.Mirrors {
+			results, err := c.searchAt(ctx, mirror, query, page)
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			if len(results) > 0 {
+				return results, nil
+			}
 		}
-	}
-	if lastErr != nil {
-		return nil, lastErr
-	}
-	return []Result{}, nil
+		if lastErr != nil {
+			return nil, lastErr
+		}
+		return []Result{}, nil
+	})
 }
 
 func (c *Client) searchAt(ctx context.Context, mirror, query string, page int) ([]Result, error) {

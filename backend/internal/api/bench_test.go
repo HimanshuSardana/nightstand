@@ -45,7 +45,7 @@ type benchEnv struct {
 	bookID  string
 }
 
-func newBenchEnv(b *testing.B, books, highlights, series, chapters int) *benchEnv {
+func newBenchEnv(b *testing.B, books, highlights, series, chapters int, options ...Option) *benchEnv {
 	b.Helper()
 	st, err := store.Open(b.TempDir())
 	if err != nil {
@@ -120,7 +120,7 @@ func newBenchEnv(b *testing.B, books, highlights, series, chapters int) *benchEn
 	}
 	return &benchEnv{
 		st:      st,
-		handler: New(st, frontend.Assets, 200<<20),
+		handler: New(st, frontend.Assets, 200<<20, options...),
 		bookID:  bookID,
 	}
 }

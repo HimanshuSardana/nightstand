@@ -21,7 +21,7 @@ var (
 	ErrDuplicate = errors.New("book already exists")
 )
 
-const schemaVersion = 5
+const schemaVersion = 6
 
 // sqliteConstraintUnique is SQLITE_CONSTRAINT_UNIQUE.
 const sqliteConstraintUnique = 2067
@@ -47,20 +47,31 @@ type Progress struct {
 }
 
 type Store struct {
-	db      *sql.DB
-	dir     string
-	version atomic.Uint64
-	stmts   sync.Map // map[string]*sql.Stmt
+	db       *sql.DB
+	dir      string
+	versions sync.Map // map[string]*atomic.Uint64, one counter per cache domain
+	stmts    sync.Map // map[string]*sql.Stmt
 }
 
-// Version increases after every successful write. Callers can use it to
-// invalidate cached reads without coupling to individual tables.
-func (s *Store) Version() uint64 { return s.version.Load() }
+// Version increases after every successful write in the named domain (books,
+// highlights, papers, feeds, manga). Cached reads depend only on their domain.
+func (s *Store) Version(domain string) uint64 {
+	return s.versionFor(domain).Load()
+}
 
-func (s *Store) bump() { s.version.Add(1) }
+func (s *Store) bump(domain string) { s.versionFor(domain).Add(1) }
+
+func (s *Store) versionFor(domain string) *atomic.Uint64 {
+	if v, ok := s.versions.Load(domain); ok {
+		return v.(*atomic.Uint64)
+	}
+	v := new(atomic.Uint64)
+	actual, _ := s.versions.LoadOrStore(domain, v)
+	return actual.(*atomic.Uint64)
+}
 
 func Open(dir string) (*Store, error) {
-	for _, sub := range []string{"books", "covers", "papers"} {
+	for _, sub := range []string{"books", "covers", "papers", "cache"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
 			return nil, err
 		}
@@ -247,6 +258,13 @@ update manga_series set
 	last_read_at = (select max(c.last_read_at) from manga_chapters c where c.series_id = manga_series.id);
 create index if not exists manga_chapters_series_read on manga_chapters (series_id, read);
 `},
+	{6, `
+create table if not exists cache_entries (
+	key        text primary key,
+	value      blob not null,
+	expires_at integer not null
+);
+`},
 }
 
 // Compiled statements are cached: modernc's SQLite parser is a measurable
@@ -290,6 +308,10 @@ func (s *Store) execContext(ctx context.Context, query string, args ...any) (sql
 	return stmt.ExecContext(ctx, args...)
 }
 
+func (s *Store) CacheDir() string {
+	return filepath.Join(s.dir, "cache")
+}
+
 func (s *Store) BookPath(b Book) string {
 	return filepath.Join(s.dir, "books", b.ID+"."+b.Format)
 }
@@ -311,7 +333,7 @@ func (s *Store) Add(ctx context.Context, b *Book) error {
 		b.ID, b.Title, b.Author, b.Description, b.Format, b.Size, b.Hash, b.CoverMIME,
 		b.CreatedAt.UnixMilli(), b.UpdatedAt.UnixMilli())
 	if err == nil {
-		s.bump()
+		s.bump("books")
 	}
 	var serr *sqlite.Error
 	if errors.As(err, &serr) && serr.Code() == sqliteConstraintUnique {
@@ -355,7 +377,7 @@ func (s *Store) UpdateMeta(ctx context.Context, id, title, author, description s
 	if err != nil {
 		return Book{}, err
 	}
-	s.bump()
+	s.bump("books")
 	return s.Get(ctx, id)
 }
 
@@ -367,7 +389,9 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	if _, err := s.execContext(ctx, "delete from books where id = ?", id); err != nil {
 		return err
 	}
-	s.bump()
+	// Highlights are cascade-deleted with the book.
+	s.bump("books")
+	s.bump("highlights")
 	for _, path := range []string{s.BookPath(b), s.CoverPath(b)} {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -394,7 +418,7 @@ func (s *Store) SetProgress(ctx context.Context, id, location string, percent fl
 	} else if n == 0 {
 		return Progress{}, ErrNotFound
 	}
-	s.bump()
+	s.bump("books")
 	return Progress{Location: location, Percent: percent, UpdatedAt: time.UnixMilli(now)}, nil
 }
 
@@ -456,7 +480,7 @@ func (s *Store) AddHighlight(ctx context.Context, h *Highlight) error {
 		values (?, ?, ?, ?, ?, ?, ?, ?)`,
 		h.ID, h.BookID, h.Anchor, h.Text, h.Color, h.Note, h.CreatedAt.UnixMilli(), h.UpdatedAt.UnixMilli())
 	if err == nil {
-		s.bump()
+		s.bump("highlights")
 	}
 	return err
 }
@@ -493,7 +517,7 @@ func (s *Store) SetCover(ctx context.Context, id, mime string) (Book, error) {
 	} else if n == 0 {
 		return Book{}, ErrNotFound
 	}
-	s.bump()
+	s.bump("books")
 	return s.Get(ctx, id)
 }
 
@@ -511,7 +535,7 @@ func (s *Store) UpdateHighlight(ctx context.Context, id, color, note string) (Hi
 	if err != nil {
 		return Highlight{}, err
 	}
-	s.bump()
+	s.bump("highlights")
 	return s.GetHighlight(ctx, id)
 }
 
@@ -525,7 +549,7 @@ func (s *Store) DeleteHighlight(ctx context.Context, id string) error {
 	} else if n == 0 {
 		return ErrNotFound
 	}
-	s.bump()
+	s.bump("highlights")
 	return nil
 }
 

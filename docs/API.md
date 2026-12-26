@@ -15,7 +15,7 @@ single-user and unauthenticated.
 | `GET /api/books/{id}/file.epub` | ranged book file (also `file.pdf`, and `/file`) |
 | `GET /api/books/{id}/cover` | extracted EPUB cover, 404 when absent |
 | `PUT /api/books/{id}/cover` | store a cover image (a PDF's first page, drawn by the client) |
-| `GET /api/books/{id}/info` | aggregated Google Books + Open Library metadata (cached 24h) |
+| `GET /api/books/{id}/info` | aggregated Google Books + Open Library metadata (cached 24h in SQLite and memory; concurrent misses coalesced) |
 | `GET /api/books/{id}/progress` | current `location` and `percent` |
 | `PUT /api/books/{id}/progress` | `{"location": {...}, "percent": 0.31}` |
 | `GET /api/books/{id}/highlights` | the book's highlights, oldest first |
@@ -27,7 +27,7 @@ single-user and unauthenticated.
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/search?q=...&page=` | search Library Genesis for PDFs and EPUBs |
+| `GET /api/search?q=...&page=` | search Library Genesis for PDFs and EPUBs (cached 10m) |
 | `POST /api/import` | resolve a search result and fetch it into the library |
 | `POST /api/import/stream` | same import, streaming NDJSON `progress` / `done` / `error` events |
 
@@ -55,21 +55,21 @@ single-user and unauthenticated.
 
 | Route | Purpose |
 | --- | --- |
-| `GET /api/manga/popular?page=` | Weeb Central popular manga |
-| `GET /api/manga/latest?page=` | Weeb Central latest updates |
-| `GET /api/manga/search?q=...&page=` | search Weeb Central |
+| `GET /api/manga/popular?page=` | Weeb Central popular manga (cached 10m) |
+| `GET /api/manga/latest?page=` | Weeb Central latest updates (cached 10m) |
+| `GET /api/manga/search?q=...&page=` | search Weeb Central (cached 10m) |
 | `GET /api/manga/series` | followed manga series (`?all=1` for every cached one) |
 | `POST /api/manga/series` | `{"sourceId": "...", "follow": true}`: fetch, store and follow |
-| `GET /api/manga/series/{id}` | one series (`?refresh=1` refetches) |
+| `GET /api/manga/series/{id}` | one series (detail cached 30m; `?refresh=1` refetches) |
 | `PATCH /api/manga/series/{id}` | `{"following": bool}` |
 | `DELETE /api/manga/series/{id}` | delete the series, its chapters and cover |
 | `GET /api/manga/series/{id}/cover` | the series cover downloaded at follow time |
-| `GET /api/manga/series/{id}/chapters` | chapter list (`?refresh=1` refetches) |
+| `GET /api/manga/series/{id}/chapters` | chapter list (cached 10m; `?refresh=1` refetches) |
 | `GET /api/manga/series/{id}/continue` | the chapter to resume |
 | `GET /api/manga/chapters/{id}` | a chapter with its proxied page urls |
 | `PUT /api/manga/chapters/{id}/progress` | `{"page": 3, "pageCount": 20}` |
 | `PATCH /api/manga/chapters/{id}` | `{"read": bool}` |
-| `GET /api/manga/chapters/{id}/pages/{index}` | one proxied page image |
+| `GET /api/manga/chapters/{id}/pages/{index}` | one proxied page image (cached on disk) |
 
 ## Data shapes
 

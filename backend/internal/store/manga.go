@@ -126,7 +126,7 @@ func (s *Store) UpsertSeries(ctx context.Context, m *MangaSeries) error {
 			m.ID, m.Source, m.SourceID, m.Title, m.Author, m.Description, m.CoverURL, m.CoverMIME,
 			m.Status, m.Type, m.Genres, m.OtherNames, m.RemoteUpdated, following, m.CreatedAt.UnixMilli(), m.UpdatedAt.UnixMilli())
 		if err == nil {
-			s.bump()
+			s.bump("manga")
 		}
 		return err
 	}
@@ -156,7 +156,7 @@ func (s *Store) UpsertSeries(ctx context.Context, m *MangaSeries) error {
 		m.Title, m.Author, m.Description, m.CoverURL, m.CoverMIME, m.Status, m.Type,
 		m.Genres, m.OtherNames, m.RemoteUpdated, following, m.UpdatedAt.UnixMilli(), m.ID)
 	if err == nil {
-		s.bump()
+		s.bump("manga")
 	}
 	return err
 }
@@ -224,7 +224,7 @@ func (s *Store) SetFollowing(ctx context.Context, id string, following bool) (Ma
 	} else if n == 0 {
 		return MangaSeries{}, ErrNotFound
 	}
-	s.bump()
+	s.bump("manga")
 	return s.GetSeries(ctx, id)
 }
 
@@ -236,7 +236,7 @@ func (s *Store) DeleteSeries(ctx context.Context, id string) error {
 	if _, err := s.execContext(ctx, "delete from manga_series where id = ?", id); err != nil {
 		return err
 	}
-	s.bump()
+	s.bump("manga")
 	if m.CoverMIME != "" {
 		path := s.SeriesCoverPath(m)
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -262,7 +262,7 @@ func (s *Store) SetSeriesCover(ctx context.Context, id, mime string) (MangaSerie
 	} else if n == 0 {
 		return MangaSeries{}, ErrNotFound
 	}
-	s.bump()
+	s.bump("manga")
 	return s.GetSeries(ctx, id)
 }
 
@@ -345,7 +345,7 @@ func (s *Store) ReplaceChapters(ctx context.Context, seriesID string, chapters [
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	s.bump()
+	s.bump("manga")
 	return nil
 }
 
@@ -426,7 +426,7 @@ func (s *Store) SetChapterProgress(ctx context.Context, chapterID string, page i
 	if err := tx.Commit(); err != nil {
 		return MangaChapter{}, err
 	}
-	s.bump()
+	s.bump("manga")
 	return s.GetChapter(ctx, chapterID)
 }
 
@@ -463,7 +463,7 @@ func (s *Store) SetChapterRead(ctx context.Context, chapterID string, read bool)
 	if err := tx.Commit(); err != nil {
 		return MangaChapter{}, err
 	}
-	s.bump()
+	s.bump("manga")
 	return s.GetChapter(ctx, chapterID)
 }
 
@@ -500,7 +500,7 @@ func (s *Store) SetChaptersRead(ctx context.Context, seriesID string, chapterIDs
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	s.bump()
+	s.bump("manga")
 	return nil
 }
 

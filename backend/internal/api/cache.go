@@ -86,12 +86,12 @@ func (w *cachingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// cached serves repeat GETs of JSON metadata from memory until a store write
-// changes the version.
-func (s *Server) cached(h http.HandlerFunc) http.HandlerFunc {
+// cached serves repeat GETs of JSON metadata from memory until a write in the
+// named store domain changes that domain's version.
+func (s *Server) cached(domain string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key := r.URL.RequestURI()
-		before := s.store.Version()
+		before := s.store.Version(domain)
 		if entry, ok := s.cache.get(key, before); ok {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.Header().Set("Content-Length", entry.contentLength)
@@ -102,7 +102,7 @@ func (s *Server) cached(h http.HandlerFunc) http.HandlerFunc {
 
 		cw := newCachingWriter(w)
 		h(cw, r)
-		if cw.status == http.StatusOK && !cw.tooBig && s.store.Version() == before {
+		if cw.status == http.StatusOK && !cw.tooBig && s.store.Version(domain) == before {
 			s.cache.put(key, before, cw.body.Bytes())
 		}
 	}

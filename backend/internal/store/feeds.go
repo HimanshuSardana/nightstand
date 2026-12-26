@@ -81,7 +81,7 @@ func (s *Store) SaveFeed(ctx context.Context, f *Feed) error {
 			updated_at = excluded.updated_at`,
 		f.URL, f.Title, scrape, f.CreatedAt.UnixMilli(), f.UpdatedAt.UnixMilli())
 	if err == nil {
-		s.bump()
+		s.bump("feeds")
 	}
 	return err
 }
@@ -96,6 +96,6 @@ func (s *Store) DeleteFeed(ctx context.Context, url string) error {
 	} else if n == 0 {
 		return ErrNotFound
 	}
-	s.bump()
+	s.bump("feeds")
 	return nil
 }

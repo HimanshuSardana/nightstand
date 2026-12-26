@@ -93,7 +93,7 @@ func (s *Store) SavePaper(ctx context.Context, p *Paper) error {
 		p.ID, p.Title, p.Authors, p.Summary, p.Published, p.AbsURL, p.PDFURL, p.Size,
 		p.CreatedAt.UnixMilli(), p.UpdatedAt.UnixMilli())
 	if err == nil {
-		s.bump()
+		s.bump("papers")
 	}
 	return err
 }
@@ -112,7 +112,7 @@ func (s *Store) UpdatePaper(ctx context.Context, p Paper) (Paper, error) {
 	} else if n == 0 {
 		return Paper{}, ErrNotFound
 	}
-	s.bump()
+	s.bump("papers")
 	return s.GetPaper(ctx, p.ID)
 }
 
@@ -124,7 +124,7 @@ func (s *Store) DeletePaper(ctx context.Context, id string) error {
 	if _, err := s.execContext(ctx, "delete from papers where id = ?", id); err != nil {
 		return err
 	}
-	s.bump()
+	s.bump("papers")
 	if err := os.Remove(s.PaperPath(p)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
