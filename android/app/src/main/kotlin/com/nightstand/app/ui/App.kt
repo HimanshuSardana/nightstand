@@ -74,6 +74,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.RssFeed
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -138,11 +139,12 @@ private sealed interface Route {
     data class Paper(val file: File, val title: String) : Route
     data class RssArticle(val post: RssPost) : Route
     data class FeedPosts(val url: String) : Route
+    data object MangaStarred : Route
 }
 
 private fun routeDepth(route: Route): Int = when (route) {
     is Route.MangaChapter -> 2
-    is Route.Reader, is Route.Highlights, is Route.MangaSeries, is Route.RssArticle, is Route.FeedPosts, is Route.Paper, Route.SearchBooks -> 1
+    is Route.Reader, is Route.Highlights, is Route.MangaSeries, is Route.MangaStarred, is Route.RssArticle, is Route.FeedPosts, is Route.Paper, Route.SearchBooks -> 1
     Route.Home -> 0
 }
 
@@ -357,6 +359,12 @@ fun NightstandApp() {
             onBack = { route = Route.MangaSeries(current.seriesId) },
             onNextChapter = { route = Route.MangaChapter(it, current.seriesId) },
         )
+        Route.MangaStarred -> MangaStarredScreen(
+            onBack = { route = Route.Home },
+            onOpenChapter = { chapterId, seriesId ->
+                route = Route.MangaChapter(chapterId, seriesId)
+            },
+        )
         is Route.FeedPosts -> FeedPostsScreen(
             feedUrl = current.url,
             onBack = { route = Route.Home },
@@ -560,6 +568,9 @@ fun NightstandApp() {
                                 IconButton(onClick = { mangaSearchOpen = true }, enabled = !mangaSearchOpen) {
                                     Icon(Icons.Filled.Search, contentDescription = "Search manga")
                                 }
+                            }
+                            IconButton(onClick = { route = Route.MangaStarred }) {
+                                Icon(Icons.Filled.Star, contentDescription = "Starred chapters")
                             }
                         }
                         if (tab == 2) {

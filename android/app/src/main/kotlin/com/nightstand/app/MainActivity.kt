@@ -19,6 +19,7 @@ import coil3.SingletonImageLoader
 import com.nightstand.app.data.MangaPdfCache
 import com.nightstand.app.data.BooksStore
 import com.nightstand.app.data.MangaDownloadStore
+import com.nightstand.app.data.MangaStarStore
 import com.nightstand.app.data.PapersStore
 import com.nightstand.app.data.RssStore
 import com.nightstand.app.data.NativeTtsEngines
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
         ServerConfig.init(applicationContext)
         BooksStore.init(applicationContext)
         MangaDownloadStore.init(applicationContext)
+        MangaStarStore.init(applicationContext)
         Thread { runCatching { MangaPdfCache.purgeStaleCopies(applicationContext) } }.start()
         NativeTtsEngines.init(applicationContext)
         RssStore.init(applicationContext)

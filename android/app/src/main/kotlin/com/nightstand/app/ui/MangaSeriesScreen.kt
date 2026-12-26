@@ -46,8 +46,10 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -79,6 +81,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -101,6 +104,7 @@ import com.nightstand.app.data.Api
 import com.nightstand.app.data.MangaChapter
 import com.nightstand.app.data.MangaDownloadItem
 import com.nightstand.app.data.MangaDownloadStore
+import com.nightstand.app.data.MangaStarStore
 import com.nightstand.app.data.OfflineState
 import com.nightstand.app.data.MangaSeries
 import kotlinx.coroutines.CoroutineScope
@@ -131,6 +135,7 @@ fun MangaSeriesScreen(
     var selectedChapter by remember { mutableStateOf<MangaChapter?>(null) }
     var selectedIds by remember(seriesId) { mutableStateOf(setOf<String>()) }
     var revealedChapterId by remember(seriesId) { mutableStateOf<String?>(null) }
+    var starRevealedChapterId by remember(seriesId) { mutableStateOf<String?>(null) }
     val selectionMode = selectedIds.isNotEmpty()
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -211,6 +216,7 @@ fun MangaSeriesScreen(
         enqueueChapters(chapters.filter { it.id in selectedIds })
         selectedIds = emptySet()
         revealedChapterId = null
+        starRevealedChapterId = null
     }
 
     fun toggleSelection(id: String) {
@@ -222,8 +228,10 @@ fun MangaSeriesScreen(
     BackHandler(selectionMode) {
         selectedIds = emptySet()
         revealedChapterId = null
+        starRevealedChapterId = null
     }
     BackHandler(!selectionMode && revealedChapterId != null) { revealedChapterId = null }
+    BackHandler(!selectionMode && starRevealedChapterId != null) { starRevealedChapterId = null }
 
     Scaffold(
         topBar = {
@@ -251,6 +259,7 @@ fun MangaSeriesScreen(
                         if (selectionMode) {
                             selectedIds = emptySet()
                             revealedChapterId = null
+                            starRevealedChapterId = null
                         } else {
                             onBack()
                         }
@@ -470,8 +479,22 @@ fun MangaSeriesScreen(
                             }
                         },
                         onLongClick = { selectedChapter = chapter },
-                        onReveal = { revealedChapterId = chapter.id },
+                        starred = MangaStarStore.isStarred(chapter.id),
+                        starRevealed = starRevealedChapterId == chapter.id,
+                        onReveal = {
+                            revealedChapterId = chapter.id
+                            starRevealedChapterId = null
+                        },
                         onHide = { if (revealedChapterId == chapter.id) revealedChapterId = null },
+                        onStarReveal = {
+                            starRevealedChapterId = chapter.id
+                            revealedChapterId = null
+                        },
+                        onStarHide = { if (starRevealedChapterId == chapter.id) starRevealedChapterId = null },
+                        onToggleStar = {
+                            MangaStarStore.toggle(chapter, series)
+                            starRevealedChapterId = null
+                        },
                         onToggleSelected = { toggleSelection(chapter.id) },
                     )
                 }
@@ -618,12 +641,17 @@ private fun ChapterRow(
     selected: Boolean,
     selectionMode: Boolean,
     revealed: Boolean,
+    starred: Boolean,
+    starRevealed: Boolean,
     downloaded: Boolean,
     downloadProgress: Float?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onReveal: () -> Unit,
     onHide: () -> Unit,
+    onStarReveal: () -> Unit,
+    onStarHide: () -> Unit,
+    onToggleStar: () -> Unit,
     onToggleSelected: () -> Unit,
 ) {
     val number = if (chapter.number % 1.0 == 0.0) chapter.number.toInt().toString() else chapter.number.toString()
@@ -633,18 +661,25 @@ private fun ChapterRow(
     } else {
         MaterialTheme.colorScheme.onSurface
     }
-    val checkboxSlot = 48.dp
-    val maxRevealPx = with(LocalDensity.current) { checkboxSlot.toPx() }
+    val actionSlot = 48.dp
+    val maxRevealPx = with(LocalDensity.current) { actionSlot.toPx() }
     var revealFraction by remember(chapter.id) { mutableFloatStateOf(0f) }
     var dragging by remember(chapter.id) { mutableStateOf(false) }
     val currentSelectionMode by rememberUpdatedState(selectionMode)
     val currentRevealed by rememberUpdatedState(revealed)
+    val currentStarRevealed by rememberUpdatedState(starRevealed)
     val currentOnReveal by rememberUpdatedState(onReveal)
     val currentOnHide by rememberUpdatedState(onHide)
+    val currentOnStarReveal by rememberUpdatedState(onStarReveal)
+    val currentOnStarHide by rememberUpdatedState(onStarHide)
 
-    LaunchedEffect(selectionMode, revealed, dragging) {
+    LaunchedEffect(selectionMode, revealed, starRevealed, dragging) {
         if (!dragging) {
-            val target = if (selectionMode || revealed) 1f else 0f
+            val target = when {
+                selectionMode || revealed -> 1f
+                starRevealed -> -1f
+                else -> 0f
+            }
             if (revealFraction != target) {
                 animate(revealFraction, target, animationSpec = tween(160)) { value, _ ->
                     revealFraction = value
@@ -655,22 +690,58 @@ private fun ChapterRow(
 
     val dragState = rememberDraggableState { delta ->
         if (!currentSelectionMode) {
-            val next = (revealFraction + delta / maxRevealPx).coerceIn(0f, 1f)
-            if (next > 0f && !currentRevealed) currentOnReveal()
+            val next = (revealFraction + delta / maxRevealPx).coerceIn(-1f, 1f)
+            if (next > 0f && !currentRevealed) {
+                currentOnStarHide()
+                currentOnReveal()
+            } else if (next < 0f && !currentStarRevealed) {
+                currentOnHide()
+                currentOnStarReveal()
+            }
             revealFraction = next
         }
     }
 
+    val checkboxReveal = revealFraction.coerceIn(0f, 1f)
+    val starReveal = (-revealFraction).coerceIn(0f, 1f)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp),
+            .heightIn(min = 56.dp)
+            .clipToBounds(),
     ) {
+        if (!selectionMode && (starRevealed || starReveal > 0.001f)) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(actionSlot * starReveal)
+                    .height(actionSlot)
+                    .clipToBounds(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .width(actionSlot)
+                        .height(actionSlot),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    IconButton(onClick = onToggleStar) {
+                        Icon(
+                            if (starred) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                            contentDescription = if (starred) "Unstar chapter" else "Star chapter",
+                            tint = if (starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
+                .graphicsLayer { translationX = -maxRevealPx * starReveal }
                 .draggable(
                     state = dragState,
                     orientation = Orientation.Horizontal,
@@ -682,9 +753,14 @@ private fun ChapterRow(
                         dragging = false
                         if (!currentSelectionMode) {
                             if (revealFraction >= 0.35f) {
+                                currentOnStarHide()
                                 currentOnReveal()
+                            } else if (revealFraction <= -0.35f) {
+                                currentOnHide()
+                                currentOnStarReveal()
                             } else {
                                 currentOnHide()
+                                currentOnStarHide()
                             }
                         }
                     },
@@ -697,10 +773,10 @@ private fun ChapterRow(
                     },
                 )
                 .padding(
-                    start = 8.dp + checkboxSlot * revealFraction.coerceIn(0f, 1f),
+                    start = 8.dp + actionSlot * checkboxReveal,
                     top = 4.dp,
                     bottom = 4.dp,
-                    end = 16.dp,
+                    end = 16.dp + actionSlot * starReveal,
                 ),
         ) {
             Column(Modifier.weight(1f)) {
@@ -728,6 +804,14 @@ private fun ChapterRow(
                     )
                 }
             }
+            if (starred) {
+                Icon(
+                    Icons.Filled.Star,
+                    contentDescription = "Starred",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 8.dp).size(18.dp),
+                )
+            }
             when {
                 downloadProgress != null -> {
                     FilledDownloadIndicator(
@@ -745,18 +829,18 @@ private fun ChapterRow(
                 }
             }
         }
-        if (selectionMode || revealed || revealFraction > 0.001f) {
+        if (selectionMode || revealed || checkboxReveal > 0.001f) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .width(checkboxSlot * revealFraction.coerceIn(0f, 1f))
-                    .height(checkboxSlot)
+                    .width(actionSlot * checkboxReveal)
+                    .height(actionSlot)
                     .clipToBounds(),
             ) {
                 Box(
                     modifier = Modifier
-                        .width(checkboxSlot)
-                        .height(checkboxSlot),
+                        .width(actionSlot)
+                        .height(actionSlot),
                     contentAlignment = Alignment.Center,
                 ) {
                     Checkbox(
