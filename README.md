@@ -28,7 +28,7 @@ One binary. No database server, no accounts, no cloud.
   word highlighting and downloadable on-device neural voices, manga chapters streamed as progressively built PDFs,
   saved arXiv Papers and RSS subscriptions (both persisted server-side), with
   article scraping and KaTeX math. Includes an e-reader mode (monochrome,
-  square, unanimated, Kindle-style tap zones).
+  square, unanimated, Kindle-style tap zones, page-turn flash).
 - **Desktop TUI** (`tui/`): terminal UI (Go + tcell) for books, followed manga,
   arXiv papers, and RSS/Atom feeds, opening everything in zathura. PDFs open
   directly, EPUBs and feed articles convert with pandoc + typst, and manga pages

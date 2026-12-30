@@ -175,6 +175,14 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
     val scrollState = rememberScrollState()
     var showChrome by remember { mutableStateOf(true) }
     val theme = currentReaderTheme()
+    val pageFlash = rememberEInkPageFlash()
+    var lastFlashedChapter by remember(book.id, doc) { mutableIntStateOf(chapterIndex) }
+    LaunchedEffect(chapterIndex) {
+        if (chapterIndex != lastFlashedChapter) {
+            lastFlashedChapter = chapterIndex
+            pageFlash.trigger()
+        }
+    }
     val fontScale = ServerConfig.readerFontScale
     var showContents by remember { mutableStateOf(false) }
     var dragOverall by remember { mutableStateOf<Float?>(null) }
@@ -287,7 +295,13 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
                     scope.launch { scrollState.scrollTo(scrollState.maxValue) }
                 }
             }
-            else -> scope.launch { scrollState.scrollTo(target.toInt().coerceIn(0, scrollState.maxValue)) }
+            else -> {
+                val next = target.toInt().coerceIn(0, scrollState.maxValue)
+                if (next != scrollState.value) {
+                    pageFlash.trigger()
+                    scope.launch { scrollState.scrollTo(next) }
+                }
+            }
         }
     }
 
@@ -544,6 +558,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
                 )
             }
         }
+        EInkPageFlashOverlay(pageFlash, theme)
     }
 
     if (showFontSettings) {

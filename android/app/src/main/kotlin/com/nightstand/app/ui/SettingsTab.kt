@@ -286,7 +286,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                 SettingsRow(
                     icon = Icons.Filled.Contrast,
                     title = "E-reader mode",
-                    subtitle = "Monochrome, no animations — for e-ink screens",
+                    subtitle = "Monochrome, no animations, page-turn flash — for e-ink screens",
                     trailing = {
                         Switch(
                             checked = ServerConfig.ereaderMode,
