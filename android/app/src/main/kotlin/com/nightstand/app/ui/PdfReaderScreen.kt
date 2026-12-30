@@ -233,6 +233,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
 
     var showChrome by remember { mutableStateOf(true) }
     val theme = currentReaderTheme()
+    val pageFlash = rememberEInkPageFlash()
     var showContents by remember { mutableStateOf(false) }
     var showNarrationSettings by remember { mutableStateOf(false) }
     var dragPage by remember { mutableStateOf<Float?>(null) }
@@ -242,6 +243,18 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
         mutableIntStateOf(
             ((initialHighlight?.page ?: book.progress.page ?: 1) - 1).coerceAtLeast(0),
         )
+    }
+    var lastFlashedPage by remember(book.id, pdf) { mutableIntStateOf(currentPageState) }
+    var pageFlashReady by remember(book.id, pdf) { mutableStateOf(false) }
+    LaunchedEffect(book.id, pdf) {
+        delay(500)
+        pageFlashReady = true
+    }
+    LaunchedEffect(currentPageState) {
+        if (pageFlashReady && currentPageState != lastFlashedPage) {
+            pageFlash.trigger()
+        }
+        lastFlashedPage = currentPageState
     }
     var selectionBounds by remember(book.id) { mutableStateOf<List<OverlayHighlightRect>>(emptyList()) }
     val handleColor = MaterialTheme.colorScheme.primary.toArgb()
@@ -637,6 +650,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
                 )
             }
         }
+        EInkPageFlashOverlay(pageFlash, theme)
     }
 
     if (showNarrationSettings) {

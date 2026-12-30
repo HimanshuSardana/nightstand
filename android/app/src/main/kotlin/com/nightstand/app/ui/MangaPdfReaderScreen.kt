@@ -108,6 +108,7 @@ import kotlin.math.roundToInt
 fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit, onNextChapter: (String) -> Unit) {
     val context = LocalContext.current
     val theme = currentReaderTheme()
+    val pageFlash = rememberEInkPageFlash()
     val accent = MaterialTheme.colorScheme.primary
     val loader = remember { SandboxedPdfLoader(context.applicationContext) }
     val scope = rememberCoroutineScope()
@@ -531,7 +532,10 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                             pageVersion = pageVersion,
                             theme = theme,
                             fitToWidth = ServerConfig.mangaFitWidth,
-                            onPageSettled = { currentPage = it },
+                            onPageSettled = {
+                                if (it != currentPage) pageFlash.trigger()
+                                currentPage = it
+                            },
                             onTap = { showChrome = !showChrome },
                             onLongPress = {
                                 haptic.performHapticFeedback(
@@ -657,7 +661,10 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                                     visiblePageRects: android.util.SparseArray<android.graphics.RectF>,
                                     zoom: Float,
                                 ) {
-                                    currentPage = firstVisiblePage
+                                    if (firstVisiblePage != currentPage) {
+                                        pageFlash.trigger()
+                                        currentPage = firstVisiblePage
+                                    }
                                     overlayRef?.invalidate()
                                     updateLoadingMarks()
                                 }
@@ -776,6 +783,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                     onPositionChangeFinished = {
                         val target = dragPage?.roundToInt()?.coerceIn(0, totalForSlider - 1) ?: currentPage
                         dragPage = null
+                        if (target != currentPage) pageFlash.trigger()
                         currentPage = target
                         scope.launch {
                             if (readingMode == MangaReadingMode.LongStrip) {
@@ -847,6 +855,8 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                 }
             }
         }
+
+        EInkPageFlashOverlay(pageFlash, theme)
 
         if (sheetPage != null) {
             val index = sheetPage!!

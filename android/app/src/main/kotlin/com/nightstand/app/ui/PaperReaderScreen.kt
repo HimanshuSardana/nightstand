@@ -69,7 +69,15 @@ fun PaperReaderScreen(file: File, title: String, onBack: () -> Unit) {
     var showContents by remember { mutableStateOf(false) }
     var dragPage by remember { mutableStateOf<Float?>(null) }
     val theme = currentReaderTheme()
+    val pageFlash = rememberEInkPageFlash()
     val scope = rememberCoroutineScope()
+    var lastFlashedPage by remember(file) { mutableIntStateOf(currentPage) }
+    LaunchedEffect(currentPage) {
+        if (currentPage != lastFlashedPage) {
+            lastFlashedPage = currentPage
+            pageFlash.trigger()
+        }
+    }
 
     LaunchedEffect(file) {
         try {
@@ -190,6 +198,7 @@ fun PaperReaderScreen(file: File, title: String, onBack: () -> Unit) {
                 )
             }
         }
+        EInkPageFlashOverlay(pageFlash, theme)
     }
 
     if (showContents) {
