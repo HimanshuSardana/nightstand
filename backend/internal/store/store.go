@@ -21,7 +21,7 @@ var (
 	ErrDuplicate = errors.New("book already exists")
 )
 
-const schemaVersion = 7
+const schemaVersion = 8
 
 // sqliteConstraintUnique is SQLITE_CONSTRAINT_UNIQUE.
 const sqliteConstraintUnique = 2067
@@ -269,6 +269,14 @@ create table if not exists cache_entries (
 create table if not exists feed_reads (
 	post_key text primary key,
 	read_at  integer not null
+);
+`},
+	{8, `
+create table if not exists reading_stats (
+	id         integer primary key check (id = 1),
+	books      text not null default '{}',
+	manga      text not null default '{}',
+	updated_at integer not null
 );
 `},
 }

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"nightstand/backend/internal/ebook"
 	"nightstand/backend/internal/libgen"
@@ -33,6 +34,7 @@ type Server struct {
 	weeb      *weebcentral.Client
 	cache     *responseCache
 	images    *imageCache
+	statsMu   sync.Mutex
 }
 
 // Option replaces a dependency, which is how tests point the search at a local
@@ -84,6 +86,8 @@ func New(st *store.Store, web fs.FS, maxUpload int64, options ...Option) http.Ha
 	mux.HandleFunc("GET /api/feeds", s.cached("feeds", s.listFeeds))
 	mux.HandleFunc("GET /api/feeds/read", s.cached("feeds", s.listFeedReads))
 	mux.HandleFunc("PUT /api/feeds/read", s.putFeedReads)
+	mux.HandleFunc("GET /api/stats", s.getStats)
+	mux.HandleFunc("POST /api/stats/sync", s.syncStats)
 	mux.HandleFunc("POST /api/feeds", s.saveFeed)
 	mux.HandleFunc("PATCH /api/feeds", s.patchFeed)
 	mux.HandleFunc("DELETE /api/feeds", s.deleteFeed)

@@ -25,6 +25,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import com.nightstand.app.data.MangaStatsSnapshot
 import com.nightstand.app.data.MangaStatsStore
 import com.nightstand.app.data.ReadingStatsSnapshot
 import com.nightstand.app.data.ReadingStatsStore
+import com.nightstand.app.data.StatsSync
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -63,6 +65,7 @@ private data class BookStatRow(
 
 @Composable
 fun StatisticsScreen() {
+    LaunchedEffect(Unit) { StatsSync.sync() }
     var tab by remember { mutableStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         Row(

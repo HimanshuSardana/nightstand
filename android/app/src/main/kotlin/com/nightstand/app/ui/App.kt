@@ -127,6 +127,7 @@ import com.nightstand.app.data.Highlight
 import com.nightstand.app.data.NetworkStatus
 import com.nightstand.app.data.OfflineState
 import com.nightstand.app.data.ServerConfig
+import com.nightstand.app.data.StatsSync
 import com.nightstand.app.data.RssPost
 
 private sealed interface Route {
@@ -228,7 +229,19 @@ fun NightstandApp() {
         onDispose { runCatching { cm?.unregisterNetworkCallback(callback) } }
     }
     LaunchedEffect(ServerConfig.offlineMode, OfflineState.runtimeOffline, NetworkStatus.connected) {
-        if (!OfflineState.isOffline) BooksStore.syncPending()
+        if (!OfflineState.isOffline) {
+            BooksStore.syncPending()
+            StatsSync.sync()
+        }
+    }
+    LaunchedEffect(route) {
+        if (!OfflineState.isOffline && NetworkStatus.connected) StatsSync.sync()
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(120_000)
+            if (!OfflineState.isOffline && NetworkStatus.connected) StatsSync.sync()
+        }
     }
     var uploadBusyName by remember { mutableStateOf<String?>(null) }
     val uploadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->

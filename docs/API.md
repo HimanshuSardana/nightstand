@@ -23,6 +23,13 @@ single-user and unauthenticated.
 | `PATCH /api/highlights/{id}` | change `color` and/or `note` |
 | `DELETE /api/highlights/{id}` | delete a highlight |
 
+## Statistics
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/stats` | merged book and manga reading statistics |
+| `POST /api/stats/sync` | merge additive book/manga activity deltas and return the merged stats |
+
 ## Search and import
 
 | Route | Purpose |

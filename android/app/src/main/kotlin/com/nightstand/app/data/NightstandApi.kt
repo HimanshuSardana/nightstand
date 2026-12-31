@@ -263,6 +263,13 @@ object Api {
         send("PUT", "/api/books/${enc(bookId)}/progress", body)
     }
 
+    suspend fun syncStats(booksDelta: JSONObject, mangaDelta: JSONObject): JSONObject {
+        val body = JSONObject()
+            .put("books", booksDelta)
+            .put("manga", mangaDelta)
+        return JSONObject(send("POST", "/api/stats/sync", body))
+    }
+
     private fun parsePaper(o: JSONObject): SavedPaper {
         val id = o.optString("id")
         return SavedPaper(

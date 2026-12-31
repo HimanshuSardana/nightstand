@@ -94,4 +94,4 @@ by hand on a device.
   narrate.
 - Manga is streamed, not downloaded (the Android app caches built chapter
   PDFs on-device under a 150 MB cap), so reading needs the network.
-- Schema is versioned with `PRAGMA user_version` (currently 7).
+- Schema is versioned with `PRAGMA user_version` (currently 8).
