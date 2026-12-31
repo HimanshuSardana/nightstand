@@ -346,7 +346,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                 SettingsRow(
                     icon = Icons.Filled.BarChart,
                     title = "Statistics",
-                    subtitle = "Reading progress, words, time and daily activity",
+                    subtitle = "Books and manga progress, words, pages, time and daily activity",
                     onClick = { onPageChange(SettingsPage.Statistics) },
                 )
                 SettingsRow(

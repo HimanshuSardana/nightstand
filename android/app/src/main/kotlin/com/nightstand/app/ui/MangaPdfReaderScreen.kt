@@ -88,6 +88,7 @@ import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import com.nightstand.app.data.MangaPageStore
 import com.nightstand.app.data.MangaPdfCache
+import com.nightstand.app.data.MangaStatsStore
 import com.nightstand.app.data.MangaPdfBuilder
 import com.nightstand.app.data.MangaReadingMode
 import com.nightstand.app.data.ServerConfig
@@ -131,6 +132,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
     var pageCount by remember(chapterId) { mutableIntStateOf(0) }
     var currentPage by remember(chapterId) { mutableIntStateOf(0) }
     var pendingPage by remember(chapterId) { mutableStateOf<Int?>(null) }
+    var statsRestored by remember(chapterId) { mutableStateOf(false) }
     var pdfViewRef by remember(chapterId) { mutableStateOf<PdfView?>(null) }
     var showChrome by remember(chapterId) { mutableStateOf(true) }
     var showMangaSettings by remember(chapterId) { mutableStateOf(false) }
@@ -197,6 +199,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
     }
 
     val chapterData = data
+    MangaReadingSessionTracker(seriesId, chapterData?.series?.title ?: "Manga")
     val urls = chapterData?.pages?.mapNotNull { Api.absolute(it) } ?: emptyList()
     val number = chapterData?.let {
         val n = it.chapter.number
@@ -228,6 +231,14 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                 return@launch
             }
             runCatching { Api.setChapterRead(chapterId, true) }
+            chapterData?.let { info ->
+                MangaStatsStore.markChapterCompleted(
+                    seriesId = seriesId,
+                    seriesTitle = info.series.title,
+                    chapterId = chapterId,
+                    seriesChapterCount = info.series.chapterCount,
+                )
+            }
             onNextChapter(next)
         }
     }
@@ -236,6 +247,9 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
         if (chapterData == null || urls.isEmpty()) return@LaunchedEffect
         buildError = null
         val restoreIdx = chapterData.chapter.lastPageRead.coerceIn(0, urls.lastIndex)
+        if (chapterData.chapter.lastPageRead >= 0) {
+            MangaStatsStore.skipToPage(chapterId, restoreIdx)
+        }
         if (pendingPage == null) pendingPage = restoreIdx
         val finalFile = MangaPdfBuilder.chapterPdf(context, chapterId)
         if (finalFile.exists() && finalFile.length() > 0) {
@@ -387,6 +401,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
             if (restoreTarget != null) pendingPage = null
             document = doc
             pageCount = doc.pageCount
+            statsRestored = true
             if (previous != null && previous !== doc) runCatching { previous.close() }
         } catch (e: kotlinx.coroutines.CancellationException) {
             opened?.let { if (document !== it) runCatching { it.close() } }
@@ -404,12 +419,34 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
         }
     }
 
+    LaunchedEffect(currentPage, pageCount, chapterData, statsRestored) {
+        if (!statsRestored) return@LaunchedEffect
+        val info = chapterData ?: return@LaunchedEffect
+        val total = info.pages.size.takeIf { it > 0 } ?: pageCount
+        if (total <= 0) return@LaunchedEffect
+        MangaStatsStore.recordPage(
+            seriesId = seriesId,
+            seriesTitle = info.series.title,
+            chapterId = chapterId,
+            seriesChapterCount = info.series.chapterCount,
+            pageIndex = currentPage.coerceIn(0, total - 1),
+        )
+    }
+
     LaunchedEffect(currentPage, urls.size) {
         if (urls.isEmpty()) return@LaunchedEffect
         delay(600)
         runCatching { Api.saveChapterProgress(chapterId, currentPage, urls.size) }
         if (currentPage >= urls.size - 1) {
             runCatching { Api.setChapterRead(chapterId, true) }
+            chapterData?.let { info ->
+                MangaStatsStore.markChapterCompleted(
+                    seriesId = seriesId,
+                    seriesTitle = info.series.title,
+                    chapterId = chapterId,
+                    seriesChapterCount = info.series.chapterCount,
+                )
+            }
         }
     }
 
@@ -784,6 +821,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                         val target = dragPage?.roundToInt()?.coerceIn(0, totalForSlider - 1) ?: currentPage
                         dragPage = null
                         if (target != currentPage) pageFlash.trigger()
+                        MangaStatsStore.skipToPage(chapterId, target)
                         currentPage = target
                         scope.launch {
                             if (readingMode == MangaReadingMode.LongStrip) {

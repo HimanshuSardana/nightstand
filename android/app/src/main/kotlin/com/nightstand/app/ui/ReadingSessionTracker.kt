@@ -7,16 +7,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.nightstand.app.data.MangaStatsStore
 import com.nightstand.app.data.ReadingStatsStore
 import kotlinx.coroutines.delay
 
 @Composable
-fun ReadingSessionTracker(bookId: String, title: String) {
+private fun ReadingSessionTrackerCore(
+    sessionKey: Any?,
+    onTime: (Long) -> Unit,
+    onSession: () -> Unit,
+) {
     val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnTime by rememberUpdatedState(onTime)
+    val currentOnSession by rememberUpdatedState(onSession)
     var resumed by remember {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
@@ -31,7 +39,7 @@ fun ReadingSessionTracker(bookId: String, title: String) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(bookId, title, resumed) {
+    LaunchedEffect(sessionKey, resumed) {
         if (!resumed) return@LaunchedEffect
         var last = SystemClock.elapsedRealtime()
         var sessionMillis = 0L
@@ -42,10 +50,10 @@ fun ReadingSessionTracker(bookId: String, title: String) {
             last = now
             if (elapsed <= 0L) return
             sessionMillis += elapsed
-            ReadingStatsStore.addReadingTime(bookId, title, elapsed)
+            currentOnTime(elapsed)
             if (!sessionCounted && sessionMillis >= 10_000L) {
                 sessionCounted = true
-                ReadingStatsStore.addSession(bookId, title)
+                currentOnSession()
             }
         }
         try {
@@ -57,4 +65,22 @@ fun ReadingSessionTracker(bookId: String, title: String) {
             flush()
         }
     }
+}
+
+@Composable
+fun ReadingSessionTracker(bookId: String, title: String) {
+    ReadingSessionTrackerCore(
+        sessionKey = bookId,
+        onTime = { ReadingStatsStore.addReadingTime(bookId, title, it) },
+        onSession = { ReadingStatsStore.addSession(bookId, title) },
+    )
+}
+
+@Composable
+fun MangaReadingSessionTracker(seriesId: String, title: String) {
+    ReadingSessionTrackerCore(
+        sessionKey = seriesId,
+        onTime = { MangaStatsStore.recordReadingTime(seriesId, title, it) },
+        onSession = { MangaStatsStore.recordSession(seriesId, title) },
+    )
 }

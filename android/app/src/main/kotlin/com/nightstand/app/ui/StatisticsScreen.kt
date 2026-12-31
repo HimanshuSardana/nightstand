@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +40,9 @@ import androidx.compose.ui.unit.sp
 import com.nightstand.app.data.Book
 import com.nightstand.app.data.BookReadingStats
 import com.nightstand.app.data.BooksStore
+import com.nightstand.app.data.MangaSeriesStats
+import com.nightstand.app.data.MangaStatsSnapshot
+import com.nightstand.app.data.MangaStatsStore
 import com.nightstand.app.data.ReadingStatsSnapshot
 import com.nightstand.app.data.ReadingStatsStore
 import java.text.NumberFormat
@@ -59,6 +63,35 @@ private data class BookStatRow(
 
 @Composable
 fun StatisticsScreen() {
+    var tab by remember { mutableStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = tab == 0,
+                onClick = { tab = 0 },
+                label = { Text("Books") },
+            )
+            FilterChip(
+                selected = tab == 1,
+                onClick = { tab = 1 },
+                label = { Text("Manga") },
+            )
+        }
+        if (tab == 0) {
+            BooksStatisticsContent()
+        } else {
+            MangaStatisticsContent()
+        }
+    }
+}
+
+@Composable
+private fun BooksStatisticsContent() {
     val revision = ReadingStatsStore.revision
     val snapshot = remember(revision) { ReadingStatsStore.snapshot() }
     val shelfBooks = remember(revision) { BooksStore.cachedBooks() }
@@ -92,7 +125,7 @@ fun StatisticsScreen() {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
@@ -111,7 +144,7 @@ fun StatisticsScreen() {
             )
         }
         item {
-            ReadingTimesCard(snapshot)
+            ReadingTimesCard(snapshot.hourMillis, snapshot.totalMillis, snapshot.peakHour)
         }
         item {
             SectionHeading("Reading progress")
@@ -276,21 +309,71 @@ private fun HeatmapCard(
     selectedDay: Long,
     onSelectDay: (Long) -> Unit,
 ) {
+    val values = remember(snapshot) { snapshot.days.mapValues { it.value.words } }
+    val millis = remember(snapshot) { snapshot.days.mapValues { it.value.millis } }
+    ActivityHeatmapCard(
+        title = "Words read each day",
+        unitSingular = "word",
+        unitPlural = "words",
+        values = values,
+        millis = millis,
+        chapters = null,
+        today = today,
+        selectedDay = selectedDay,
+        onSelectDay = onSelectDay,
+    )
+}
+
+@Composable
+private fun MangaHeatmapCard(
+    snapshot: MangaStatsSnapshot,
+    today: LocalDate,
+    selectedDay: Long,
+    onSelectDay: (Long) -> Unit,
+) {
+    val values = remember(snapshot) { snapshot.days.mapValues { it.value.pages } }
+    val millis = remember(snapshot) { snapshot.days.mapValues { it.value.millis } }
+    val chapters = remember(snapshot) { snapshot.days.mapValues { it.value.chapters } }
+    ActivityHeatmapCard(
+        title = "Pages read each day",
+        unitSingular = "page",
+        unitPlural = "pages",
+        values = values,
+        millis = millis,
+        chapters = chapters,
+        today = today,
+        selectedDay = selectedDay,
+        onSelectDay = onSelectDay,
+    )
+}
+
+@Composable
+private fun ActivityHeatmapCard(
+    title: String,
+    unitSingular: String,
+    unitPlural: String,
+    values: Map<Long, Long>,
+    millis: Map<Long, Long>,
+    chapters: Map<Long, Int>?,
+    today: LocalDate,
+    selectedDay: Long,
+    onSelectDay: (Long) -> Unit,
+) {
     val weeks = 26
     val daysSinceSunday = today.dayOfWeek.value % 7
     val start = today.minusDays((daysSinceSunday + 7L * (weeks - 1)))
-    val maxWords = remember(snapshot) { snapshot.days.values.maxOfOrNull { it.words } ?: 0L }
-    val positive = remember(snapshot) {
-        snapshot.days.values.map { it.words }.filter { it > 0L }.sorted()
+    val maxValue = remember(values) { values.values.maxOfOrNull { it } ?: 0L }
+    val positive = remember(values) {
+        values.values.map { it }.filter { it > 0L }.sorted()
     }
     val q1 = positive.getOrElse(positive.size / 4) { 1L }
     val q2 = positive.getOrElse(positive.size / 2) { 1L }
     val q3 = positive.getOrElse((positive.size * 3) / 4) { 1L }
-    fun level(words: Long): Int = when {
-        words <= 0L -> 0
-        words <= q1 -> 1
-        words <= q2 -> 2
-        words <= q3 -> 3
+    fun level(value: Long): Int = when {
+        value <= 0L -> 0
+        value <= q1 -> 1
+        value <= q2 -> 2
+        value <= q3 -> 3
         else -> 4
     }
     val primary = MaterialTheme.colorScheme.primary
@@ -303,11 +386,27 @@ private fun HeatmapCard(
         primary,
     )
     val selectedDate = LocalDate.ofEpochDay(selectedDay)
-    val selectedStat = snapshot.days[selectedDay]
     val formatter = remember { DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.getDefault()) }
     val rangeFormatter = remember { DateTimeFormatter.ofPattern("d MMM", Locale.getDefault()) }
     val rangeLabel = remember(start, today) {
         "${start.format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()))} – ${today.format(rangeFormatter)}"
+    }
+    val selectedValue = values[selectedDay] ?: 0L
+    val selectedMillis = millis[selectedDay] ?: 0L
+    val selectedChapters = chapters?.get(selectedDay) ?: 0
+    val detail = buildString {
+        append(selectedDate.format(formatter))
+        append(" · ")
+        append(formatCount(selectedValue))
+        append(' ')
+        append(if (selectedValue == 1L) unitSingular else unitPlural)
+        append(" · ")
+        append(formatDuration(selectedMillis))
+        if (selectedChapters > 0) {
+            append(" · ")
+            append(selectedChapters)
+            append(if (selectedChapters == 1) " chapter" else " chapters")
+        }
     }
 
     Card(
@@ -318,7 +417,7 @@ private fun HeatmapCard(
             Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "Words read each day",
+                        title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -329,14 +428,13 @@ private fun HeatmapCard(
                     )
                 }
                 Text(
-                    if (maxWords > 0) "Best day ${formatCount(maxWords)}" else "",
+                    if (maxValue > 0) "Best day ${formatCount(maxValue)}" else "",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Text(
-                "${selectedDate.format(formatter)} · ${formatCount(selectedStat?.words ?: 0L)} words · " +
-                    formatDuration(selectedStat?.millis ?: 0L),
+                detail,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -370,8 +468,8 @@ private fun HeatmapCard(
                                 val date = start.plusDays((week * 7 + weekday).toLong())
                                 val epochDay = date.toEpochDay()
                                 val future = date.isAfter(today)
-                                val stat = snapshot.days[epochDay]
-                                val color = if (future) Color.Transparent else levelColors[level(stat?.words ?: 0L)]
+                                val value = values[epochDay] ?: 0L
+                                val color = if (future) Color.Transparent else levelColors[level(value)]
                                 Box(
                                     modifier = Modifier
                                         .size(13.dp)
@@ -410,10 +508,13 @@ private fun HeatmapCard(
 }
 
 @Composable
-private fun ReadingTimesCard(snapshot: ReadingStatsSnapshot) {
-    val hours = snapshot.hourMillis
+private fun ReadingTimesCard(
+    hours: List<Long>,
+    totalMillis: Long,
+    peakHour: Int?,
+) {
     val maxHour = hours.maxOrNull() ?: 0L
-    val peak = snapshot.peakHour
+    val peak = peakHour
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -433,7 +534,7 @@ private fun ReadingTimesCard(snapshot: ReadingStatsSnapshot) {
                     )
                 }
                 Text(
-                    formatDuration(snapshot.totalMillis),
+                    formatDuration(totalMillis),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -476,6 +577,174 @@ private fun ReadingTimesCard(snapshot: ReadingStatsSnapshot) {
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MangaStatisticsContent() {
+    val revision = MangaStatsStore.revision
+    val snapshot = remember(revision) { MangaStatsStore.snapshot() }
+    val today = remember { LocalDate.now() }
+    var selectedDay by remember { mutableStateOf(today.toEpochDay()) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item {
+            MangaOverviewCard(snapshot)
+        }
+        item {
+            MangaHeatmapCard(
+                snapshot = snapshot,
+                today = today,
+                selectedDay = selectedDay,
+                onSelectDay = { selectedDay = it },
+            )
+        }
+        item {
+            ReadingTimesCard(snapshot.hourMillis, snapshot.totalMillis, snapshot.peakHour)
+        }
+        item {
+            SectionHeading("Series progress")
+        }
+        if (snapshot.series.isEmpty()) {
+            item {
+                EmptyCard("Read a manga chapter — your pages, chapters and reading time will show up here.")
+            }
+        } else {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                ) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        snapshot.series.forEachIndexed { index, series ->
+                            if (index > 0) Spacer(Modifier.height(10.dp))
+                            SeriesProgressRow(series)
+                            if (index < snapshot.series.lastIndex) Spacer(Modifier.height(10.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MangaOverviewCard(snapshot: MangaStatsSnapshot) {
+    val container = MaterialTheme.colorScheme.secondaryContainer
+    val content = MaterialTheme.colorScheme.onSecondaryContainer
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = container,
+            contentColor = content,
+        ),
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column {
+                Text(
+                    "Total pages read",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = content.copy(alpha = 0.75f),
+                )
+                Text(
+                    formatCount(snapshot.totalPages),
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "${formatDuration(snapshot.totalMillis)} reading time",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = content.copy(alpha = 0.8f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatTile(
+                    label = "Chapters read",
+                    value = formatCount(snapshot.totalChapters.toLong()),
+                    modifier = Modifier.weight(1f),
+                    container = content.copy(alpha = 0.10f),
+                    content = content,
+                )
+                StatTile(
+                    label = "Current streak",
+                    value = "${snapshot.currentStreak} ${if (snapshot.currentStreak == 1) "day" else "days"}",
+                    subtitle = "Longest ${snapshot.longestStreak}",
+                    modifier = Modifier.weight(1f),
+                    container = content.copy(alpha = 0.10f),
+                    content = content,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StatTile(
+                    label = "Sessions",
+                    value = formatCount(snapshot.totalSessions.toLong()),
+                    modifier = Modifier.weight(1f),
+                    container = content.copy(alpha = 0.10f),
+                    content = content,
+                )
+                StatTile(
+                    label = "Reading days",
+                    value = formatCount(snapshot.readingDays.toLong()),
+                    modifier = Modifier.weight(1f),
+                    container = content.copy(alpha = 0.10f),
+                    content = content,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeriesProgressRow(series: MangaSeriesStats) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    series.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val details = listOfNotNull(
+                    series.pages.takeIf { it > 0L }?.let { "${formatCount(it)} pages" },
+                    series.millis.takeIf { it > 0L }?.let { formatDuration(it) },
+                    series.sessions.takeIf { it > 0 }?.let { "$it ${if (it == 1) "session" else "sessions"}" },
+                ).joinToString(" · ")
+                if (details.isNotBlank()) {
+                    Text(
+                        details,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (series.chapterCount > 0) {
+                val read = series.chapters.coerceAtMost(series.chapterCount)
+                Text(
+                    "$read / ${series.chapterCount} ch",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (series.chapters > 0) {
+                Text(
+                    "${series.chapters} ch",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (series.chapterCount > 0) {
+            LinearProgressIndicator(
+                progress = { (series.chapters.toFloat() / series.chapterCount).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(4.dp),
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+            )
         }
     }
 }
