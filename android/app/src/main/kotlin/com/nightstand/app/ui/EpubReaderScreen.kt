@@ -162,14 +162,20 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
         return
     }
 
+    val highlightTarget = remember(book.id, doc, initialHighlight?.id) {
+        initialHighlight?.let { resolveEpubHighlightTarget(it, doc) }
+    }
+    var progressTracking by remember(book.id, initialHighlight?.id) {
+        mutableStateOf(initialHighlight == null)
+    }
     var chapterIndex by remember(book.id, doc, initialHighlight?.id) {
-        val start = initialHighlight?.chapter
+        val start = highlightTarget?.chapter
             ?: book.progress.chapter
             ?: (book.progress.percent * doc.chapters.size).toInt()
         mutableIntStateOf(start.coerceIn(0, doc.chapters.size - 1))
     }
     var restoreFraction by remember {
-        mutableStateOf(if (initialHighlight != null) 0f else book.progress.offset)
+        mutableStateOf(if (initialHighlight != null) null else book.progress.offset)
     }
     var restoreNonce by remember { mutableIntStateOf(0) }
     val scrollState = rememberScrollState()
@@ -218,21 +224,40 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
     var ttsBlockIndex by remember(book.id) { mutableIntStateOf(-1) }
     val ttsWordColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f).toArgb()
     var ttsWordRange by remember(book.id) { mutableStateOf<IntRange?>(null) }
-    val blockTops = remember(book.id) { mutableStateMapOf<Int, Float>() }
-    var pendingHighlightBlock by remember(book.id, initialHighlight?.id) {
-        mutableStateOf(initialHighlight?.block)
+    val blockTops = remember(book.id, doc) { mutableStateMapOf<Int, Float>() }
+    var pendingHighlightBlock by remember(book.id, doc, initialHighlight?.id) {
+        mutableStateOf(highlightTarget?.block)
+    }
+    var highlightJumpPending by remember(book.id, doc, initialHighlight?.id) {
+        mutableStateOf(highlightTarget?.block != null)
     }
     val currentChapterIndex by rememberUpdatedState(chapterIndex)
 
-    LaunchedEffect(chapterIndex, doc, initialHighlight?.id) {
+    fun stopPendingHighlightJump() {
+        pendingHighlightBlock = null
+        highlightJumpPending = false
+    }
+
+    LaunchedEffect(chapterIndex, doc, initialHighlight?.id, highlightTarget) {
         val target = pendingHighlightBlock ?: return@LaunchedEffect
-        if (initialHighlight?.chapter != null && chapterIndex != initialHighlight.chapter) {
+        if (highlightTarget != null && chapterIndex != highlightTarget.chapter) {
             return@LaunchedEffect
         }
         val top = snapshotFlow { blockTops[target] }.first { it != null } ?: return@LaunchedEffect
         pendingHighlightBlock = null
         withFrameNanos {}
         scrollState.animateScrollTo((top - 110f).toInt().coerceAtLeast(0))
+        withFrameNanos {}
+        highlightJumpPending = false
+    }
+
+    LaunchedEffect(initialHighlight?.id, doc, highlightJumpPending, progressTracking) {
+        if (initialHighlight == null || progressTracking || highlightJumpPending) return@LaunchedEffect
+        // Jumping to a highlight must not count as reading progress. Once the
+        // jump settles, arm saving when the reader starts scrolling themselves.
+        snapshotFlow { scrollState.isScrollInProgress }.first { !it }
+        snapshotFlow { scrollState.isScrollInProgress }.first { it }
+        progressTracking = true
     }
 
     fun scrollToBlock(index: Int) {
@@ -241,6 +266,8 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
     }
 
     fun startNarration(fromBlock: Int) {
+        progressTracking = true
+        stopPendingHighlightJump()
         val provider: suspend (Int) -> String = { idx ->
             doc.chapters[currentChapterIndex].blocks.getOrNull(idx)?.text ?: ""
         }
@@ -274,6 +301,8 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
     }
 
     fun epubPageBy(direction: Float) {
+        progressTracking = true
+        stopPendingHighlightJump()
         val amount = viewportHeightPx * 0.85f * direction
         val target = scrollState.value + amount
         when {
@@ -408,8 +437,9 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
     LaunchedEffect(chapterIndex, restoreNonce, doc) {
         val fraction = restoreFraction
         restoreFraction = null
+        if (fraction == null) return@LaunchedEffect
         scrollState.scrollTo(0)
-        if (fraction != null && fraction > 0f) {
+        if (fraction > 0f) {
             repeat(2) { withFrameNanos {} }
             if (scrollState.maxValue > 0) {
                 scrollState.scrollTo((scrollState.maxValue * fraction).toInt())
@@ -420,7 +450,8 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
         }
     }
 
-    LaunchedEffect(chapterIndex, doc) {
+    LaunchedEffect(chapterIndex, doc, progressTracking) {
+        if (!progressTracking) return@LaunchedEffect
         snapshotFlow { scrollState.value to scrollState.maxValue }.collectLatest { (value, max) ->
             delay(700)
             val within = if (max > 0) value.toFloat() / max else 0f
@@ -510,6 +541,8 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
                 TextButton(
                     onClick = {
                         if (chapterIndex < doc.chapters.lastIndex) {
+                            progressTracking = true
+                            stopPendingHighlightJump()
                             restoreFraction = 0f
                             chapterIndex++
                             restoreNonce++
@@ -550,6 +583,8 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
                     onPositionChangeFinished = {
                         val target = dragOverall ?: overall
                         dragOverall = null
+                        progressTracking = true
+                        stopPendingHighlightJump()
                         val pos = target * doc.chapters.size
                         val newChapter = pos.toInt().coerceIn(0, doc.chapters.size - 1)
                         restoreFraction = (pos - newChapter).coerceIn(0f, 1f)
@@ -578,6 +613,8 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
                 itemsIndexed(doc.chapters) { index, item ->
                     TextButton(
                         onClick = {
+                            progressTracking = true
+                            stopPendingHighlightJump()
                             restoreFraction = 0f
                             showContents = false
                             if (index == chapterIndex) restoreNonce++ else chapterIndex = index
@@ -642,6 +679,47 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
         )
     }
 
+}
+
+private data class EpubHighlightTarget(val chapter: Int, val block: Int?)
+
+private fun resolveEpubHighlightTarget(
+    highlight: Highlight,
+    doc: EpubDocument,
+): EpubHighlightTarget? {
+    if (doc.chapters.isEmpty()) return null
+    val cfi = highlight.cfi
+    val cfiChapter = cfi?.let { raw ->
+        val spineStep = Regex("""epubcfi\(/6/(\d+)""").find(raw)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return@let null
+        val spineIndex = spineStep / 2 - 1
+        doc.chapters.indexOfFirst { it.spineIndex == spineIndex }.takeIf { it >= 0 }
+            ?: spineIndex.takeIf { it in doc.chapters.indices }
+    }
+    val chapter = highlight.chapter?.coerceIn(0, doc.chapters.lastIndex)
+        ?: cfiChapter
+        ?: return null
+    val blocks = doc.chapters[chapter].blocks
+    highlight.block?.takeIf { it in blocks.indices }?.let {
+        return EpubHighlightTarget(chapter, it)
+    }
+    if (cfi == null) return EpubHighlightTarget(chapter, null)
+    val path = cfi.substringAfter('!', "")
+        .substringBefore(',')
+        .substringBefore(':')
+        .replace(Regex("""\[[^\]]*]"""), "")
+        .trimEnd('/')
+    if (path.isBlank()) return EpubHighlightTarget(chapter, null)
+    val exact = blocks.indexOfFirst { it.domPath.isNotBlank() && it.domPath == path }
+    val block = if (exact >= 0) {
+        exact
+    } else {
+        blocks.withIndex()
+            .filter { it.value.domPath.isNotBlank() && path.startsWith(it.value.domPath + "/") }
+            .maxByOrNull { it.value.domPath.length }
+            ?.index
+    }
+    return EpubHighlightTarget(chapter, block)
 }
 
 @Composable

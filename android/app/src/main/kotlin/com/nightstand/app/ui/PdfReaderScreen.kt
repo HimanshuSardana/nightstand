@@ -65,6 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -239,10 +240,15 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
     var dragPage by remember { mutableStateOf<Float?>(null) }
     var highlights by remember(book.id) { mutableStateOf<List<Highlight>>(emptyList()) }
     var editHighlight by remember { mutableStateOf<Highlight?>(null) }
+    val initialPage = ((initialHighlight?.page ?: book.progress.page ?: 1) - 1)
+        .coerceIn(0, (pdf.pageCount - 1).coerceAtLeast(0))
     var currentPageState by remember(book.id, initialHighlight?.id) {
-        mutableIntStateOf(
-            ((initialHighlight?.page ?: book.progress.page ?: 1) - 1).coerceAtLeast(0),
-        )
+        mutableIntStateOf(initialPage)
+    }
+    var viewportPage by remember(book.id) { mutableIntStateOf(-1) }
+    var restoringInitialPage by remember(book.id, initialHighlight?.id) { mutableStateOf(true) }
+    var progressTracking by remember(book.id, initialHighlight?.id) {
+        mutableStateOf(initialHighlight == null)
     }
     var lastFlashedPage by remember(book.id, pdf) { mutableIntStateOf(currentPageState) }
     var pageFlashReady by remember(book.id, pdf) { mutableStateOf(false) }
@@ -303,6 +309,8 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
     }
 
     fun playPdfTts() {
+        progressTracking = true
+        restoringInitialPage = false
         if (ttsEnded || !ttsStarted) startPdfNarration(currentPageForTts) else ttsManager.resume()
     }
 
@@ -453,15 +461,25 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
         pdfViewRef?.clearCurrentSelection()
     }
 
-    val initialPage = ((initialHighlight?.page ?: book.progress.page ?: 1) - 1).coerceIn(0, pdf.pageCount - 1)
     LaunchedEffect(pdfDocument, pdfViewRef, initialHighlight?.id) {
-        if (pdfDocument != null && pdfViewRef != null) {
-            runCatching { pdfViewRef?.scrollToPage(initialPage) }
+        val view = pdfViewRef ?: return@LaunchedEffect
+        if (pdfDocument == null) return@LaunchedEffect
+        var attempts = 0
+        while (restoringInitialPage && viewportPage != initialPage && attempts < 15) {
+            runCatching { view.scrollToPage(initialPage) }
+            attempts++
+            withFrameNanos {}
+            delay(if (attempts < 3) 32 else 100)
         }
+        if (restoringInitialPage && viewportPage != initialPage) {
+            runCatching { view.scrollToPage(initialPage) }
+            withFrameNanos {}
+        }
+        restoringInitialPage = false
     }
 
-    LaunchedEffect(currentPageState, pdfDocument) {
-        if (pdfDocument == null) return@LaunchedEffect
+    LaunchedEffect(currentPageState, pdfDocument, progressTracking, restoringInitialPage) {
+        if (pdfDocument == null || !progressTracking || restoringInitialPage) return@LaunchedEffect
         delay(350)
         val page = currentPageState + 1
         val location = JSONObject().put("page", page)
@@ -506,6 +524,8 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
 
     fun jumpTo(page: Int) {
         val target = page.coerceIn(0, pdf.pageCount - 1)
+        progressTracking = true
+        restoringInitialPage = false
         pdfViewRef?.scrollToPage(target)
     }
 
@@ -526,19 +546,31 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
                                     downY = event.y
                                     false
                                 }
+                                android.view.MotionEvent.ACTION_MOVE -> {
+                                    val dx = event.x - downX
+                                    val dy = event.y - downY
+                                    if (dx * dx + dy * dy > 12 * 12) {
+                                        progressTracking = true
+                                        restoringInitialPage = false
+                                    }
+                                    false
+                                }
                                 android.view.MotionEvent.ACTION_UP -> {
                                     val dt = event.eventTime - downTime
                                     val dx = event.x - downX
                                     val dy = event.y - downY
                                     if (dt < 250 && dx * dx + dy * dy < 24 * 24) {
                                         showChrome = !showChrome
+                                    } else if (dx * dx + dy * dy > 12 * 12) {
+                                        progressTracking = true
+                                        restoringInitialPage = false
                                     }
                                     false
                                 }
                                 else -> false
                             }
                         }
-                                                addOnViewportChangedListener(
+                        addOnViewportChangedListener(
                             object : PdfView.OnViewportChangedListener {
                                 override fun onViewportChanged(
                                     firstVisiblePage: Int,
@@ -546,6 +578,11 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
                                     visiblePageRects: android.util.SparseArray<android.graphics.RectF>,
                                     zoom: Float,
                                 ) {
+                                    if (restoringInitialPage && firstVisiblePage != initialPage) return
+                                    if (restoringInitialPage && firstVisiblePage == initialPage) {
+                                        restoringInitialPage = false
+                                    }
+                                    viewportPage = firstVisiblePage
                                     currentPageState = firstVisiblePage
                                 }
                             },
