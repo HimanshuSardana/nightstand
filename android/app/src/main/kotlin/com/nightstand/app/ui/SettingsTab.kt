@@ -51,6 +51,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
@@ -148,6 +149,7 @@ enum class SettingsPage(val pageTitle: String) {
     Feeds("Feeds Page"),
     AppIcon("App Icon"),
     DownloadQueue("Download queue"),
+    Statistics("Statistics"),
 }
 
 @Composable
@@ -246,6 +248,8 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
     ) { page ->
     if (page == SettingsPage.DownloadQueue) {
         DownloadQueueScreen()
+    } else if (page == SettingsPage.Statistics) {
+        StatisticsScreen()
     } else
     Column(
         modifier = Modifier
@@ -339,6 +343,12 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
             }
 
             SettingsSection(title = "Reading") {
+                SettingsRow(
+                    icon = Icons.Filled.BarChart,
+                    title = "Statistics",
+                    subtitle = "Reading progress, words, time and daily activity",
+                    onClick = { onPageChange(SettingsPage.Statistics) },
+                )
                 SettingsRow(
                     icon = Icons.AutoMirrored.Filled.MenuBook,
                     title = "PDF pages",

@@ -21,6 +21,7 @@ import com.nightstand.app.data.BooksStore
 import com.nightstand.app.data.MangaDownloadStore
 import com.nightstand.app.data.MangaStarStore
 import com.nightstand.app.data.PapersStore
+import com.nightstand.app.data.ReadingStatsStore
 import com.nightstand.app.data.RssStore
 import com.nightstand.app.data.NativeTtsEngines
 import com.nightstand.app.data.ServerConfig
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
         }
         ServerConfig.init(applicationContext)
         BooksStore.init(applicationContext)
+        ReadingStatsStore.init(applicationContext)
         MangaDownloadStore.init(applicationContext)
         MangaStarStore.init(applicationContext)
         Thread { runCatching { MangaPdfCache.purgeStaleCopies(applicationContext) } }.start()

@@ -87,9 +87,11 @@ import com.nightstand.app.data.BooksStore
 import com.nightstand.app.data.EpubDocument
 import com.nightstand.app.data.EpubParser
 import com.nightstand.app.data.Highlight
+import com.nightstand.app.data.ReadingStatsStore
 import com.nightstand.app.data.ServerConfig
 import com.nightstand.app.data.TtsManager
 import com.nightstand.app.data.NarrationMediaController
+import com.nightstand.app.data.readingWordCount
 import com.nightstand.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -161,10 +163,49 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
         ReaderLoading(book.title, download, onBack, { retryKey++ })
         return
     }
+    ReadingSessionTracker(book.id, book.title)
 
     val highlightTarget = remember(book.id, doc, initialHighlight?.id) {
         initialHighlight?.let { resolveEpubHighlightTarget(it, doc) }
     }
+    val chapterWordCounts = remember(book.id, doc) {
+        doc.chapters.map { chapter ->
+            chapter.blocks.sumOf { block ->
+                if (block.image != null) 0 else block.text.readingWordCount()
+            }
+        }
+    }
+    val totalBookWords = remember(chapterWordCounts) { chapterWordCounts.sum() }
+    fun wordPositionFor(chapter: Int, fraction: Float): Double {
+        if (totalBookWords <= 0 || chapterWordCounts.isEmpty()) return 0.0
+        val safeChapter = chapter.coerceIn(0, chapterWordCounts.lastIndex)
+        val before = chapterWordCounts.take(safeChapter).sum()
+        return before.toDouble() + chapterWordCounts[safeChapter].toDouble() * fraction.coerceIn(0f, 1f)
+    }
+    val initialWordPosition = remember(book.id, doc, highlightTarget) {
+        if (totalBookWords <= 0) {
+            0.0
+        } else if (highlightTarget != null) {
+            val ch = highlightTarget.chapter.coerceIn(0, chapterWordCounts.lastIndex)
+            val before = chapterWordCounts.take(ch).sum()
+            val within = highlightTarget.block?.let { block ->
+                doc.chapters[ch].blocks.take(block).sumOf { b ->
+                    if (b.image != null) 0 else b.text.readingWordCount()
+                }
+            } ?: 0
+            (before + within).toDouble()
+        } else {
+            val chapter = book.progress.chapter
+            val offset = book.progress.offset
+            if (chapter != null && chapter in chapterWordCounts.indices) {
+                val before = chapterWordCounts.take(chapter).sum()
+                before.toDouble() + chapterWordCounts[chapter].toDouble() * (offset ?: 0f).coerceIn(0f, 1f)
+            } else {
+                totalBookWords * book.progress.percent.coerceIn(0.0, 1.0)
+            }
+        }
+    }
+    var wordHighWater by remember(book.id, doc) { mutableStateOf(initialWordPosition) }
     var progressTracking by remember(book.id, initialHighlight?.id) {
         mutableStateOf(initialHighlight == null)
     }
@@ -458,6 +499,16 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
             val overall = ((chapterIndex + within) / doc.chapters.size).coerceIn(0f, 1f)
             val location = JSONObject().put("chapter", chapterIndex).put("offset", within.toDouble())
             BooksStore.saveProgress(book.id, location, overall.toDouble())
+            val before = if (chapterIndex > 0) chapterWordCounts.take(chapterIndex).sum() else 0L
+            val chapterWords = chapterWordCounts.getOrElse(chapterIndex) { 0L }
+            val currentWords = before.toDouble() + chapterWords.toDouble() * within
+            if (currentWords > wordHighWater) {
+                val whole = (currentWords - wordHighWater).toLong()
+                if (whole > 0L) {
+                    wordHighWater += whole.toDouble()
+                    ReadingStatsStore.addWords(book.id, book.title, whole)
+                }
+            }
         }
     }
 
@@ -543,6 +594,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
                         if (chapterIndex < doc.chapters.lastIndex) {
                             progressTracking = true
                             stopPendingHighlightJump()
+                            wordHighWater = maxOf(wordHighWater, wordPositionFor(chapterIndex + 1, 0f))
                             restoreFraction = 0f
                             chapterIndex++
                             restoreNonce++
@@ -587,7 +639,9 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
                         stopPendingHighlightJump()
                         val pos = target * doc.chapters.size
                         val newChapter = pos.toInt().coerceIn(0, doc.chapters.size - 1)
-                        restoreFraction = (pos - newChapter).coerceIn(0f, 1f)
+                        val newFraction = (pos - newChapter).coerceIn(0f, 1f)
+                        restoreFraction = newFraction
+                        wordHighWater = maxOf(wordHighWater, wordPositionFor(newChapter, newFraction))
                         if (newChapter == chapterIndex) restoreNonce++ else chapterIndex = newChapter
                     },
                 )
@@ -615,6 +669,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
                         onClick = {
                             progressTracking = true
                             stopPendingHighlightJump()
+                            wordHighWater = maxOf(wordHighWater, wordPositionFor(index, 0f))
                             restoreFraction = 0f
                             showContents = false
                             if (index == chapterIndex) restoreNonce++ else chapterIndex = index

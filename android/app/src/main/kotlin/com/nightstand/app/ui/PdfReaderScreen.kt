@@ -111,6 +111,7 @@ import com.nightstand.app.data.Highlight
 import com.nightstand.app.data.PdfDirection
 import com.nightstand.app.data.PdfDocumentData
 import com.nightstand.app.data.PdfWord
+import com.nightstand.app.data.ReadingStatsStore
 import com.nightstand.app.data.ServerConfig
 import com.nightstand.app.data.TtsManager
 import com.nightstand.app.data.NarrationMediaController
@@ -231,6 +232,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
         })
         return
     }
+    ReadingSessionTracker(book.id, book.title)
 
     var showChrome by remember { mutableStateOf(true) }
     val theme = currentReaderTheme()
@@ -250,6 +252,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
     var progressTracking by remember(book.id, initialHighlight?.id) {
         mutableStateOf(initialHighlight == null)
     }
+    var furthestPage by remember(book.id, initialHighlight?.id) { mutableIntStateOf(initialPage) }
     var lastFlashedPage by remember(book.id, pdf) { mutableIntStateOf(currentPageState) }
     var pageFlashReady by remember(book.id, pdf) { mutableStateOf(false) }
     LaunchedEffect(book.id, pdf) {
@@ -484,6 +487,32 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
         val page = currentPageState + 1
         val location = JSONObject().put("page", page)
         BooksStore.saveProgress(book.id, location, page.toDouble() / pdf.pageCount)
+    }
+
+    LaunchedEffect(book.id, pdfDocument, progressTracking, restoringInitialPage) {
+        if (pdfDocument == null || !progressTracking || restoringInitialPage) return@LaunchedEffect
+        if (initialHighlight != null || ReadingStatsStore.hasBook(book.id)) return@LaunchedEffect
+        val words = withContext(Dispatchers.IO) {
+            pdf.documentData?.wordsForPage(initialPage)?.size ?: 0
+        }
+        if (words > 0) ReadingStatsStore.addWords(book.id, book.title, words.toLong())
+    }
+
+    LaunchedEffect(currentPageState, pdfDocument, progressTracking, restoringInitialPage) {
+        if (pdfDocument == null || !progressTracking || restoringInitialPage) return@LaunchedEffect
+        val target = currentPageState.coerceIn(0, (pdf.pageCount - 1).coerceAtLeast(0))
+        if (target > furthestPage) {
+            val jump = target - furthestPage
+            if (jump in 1..2) {
+                val words = withContext(Dispatchers.IO) {
+                    (furthestPage + 1..target).sumOf { index ->
+                        pdf.documentData?.wordsForPage(index)?.size ?: 0
+                    }
+                }
+                if (words > 0) ReadingStatsStore.addWords(book.id, book.title, words.toLong())
+            }
+            furthestPage = target
+        }
     }
 
     var overlayRects by remember(book.id) { mutableStateOf<List<OverlayHighlightRect>>(emptyList()) }
