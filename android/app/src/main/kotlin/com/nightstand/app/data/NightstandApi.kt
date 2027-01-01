@@ -655,6 +655,8 @@ object ServerConfig {
         private set
     var readerFontScale by mutableFloatStateOf(1f)
         private set
+    var readerPageWidthDp by mutableFloatStateOf(680f)
+        private set
     var highlightColorName by mutableStateOf("yellow")
         private set
     var booksLayout by mutableStateOf(LibraryLayout.Grid)
@@ -703,6 +705,7 @@ object ServerConfig {
         pdfDirection = PdfDirection.entries.firstOrNull { it.key == directionKey } ?: PdfDirection.Horizontal
         readerThemeKey = prefs.getString("reader_theme", "night") ?: "night"
         readerFontScale = prefs.getFloat("reader_font_scale", 1f)
+        readerPageWidthDp = prefs.getFloat("reader_page_width", 680f)
         highlightColorName = prefs.getString("highlight_color", "yellow") ?: "yellow"
         val booksKey = prefs.getString("books_layout", LibraryLayout.Grid.key)
         booksLayout = LibraryLayout.entries.firstOrNull { it.key == booksKey } ?: LibraryLayout.Grid
@@ -753,6 +756,12 @@ object ServerConfig {
     fun updateReaderFontScale(scale: Float) {
         prefs.edit().putFloat("reader_font_scale", scale).apply()
         readerFontScale = scale
+    }
+
+    fun updateReaderPageWidth(width: Float) {
+        val clean = width.coerceIn(480f, 1100f)
+        prefs.edit().putFloat("reader_page_width", clean).apply()
+        readerPageWidthDp = clean
     }
 
     fun updateRssFontScale(scale: Float) {

@@ -22,6 +22,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -38,7 +39,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -545,16 +548,22 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
             .onSizeChanged { viewportHeightPx = it.height },
     ) {
         ToggleChromeOnTap({ showChrome = !showChrome }, Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .widthIn(max = 680.dp)
-                    .fillMaxWidth()
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding(),
-                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 96.dp, bottom = 180.dp),
+            ) {
+            val availableWidth = maxWidth
+            val readingWidth = minOf(
+                ServerConfig.readerPageWidthDp.dp,
+                (availableWidth - 48.dp).coerceAtLeast(0.dp),
+            )
+            val horizontalPadding = ((availableWidth - readingWidth) / 2).coerceAtLeast(24.dp)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = horizontalPadding, end = horizontalPadding, top = 96.dp, bottom = 180.dp),
             ) {
                 itemsIndexed(
                     items = chapter.blocks,
@@ -1059,6 +1068,7 @@ private fun EpubFontSettingsSheet(onDismiss: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 8.dp),
         ) {
             Text("Aa", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -1093,6 +1103,23 @@ private fun EpubFontSettingsSheet(onDismiss: () -> Unit) {
             )
             Text(
                 "%.2fx".format(ServerConfig.epubLineScale),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
+            Text("Page width", style = MaterialTheme.typography.titleSmall)
+            Slider(
+                value = ServerConfig.readerPageWidthDp,
+                onValueChange = { ServerConfig.updateReaderPageWidth(it) },
+                valueRange = 480f..1100f,
+                steps = 30,
+                modifier = Modifier.semantics {
+                    contentDescription = "Page width"
+                    stateDescription = "${ServerConfig.readerPageWidthDp.toInt()} dp"
+                },
+            )
+            Text(
+                "${ServerConfig.readerPageWidthDp.toInt()} dp",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

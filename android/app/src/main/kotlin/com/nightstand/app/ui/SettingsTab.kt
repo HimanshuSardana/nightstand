@@ -57,6 +57,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudOff
@@ -164,6 +165,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
     var showPdfDir by remember { mutableStateOf(false) }
     var showTheme by remember { mutableStateOf(false) }
     var showTextSize by remember { mutableStateOf(false) }
+    var showPageWidth by remember { mutableStateOf(false) }
     var showHighlightColor by remember { mutableStateOf(false) }
     var showBooksLayout by remember { mutableStateOf(false) }
     var showMangaLayout by remember { mutableStateOf(false) }
@@ -384,6 +386,12 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                     title = "Text size",
                     value = "${(ServerConfig.readerFontScale * 19).toInt()} sp",
                     onClick = { showTextSize = true },
+                )
+                SettingsRow(
+                    icon = Icons.Filled.AspectRatio,
+                    title = "Page width",
+                    value = "${ServerConfig.readerPageWidthDp.toInt()} dp",
+                    onClick = { showPageWidth = true },
                 )
                 SettingsRow(
                     icon = Icons.Filled.FormatColorFill,
@@ -776,6 +784,33 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                 }
             },
             confirmButton = { TextButton(onClick = { showTextSize = false }) { Text("Done") } },
+        )
+    }
+
+    if (showPageWidth) {
+        AlertDialog(
+            onDismissRequest = { showPageWidth = false },
+            title = { Text("Page width") },
+            text = {
+                Column {
+                    Slider(
+                        value = ServerConfig.readerPageWidthDp,
+                        onValueChange = { ServerConfig.updateReaderPageWidth(it) },
+                        valueRange = 480f..1100f,
+                        steps = 30,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Page width"
+                            stateDescription = "${ServerConfig.readerPageWidthDp.toInt()} dp"
+                        },
+                    )
+                    Text(
+                        "${ServerConfig.readerPageWidthDp.toInt()} dp",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPageWidth = false }) { Text("Done") } },
         )
     }
 

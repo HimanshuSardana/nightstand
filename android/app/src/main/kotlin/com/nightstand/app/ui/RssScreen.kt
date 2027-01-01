@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -428,13 +429,18 @@ fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
                 }
             }
         }
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+        val availableWidth = maxWidth
+        val readingWidth = minOf(
+            ServerConfig.readerPageWidthDp.dp,
+            (availableWidth - 48.dp).coerceAtLeast(0.dp),
+        )
+        val horizontalPadding = ((availableWidth - readingWidth) / 2).coerceAtLeast(24.dp)
         Column(
             Modifier
                 .fillMaxSize()
-                .widthIn(max = 680.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 12.dp),
+                .padding(horizontal = horizontalPadding, vertical = 12.dp),
         ) {
             Text(
                 post.title,
