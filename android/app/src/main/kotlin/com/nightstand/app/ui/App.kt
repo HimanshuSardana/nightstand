@@ -7,7 +7,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
-import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
@@ -24,6 +23,7 @@ import java.io.File
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
@@ -57,6 +57,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -82,7 +88,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -93,7 +98,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -102,6 +106,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -114,11 +119,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import org.json.JSONArray
+import org.json.JSONObject
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.Book
@@ -126,9 +135,12 @@ import com.nightstand.app.data.BooksStore
 import com.nightstand.app.data.Highlight
 import com.nightstand.app.data.NetworkStatus
 import com.nightstand.app.data.OfflineState
+import com.nightstand.app.data.Progress
+import com.nightstand.app.data.RecentReadingStore
 import com.nightstand.app.data.ServerConfig
 import com.nightstand.app.data.StatsSync
 import com.nightstand.app.data.RssPost
+import com.nightstand.app.widget.WidgetTarget
 
 private sealed interface Route {
     data object Home : Route
@@ -143,16 +155,183 @@ private sealed interface Route {
     data object MangaStarred : Route
 }
 
-private fun routeDepth(route: Route): Int = when (route) {
-    is Route.MangaChapter -> 2
-    is Route.Reader, is Route.Highlights, is Route.MangaSeries, is Route.MangaStarred, is Route.RssArticle, is Route.FeedPosts, is Route.Paper, Route.SearchBooks -> 1
-    Route.Home -> 0
+private fun JSONObject.nullableString(key: String): String? =
+    if (isNull(key)) null else optString(key, "").takeIf { it.isNotEmpty() || has(key) }
+
+private fun Progress.toJson(): JSONObject = JSONObject()
+    .put("percent", percent)
+    .put("updatedAt", updatedAt ?: JSONObject.NULL)
+    .put("page", page ?: JSONObject.NULL)
+    .put("cfi", cfi ?: JSONObject.NULL)
+    .put("chapter", chapter ?: JSONObject.NULL)
+    .put("offset", offset ?: JSONObject.NULL)
+
+private fun progressFromJson(o: JSONObject?): Progress {
+    if (o == null) return Progress()
+    return Progress(
+        percent = o.optDouble("percent", 0.0),
+        updatedAt = o.nullableString("updatedAt"),
+        page = if (o.isNull("page")) null else o.optInt("page"),
+        cfi = o.nullableString("cfi"),
+        chapter = if (o.isNull("chapter")) null else o.optInt("chapter"),
+        offset = if (o.isNull("offset")) null else o.optDouble("offset").toFloat(),
+    )
 }
+
+private fun Book.toJson(): JSONObject = JSONObject()
+    .put("id", id)
+    .put("title", title)
+    .put("author", author)
+    .put("description", description)
+    .put("format", format)
+    .put("size", size)
+    .put("coverUrl", coverUrl ?: JSONObject.NULL)
+    .put("fileUrl", fileUrl)
+    .put("updatedAt", updatedAt ?: JSONObject.NULL)
+    .put("progress", progress.toJson())
+
+private fun bookFromJson(o: JSONObject): Book = Book(
+    id = o.optString("id"),
+    title = o.optString("title"),
+    author = o.optString("author"),
+    description = o.optString("description"),
+    format = o.optString("format", "pdf"),
+    size = o.optLong("size", 0L),
+    coverUrl = o.nullableString("coverUrl"),
+    fileUrl = o.optString("fileUrl"),
+    updatedAt = o.nullableString("updatedAt"),
+    progress = progressFromJson(o.optJSONObject("progress")),
+)
+
+private fun Highlight.toJson(): JSONObject {
+    val rectsArray = JSONArray()
+    rects.forEach { rect -> rectsArray.put(JSONArray(rect)) }
+    return JSONObject()
+        .put("id", id)
+        .put("bookId", bookId)
+        .put("text", text)
+        .put("color", color)
+        .put("note", note)
+        .put("page", page ?: JSONObject.NULL)
+        .put("rects", rectsArray)
+        .put("chapter", chapter ?: JSONObject.NULL)
+        .put("block", block ?: JSONObject.NULL)
+        .put("cfi", cfi ?: JSONObject.NULL)
+        .put("startOffset", startOffset ?: JSONObject.NULL)
+        .put("endOffset", endOffset ?: JSONObject.NULL)
+}
+
+private fun highlightFromJson(o: JSONObject?): Highlight? {
+    if (o == null) return null
+    val rects = mutableListOf<List<Float>>()
+    val rectsArray = o.optJSONArray("rects")
+    if (rectsArray != null) {
+        for (i in 0 until rectsArray.length()) {
+            val inner = rectsArray.optJSONArray(i) ?: continue
+            rects += List(inner.length()) { j -> inner.optDouble(j, 0.0).toFloat() }
+        }
+    }
+    return Highlight(
+        id = o.optString("id"),
+        bookId = o.optString("bookId"),
+        text = o.optString("text"),
+        color = o.optString("color", "yellow"),
+        note = o.optString("note"),
+        page = if (o.isNull("page")) null else o.optInt("page"),
+        rects = rects,
+        chapter = if (o.isNull("chapter")) null else o.optInt("chapter"),
+        block = if (o.isNull("block")) null else o.optInt("block"),
+        cfi = o.nullableString("cfi"),
+        startOffset = if (o.isNull("startOffset")) null else o.optInt("startOffset"),
+        endOffset = if (o.isNull("endOffset")) null else o.optInt("endOffset"),
+    )
+}
+
+private fun RssPost.toJson(): JSONObject = JSONObject()
+    .put("title", title)
+    .put("link", link)
+    .put("description", description)
+    .put("dateText", dateText)
+    .put("author", author)
+    .put("feedTitle", feedTitle)
+    .put("scrapeFull", scrapeFull)
+    .put("read", read)
+
+private fun rssPostFromJson(o: JSONObject): RssPost = RssPost(
+    title = o.optString("title"),
+    link = o.optString("link"),
+    description = o.optString("description"),
+    dateText = o.optString("dateText"),
+    author = o.optString("author"),
+    feedTitle = o.optString("feedTitle"),
+    scrapeFull = o.optBoolean("scrapeFull", false),
+    read = o.optBoolean("read", false),
+)
+
+private fun routeToJson(route: Route): JSONObject = when (route) {
+    Route.Home -> JSONObject().put("type", "home")
+    is Route.Reader -> JSONObject()
+        .put("type", "reader")
+        .put("book", route.book.toJson())
+        .put("highlight", route.highlight?.toJson() ?: JSONObject.NULL)
+    Route.Highlights -> JSONObject().put("type", "highlights")
+    is Route.MangaSeries -> JSONObject().put("type", "manga_series").put("id", route.id)
+    is Route.MangaChapter -> JSONObject()
+        .put("type", "manga_chapter")
+        .put("chapterId", route.chapterId)
+        .put("seriesId", route.seriesId)
+    Route.SearchBooks -> JSONObject().put("type", "search_books")
+    is Route.Paper -> JSONObject()
+        .put("type", "paper")
+        .put("path", route.file.absolutePath)
+        .put("title", route.title)
+    is Route.RssArticle -> JSONObject().put("type", "rss_article").put("post", route.post.toJson())
+    is Route.FeedPosts -> JSONObject().put("type", "feed_posts").put("url", route.url)
+    Route.MangaStarred -> JSONObject().put("type", "manga_starred")
+}
+
+private fun routeFromJson(o: JSONObject): Route = when (o.optString("type")) {
+    "reader" -> Route.Reader(
+        book = bookFromJson(o.optJSONObject("book") ?: JSONObject()),
+        highlight = highlightFromJson(o.optJSONObject("highlight")),
+    )
+    "highlights" -> Route.Highlights
+    "manga_series" -> Route.MangaSeries(o.optString("id"))
+    "manga_chapter" -> Route.MangaChapter(o.optString("chapterId"), o.optString("seriesId"))
+    "search_books" -> Route.SearchBooks
+    "paper" -> Route.Paper(File(o.optString("path")), o.optString("title"))
+    "rss_article" -> Route.RssArticle(rssPostFromJson(o.optJSONObject("post") ?: JSONObject()))
+    "feed_posts" -> Route.FeedPosts(o.optString("url"))
+    "manga_starred" -> Route.MangaStarred
+    else -> Route.Home
+}
+
+private val routeStackSaver = Saver<List<Route>, String>(
+    save = { routes ->
+        val arr = JSONArray()
+        routes.forEach { arr.put(routeToJson(it)) }
+        arr.toString()
+    },
+    restore = { raw ->
+        runCatching {
+            val arr = JSONArray(raw)
+            val list = (0 until arr.length()).map { routeFromJson(arr.getJSONObject(it)) }
+            if (list.isNotEmpty() && list.first() is Route.Home) list else listOf(Route.Home)
+        }.getOrNull()
+    },
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NightstandApp() {
-    var route by remember { mutableStateOf<Route>(Route.Home) }
+fun NightstandApp(
+    widgetTarget: WidgetTarget? = null,
+    onWidgetTargetHandled: () -> Unit = {},
+) {
+    var backStack by rememberSaveable(stateSaver = routeStackSaver) {
+        mutableStateOf(listOf<Route>(Route.Home))
+    }
+    var navForward by remember { mutableStateOf(true) }
+    val route = backStack.last()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var shelfReload by remember { mutableIntStateOf(0) }
     var mangaReload by remember { mutableIntStateOf(0) }
@@ -179,9 +358,52 @@ fun NightstandApp() {
         FloatingActionButtonDefaults.elevation()
     }
     val reducedMotion = rememberReducedMotion()
-    var settingsSubPage by remember { mutableStateOf<SettingsPage?>(null) }
+    var settingsPageName by rememberSaveable { mutableStateOf<String?>(null) }
+    val settingsSubPage = SettingsPage.entries.firstOrNull { it.name == settingsPageName }
+    fun pushRoute(next: Route) {
+        navForward = true
+        backStack = backStack + next
+    }
+    fun popRoute() {
+        if (backStack.size <= 1) return
+        val current = backStack.last()
+        if (current is Route.Reader) shelfReload++
+        if (current is Route.MangaSeries) mangaReload++
+        navForward = false
+        backStack = backStack.dropLast(1)
+    }
+    fun replaceTop(next: Route) {
+        navForward = true
+        backStack = backStack.dropLast(1) + next
+    }
     val appContext = androidx.compose.ui.platform.LocalContext.current
     val localView = LocalView.current
+    LaunchedEffect(widgetTarget) {
+        val target = widgetTarget ?: return@LaunchedEffect
+        when (target) {
+            is WidgetTarget.Book -> {
+                val cached = BooksStore.cachedBooks().firstOrNull { it.id == target.bookId }
+                val recent = RecentReadingStore.lastBook(appContext)
+                val book = cached ?: recent?.takeIf { it.id == target.bookId }?.toBook()
+                if (book != null) {
+                    RecentReadingStore.recordBook(appContext, book)
+                    tab = 0
+                    navForward = true
+                    backStack = listOf(Route.Home, Route.Reader(book))
+                }
+            }
+            is WidgetTarget.Manga -> {
+                tab = 1
+                navForward = true
+                backStack = listOf(
+                    Route.Home,
+                    Route.MangaSeries(target.seriesId),
+                    Route.MangaChapter(target.chapterId, target.seriesId),
+                )
+            }
+        }
+        onWidgetTargetHandled()
+    }
     val offlineNow = OfflineState.isOffline
     val statusBarBg by animateColorAsState(
         targetValue = if (offlineNow) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
@@ -192,13 +414,26 @@ fun NightstandApp() {
         label = "statusBarBg",
     )
     val systemDark = isSystemInDarkTheme()
+    val appDark = when (ServerConfig.themeModeKey) {
+        "light" -> false
+        "dark" -> true
+        else -> systemDark
+    }
+    val readerRoute = route is Route.Reader || route is Route.Paper || route is Route.RssArticle
+    val readerTheme = currentReaderTheme()
     SideEffect {
         val activity = localView.context.findActivity() ?: return@SideEffect
         val controller = WindowCompat.getInsetsController(activity.window, localView)
-        controller.isAppearanceLightStatusBars = if (offlineNow && route == Route.Home) {
-            statusBarBg.luminance() > 0.5f
+        val lightStatusIcons = when {
+            readerRoute -> readerTheme.background.luminance() > 0.5f
+            offlineNow && route == Route.Home -> statusBarBg.luminance() > 0.5f
+            else -> !appDark
+        }
+        controller.isAppearanceLightStatusBars = lightStatusIcons
+        controller.isAppearanceLightNavigationBars = if (readerRoute) {
+            readerTheme.background.luminance() > 0.5f
         } else {
-            !systemDark
+            !appDark
         }
     }
     val mangaPagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
@@ -239,7 +474,7 @@ fun NightstandApp() {
     }
     LaunchedEffect(Unit) {
         while (true) {
-            kotlinx.coroutines.delay(120_000)
+            delay(120_000)
             if (!OfflineState.isOffline && NetworkStatus.connected) StatsSync.sync()
         }
     }
@@ -271,26 +506,22 @@ fun NightstandApp() {
 
     LaunchedEffect(tab) {
         if (tab != 0) booksFabExpanded = false
-        if (tab != 4) settingsSubPage = null
+        if (tab != 4) settingsPageName = null
     }
 
-    BackHandler(enabled = route == Route.Home && tab == 0 && shelfSearchOpen) {
-        shelfQuery = ""
-        shelfSearchOpen = false
-    }
-
-    BackHandler(enabled = route != Route.Home) {
-        route = when (val current = route) {
-            is Route.Reader -> {
-                shelfReload++
-                Route.Home
+    val canHandleBack = backStack.size > 1 || booksFabExpanded || shelfSearchOpen ||
+        (route == Route.Home && tab == 4 && settingsPageName != null) ||
+        (route == Route.Home && tab != 0)
+    BackHandler(enabled = canHandleBack) {
+        when {
+            backStack.size > 1 -> popRoute()
+            route == Route.Home && booksFabExpanded -> booksFabExpanded = false
+            route == Route.Home && tab == 0 && shelfSearchOpen -> {
+                shelfQuery = ""
+                shelfSearchOpen = false
             }
-            is Route.MangaChapter -> Route.MangaSeries(current.seriesId)
-            is Route.MangaSeries -> {
-                mangaReload++
-                Route.Home
-            }
-            else -> Route.Home
+            route == Route.Home && tab == 4 && settingsPageName != null -> settingsPageName = null
+            route == Route.Home && tab != 0 -> tab = 0
         }
     }
 
@@ -325,7 +556,7 @@ fun NightstandApp() {
             if (reducedMotion) {
                 fadeIn(tween(120, easing = easeOut)) togetherWith fadeOut(tween(120, easing = easeOut))
             } else {
-                val forward = routeDepth(targetState) >= routeDepth(initialState)
+                val forward = navForward
                 val enter = if (forward) {
                     slideInHorizontally(tween(240, easing = easeOut)) { it } + fadeIn(tween(240, easing = easeOut))
                 } else {
@@ -345,59 +576,54 @@ fun NightstandApp() {
         is Route.Reader -> ReaderScreen(
             book = current.book,
             initialHighlight = current.highlight,
-            onBack = {
-                shelfReload++
-                route = Route.Home
-            },
+            onBack = { popRoute() },
         )
         Route.Highlights -> HighlightsScreen(
-            onBack = { route = Route.Home },
+            onBack = { popRoute() },
             onOpenHighlight = { book, highlight ->
-                route = Route.Reader(book, highlight)
+                RecentReadingStore.recordBook(appContext, book)
+                pushRoute(Route.Reader(book, highlight))
             },
         )
         is Route.MangaSeries -> MangaSeriesScreen(
             seriesId = current.id,
-            onBack = {
-                mangaReload++
-                route = Route.Home
-            },
+            onBack = { popRoute() },
             onOpenChapter = { chapterId, seriesId ->
-                route = Route.MangaChapter(chapterId, seriesId)
+                pushRoute(Route.MangaChapter(chapterId, seriesId))
             },
         )
         is Route.MangaChapter -> MangaPdfReaderScreen(
             chapterId = current.chapterId,
             seriesId = current.seriesId,
-            onBack = { route = Route.MangaSeries(current.seriesId) },
-            onNextChapter = { route = Route.MangaChapter(it, current.seriesId) },
+            onBack = { popRoute() },
+            onNextChapter = { replaceTop(Route.MangaChapter(it, current.seriesId)) },
         )
         Route.MangaStarred -> MangaStarredScreen(
-            onBack = { route = Route.Home },
+            onBack = { popRoute() },
             onOpenChapter = { chapterId, seriesId ->
-                route = Route.MangaChapter(chapterId, seriesId)
+                pushRoute(Route.MangaChapter(chapterId, seriesId))
             },
         )
         is Route.FeedPosts -> FeedPostsScreen(
             feedUrl = current.url,
-            onBack = { route = Route.Home },
-            onOpenArticle = { route = Route.RssArticle(it) },
+            onBack = { popRoute() },
+            onOpenArticle = { pushRoute(Route.RssArticle(it)) },
         )
         is Route.RssArticle -> RssArticleScreen(
             post = current.post,
-            onBack = { route = Route.Home },
+            onBack = { popRoute() },
         )
         is Route.Paper -> PaperReaderScreen(
             file = current.file,
             title = current.title,
-            onBack = { route = Route.Home },
+            onBack = { popRoute() },
         )
         Route.SearchBooks -> Scaffold(
             topBar = {
                 TopAppBar(
                     title = { Text("Search for a book") },
                     navigationIcon = {
-                        IconButton(onClick = { route = Route.Home }) {
+                        IconButton(onClick = { popRoute() }) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                         }
                     },
@@ -409,15 +635,15 @@ fun NightstandApp() {
                     onBookAdded = {
                         shelfReload++
                         tab = 0
-                        route = Route.Home
+                        navForward = false
+                        backStack = listOf(Route.Home)
                     },
                 )
             }
         }
         Route.Home -> {
-            val configuration = LocalConfiguration.current
-            val useRail = configuration.screenWidthDp >= 840 &&
-                configuration.screenWidthDp > configuration.screenHeightDp
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 600.dp
             Row(Modifier.fillMaxSize()) {
                 if (useRail) {
                     NightstandNavigationRail(tab = tab, onTabChange = { tab = it })
@@ -437,7 +663,8 @@ fun NightstandApp() {
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(statusBarBg)
-                        .statusBarsPadding(),
+                        .statusBarsPadding()
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
                 ) {
                     AnimatedVisibility(
                         visible = offlineNow,
@@ -456,7 +683,7 @@ fun NightstandApp() {
                         windowInsets = WindowInsets(0, 0, 0, 0),
                     navigationIcon = {
                         if (tab == 4 && settingsSubPage != null) {
-                            IconButton(onClick = { settingsSubPage = null }) {
+                            IconButton(onClick = { settingsPageName = null }) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
                             }
                         }
@@ -467,7 +694,7 @@ fun NightstandApp() {
                                 val easeOut = NightstandMotion.EaseOut
                                 val titleAlpha by animateFloatAsState(
                                     targetValue = if (shelfSearchOpen) 0f else 1f,
-                                    animationSpec = tween(160, easing = easeOut),
+                                    animationSpec = tween(durationMillis = if (reducedMotion) 0 else 160, easing = easeOut),
                                     label = "booksTitleAlpha",
                                 )
                                 Box(Modifier.fillMaxWidth()) {
@@ -477,15 +704,15 @@ fun NightstandApp() {
                                     )
                                     androidx.compose.animation.AnimatedVisibility(
                                         visible = shelfSearchOpen,
-                                        enter = fadeIn(tween(240, easing = easeOut)) +
+                                        enter = fadeIn(tween(durationMillis = if (reducedMotion) 0 else 240, easing = easeOut)) +
                                             expandHorizontally(
                                                 expandFrom = Alignment.End,
-                                                animationSpec = tween(240, easing = easeOut),
+                                                animationSpec = tween(durationMillis = if (reducedMotion) 0 else 240, easing = easeOut),
                                             ),
-                                        exit = fadeOut(tween(140, easing = NightstandMotion.EaseOut)) +
+                                        exit = fadeOut(tween(durationMillis = if (reducedMotion) 0 else 140, easing = NightstandMotion.EaseOut)) +
                                             shrinkHorizontally(
                                                 shrinkTowards = Alignment.End,
-                                                animationSpec = tween(140, easing = NightstandMotion.EaseOut),
+                                                animationSpec = tween(durationMillis = if (reducedMotion) 0 else 140, easing = NightstandMotion.EaseOut),
                                             ),
                                     ) {
                                         ShelfSearchField(
@@ -547,53 +774,28 @@ fun NightstandApp() {
                     },
                     actions = {
                         if (tab == 0) {
-                            val openProgress by animateFloatAsState(
-                                targetValue = if (shelfSearchOpen) 1f else 0f,
-                                animationSpec = tween(
-                                    durationMillis = if (shelfSearchOpen) 240 else 140,
-                                    easing = NightstandMotion.EaseOut,
-                                ),
-                                label = "searchOpenProgress",
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width((48f * (1f - openProgress)).dp)
-                                    .alpha(1f - openProgress),
-                            ) {
-                                IconButton(
-                                    onClick = { shelfSearchOpen = true },
-                                    enabled = !shelfSearchOpen,
-                                ) {
+                            if (!shelfSearchOpen) {
+                                IconButton(onClick = { shelfSearchOpen = true }) {
                                     Icon(Icons.Filled.Search, contentDescription = "Search books")
                                 }
                             }
-                            IconButton(onClick = { route = Route.Highlights }) {
+                            IconButton(onClick = { pushRoute(Route.Highlights) }) {
                                 Icon(Icons.Outlined.BookmarkBorder, contentDescription = "Highlights")
                             }
                         }
                         if (tab == 1 && !mangaRemoteOpen) {
-                            val prog by animateFloatAsState(
-                                targetValue = if (mangaSearchOpen) 1f else 0f,
-                                animationSpec = tween(durationMillis = if (mangaSearchOpen) 240 else 140, easing = NightstandMotion.EaseOut),
-                                label = "mangaSearchProgress",
-                            )
-                            Box(Modifier.width((48f * (1f - prog)).dp).alpha(1f - prog)) {
-                                IconButton(onClick = { mangaSearchOpen = true }, enabled = !mangaSearchOpen) {
+                            if (!mangaSearchOpen) {
+                                IconButton(onClick = { mangaSearchOpen = true }) {
                                     Icon(Icons.Filled.Search, contentDescription = "Search manga")
                                 }
                             }
-                            IconButton(onClick = { route = Route.MangaStarred }) {
+                            IconButton(onClick = { pushRoute(Route.MangaStarred) }) {
                                 Icon(Icons.Filled.Star, contentDescription = "Starred chapters")
                             }
                         }
                         if (tab == 2) {
-                            val prog by animateFloatAsState(
-                                targetValue = if (papersSearchOpen) 1f else 0f,
-                                animationSpec = tween(durationMillis = if (papersSearchOpen) 240 else 140, easing = NightstandMotion.EaseOut),
-                                label = "papersSearchProgress",
-                            )
-                            Box(Modifier.width((48f * (1f - prog)).dp).alpha(1f - prog)) {
-                                IconButton(onClick = { papersSearchOpen = true }, enabled = !papersSearchOpen) {
+                            if (!papersSearchOpen) {
+                                IconButton(onClick = { papersSearchOpen = true }) {
                                     Icon(Icons.Filled.Search, contentDescription = "Search papers")
                                 }
                             }
@@ -643,26 +845,26 @@ fun NightstandApp() {
                     ) {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = booksFabExpanded,
-                            enter = fadeIn(tween(140, delayMillis = 50, easing = NightstandMotion.EaseOut)) +
-                                slideInVertically(tween(180, delayMillis = 50, easing = NightstandMotion.EaseOut)) { it / 2 },
-                            exit = fadeOut(tween(100, easing = NightstandMotion.EaseOut)) +
-                                slideOutVertically(tween(120, easing = NightstandMotion.EaseOut)) { it / 2 },
+                            enter = fadeIn(tween(durationMillis = if (reducedMotion) 0 else 140, delayMillis = if (reducedMotion) 0 else 50, easing = NightstandMotion.EaseOut)) +
+                                slideInVertically(tween(durationMillis = if (reducedMotion) 0 else 180, delayMillis = if (reducedMotion) 0 else 50, easing = NightstandMotion.EaseOut)) { it / 2 },
+                            exit = fadeOut(tween(durationMillis = if (reducedMotion) 0 else 100, easing = NightstandMotion.EaseOut)) +
+                                slideOutVertically(tween(durationMillis = if (reducedMotion) 0 else 120, easing = NightstandMotion.EaseOut)) { it / 2 },
                         ) {
                             BooksFabMenuRow(
                                 label = "Search for a book",
                                 icon = Icons.Filled.Search,
                                 onClick = {
                                     booksFabExpanded = false
-                                    route = Route.SearchBooks
+                                    pushRoute(Route.SearchBooks)
                                 },
                             )
                         }
                         androidx.compose.animation.AnimatedVisibility(
                             visible = booksFabExpanded,
-                            enter = fadeIn(tween(140, easing = NightstandMotion.EaseOut)) +
-                                slideInVertically(tween(180, easing = NightstandMotion.EaseOut)) { it / 2 },
-                            exit = fadeOut(tween(100, easing = NightstandMotion.EaseOut)) +
-                                slideOutVertically(tween(120, easing = NightstandMotion.EaseOut)) { it / 2 },
+                            enter = fadeIn(tween(durationMillis = if (reducedMotion) 0 else 140, easing = NightstandMotion.EaseOut)) +
+                                slideInVertically(tween(durationMillis = if (reducedMotion) 0 else 180, easing = NightstandMotion.EaseOut)) { it / 2 },
+                            exit = fadeOut(tween(durationMillis = if (reducedMotion) 0 else 100, easing = NightstandMotion.EaseOut)) +
+                                slideOutVertically(tween(durationMillis = if (reducedMotion) 0 else 120, easing = NightstandMotion.EaseOut)) { it / 2 },
                         ) {
                             BooksFabMenuRow(
                                 label = "Upload a book",
@@ -677,7 +879,11 @@ fun NightstandApp() {
                         }
                         val fabRotation by animateFloatAsState(
                             targetValue = if (booksFabExpanded) 45f else 0f,
-                            animationSpec = NightstandMotion.Spring,
+                            animationSpec = if (reducedMotion) {
+                                androidx.compose.animation.core.snap()
+                            } else {
+                                NightstandMotion.Spring
+                            },
                             label = "booksFabRotation",
                         )
                         FloatingActionButton(
@@ -706,12 +912,19 @@ fun NightstandApp() {
                         Modifier
                             .fillMaxSize()
                             .background(Color.Black.copy(alpha = if (effectiveDark) 0.32f else 0f))
+                            .semantics {
+                                contentDescription = "Close add menu"
+                                role = Role.Button
+                            }
                             .clickable { booksFabExpanded = false },
                     )
                 }
                 when (tab) {
                     0 -> ShelfScreen(
-                        onOpenBook = { route = Route.Reader(it) },
+                        onOpenBook = { book ->
+                            RecentReadingStore.recordBook(appContext, book)
+                            pushRoute(Route.Reader(book))
+                        },
                         onOpenSettings = { tab = 4 },
                         onAddBook = { booksFabExpanded = true },
                         reloadKey = shelfReload,
@@ -719,7 +932,7 @@ fun NightstandApp() {
                         onQueryChange = { shelfQuery = it },
                     )
                     1 -> MangaScreen(
-                        onOpenSeries = { route = Route.MangaSeries(it) },
+                        onOpenSeries = { pushRoute(Route.MangaSeries(it)) },
                         pagerState = mangaPagerState,
                         libraryQuery = mangaQuery,
                         remoteOpen = mangaRemoteOpen,
@@ -728,22 +941,23 @@ fun NightstandApp() {
                         reloadKey = mangaReload,
                     )
                     2 -> PapersScreen(
-                        onOpenPdf = { file, title -> route = Route.Paper(file, title) },
+                        onOpenPdf = { file, title -> pushRoute(Route.Paper(file, title)) },
                         query = papersQuery,
                         onQueryChange = { papersQuery = it },
                         submitTick = papersSubmitTick,
                     )
-                    3 -> RssScreen(onOpenFeed = { route = Route.FeedPosts(it.url) }, addTick = rssAddTick)
-                    else -> SettingsTab(page = settingsSubPage, onPageChange = { settingsSubPage = it })
+                    3 -> RssScreen(onOpenFeed = { pushRoute(Route.FeedPosts(it.url)) }, addTick = rssAddTick)
+                    else -> SettingsTab(page = settingsSubPage, onPageChange = { settingsPageName = it?.name })
                 }
             }
         }
                 }
             }
         }
+            }
+        }
     }
     }
-}
 
 @Composable
 private fun OfflineModeBar() {
@@ -778,6 +992,11 @@ private fun BooksFabMenuRow(label: String, icon: androidx.compose.ui.graphics.ve
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(ereaderAwareShape(RoundedCornerShape(50)))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 4.dp),
     ) {
         Surface(
             shape = ereaderAwareShape(RoundedCornerShape(50)),
@@ -789,25 +1008,18 @@ private fun BooksFabMenuRow(label: String, icon: androidx.compose.ui.graphics.ve
                 label,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             )
         }
-        SmallFloatingActionButton(
-            onClick = onClick,
-            elevation = if (ServerConfig.ereaderMode) {
-                FloatingActionButtonDefaults.elevation(
-                    defaultElevation = 0.dp,
-                    pressedElevation = 0.dp,
-                    focusedElevation = 0.dp,
-                    hoveredElevation = 0.dp,
-                )
-            } else {
-                FloatingActionButtonDefaults.elevation()
-            },
+        Surface(
             shape = ereaderAwareShape(RoundedCornerShape(16.dp)),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = if (ServerConfig.ereaderMode) 0.dp else 3.dp,
+            tonalElevation = 1.dp,
         ) {
-            Icon(icon, contentDescription = label)
+            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
+            }
         }
     }
 }
@@ -856,6 +1068,7 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
         ) {
             items.forEach { (index, label, icon) ->
@@ -882,7 +1095,7 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .weight(1f)
-                        .semantics { this.selected = selected }
+                        .heightIn(min = 56.dp)
                         .selectable(
                             selected = selected,
                             onClick = { onTabChange(index) },
@@ -919,11 +1132,7 @@ private fun NightstandNavigationBar(tab: Int, onTabChange: (Int) -> Unit) {
                     Spacer(Modifier.height(4.dp))
                     Text(
                         label,
-                        style = if (selected) {
-                            MaterialTheme.typography.labelMedium
-                        } else {
-                            MaterialTheme.typography.labelSmall
-                        },
+                        style = MaterialTheme.typography.labelMedium,
                         color = iconTint,
                     )
                 }
@@ -948,7 +1157,7 @@ internal fun ShelfSearchField(
     val focusRequester = remember { FocusRequester() }
     if (onClose != null) {
         LaunchedEffect(Unit) {
-            kotlinx.coroutines.delay(160)
+            delay(if (com.nightstand.app.data.ServerConfig.ereaderMode) 0 else 260)
             focusRequester.requestFocus()
         }
     }
@@ -964,7 +1173,10 @@ internal fun ShelfSearchField(
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(
             onSearch = { onSubmit?.invoke() },
         ),
-        modifier = modifier.height(46.dp).then(if (onClose != null) Modifier.focusRequester(focusRequester) else Modifier),
+        modifier = modifier
+            .height(48.dp)
+            .semantics { contentDescription = placeholder }
+            .then(if (onClose != null) Modifier.focusRequester(focusRequester) else Modifier),
         decorationBox = { inner ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -994,10 +1206,7 @@ internal fun ShelfSearchField(
                     inner()
                 }
                 if (onSubmit != null) {
-                    IconButton(
-                        onClick = onSubmit,
-                        modifier = Modifier.size(36.dp),
-                    ) {
+                    IconButton(onClick = onSubmit) {
                         Icon(
                             Icons.Filled.Search,
                             contentDescription = "Submit search",
@@ -1012,7 +1221,6 @@ internal fun ShelfSearchField(
                             onValueChange("")
                             onClose()
                         },
-                        modifier = Modifier.size(36.dp),
                     ) {
                         Icon(
                             Icons.Filled.Close,

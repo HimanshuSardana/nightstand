@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
@@ -71,6 +72,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,6 +80,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -266,6 +272,9 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
         lastFlashedPage = currentPageState
     }
     var selectionBounds by remember(book.id) { mutableStateOf<List<OverlayHighlightRect>>(emptyList()) }
+    var overlayRects by remember(book.id) { mutableStateOf<List<OverlayHighlightRect>>(emptyList()) }
+    val currentOverlayRects = rememberUpdatedState(overlayRects)
+    val currentHighlights = rememberUpdatedState(highlights)
     val handleColor = MaterialTheme.colorScheme.primary.toArgb()
     val scope = rememberCoroutineScope()
 
@@ -515,7 +524,6 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
         }
     }
 
-    var overlayRects by remember(book.id) { mutableStateOf<List<OverlayHighlightRect>>(emptyList()) }
     LaunchedEffect(pdfDocument, highlights) {
         val doc = pdfDocument ?: return@LaunchedEffect
         val sizes = mutableMapOf<Int, Pair<Float, Float>>()
@@ -538,6 +546,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
                             right = (rect[0] + rect[2]) * size.first,
                             bottom = (rect[1] + rect[3]) * size.second,
                             colorArgb = colorArgb,
+                            highlightId = highlight.id,
                         ),
                     )
                 }
@@ -558,7 +567,17 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
         pdfViewRef?.scrollToPage(target)
     }
 
-    Box(Modifier.fillMaxSize().background(theme.background)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(theme.background)
+            .semantics {
+                onClick(label = "Show or hide reader controls") {
+                    showChrome = !showChrome
+                    true
+                }
+            },
+    ) {
         Box(Modifier.fillMaxSize()) {
             AndroidView(
                 factory = { ctx ->
@@ -589,7 +608,29 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
                                     val dx = event.x - downX
                                     val dy = event.y - downY
                                     if (dt < 250 && dx * dx + dy * dy < 24 * 24) {
-                                        showChrome = !showChrome
+                                        val view = pdfViewRef
+                                        val hit = if (view != null) {
+                                            currentOverlayRects.value.firstOrNull { rect ->
+                                                val tl = view.pdfToViewPoint(
+                                                    PdfPoint(rect.pageNum, rect.left, rect.top),
+                                                ) ?: return@firstOrNull false
+                                                val br = view.pdfToViewPoint(
+                                                    PdfPoint(rect.pageNum, rect.right, rect.bottom),
+                                                ) ?: return@firstOrNull false
+                                                val left = minOf(tl.x, br.x)
+                                                val right = maxOf(tl.x, br.x)
+                                                val top = minOf(tl.y, br.y)
+                                                val bottom = maxOf(tl.y, br.y)
+                                                event.x in left..right && event.y in top..bottom
+                                            }?.highlightId
+                                        } else {
+                                            null
+                                        }
+                                        if (hit != null) {
+                                            editHighlight = currentHighlights.value.firstOrNull { it.id == hit }
+                                        } else {
+                                            showChrome = !showChrome
+                                        }
                                     } else if (dx * dx + dy * dy > 12 * 12) {
                                         progressTracking = true
                                         restoringInitialPage = false
@@ -704,7 +745,7 @@ fun PdfReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight?
         Box(Modifier.align(Alignment.BottomCenter)) {
             SlideUpOnVisible(showChrome) {
                 ReaderBottomBar(
-                    label = String.format(Locale.US, "%.2f%% (Page %d / %d)", overall * 100, currentPage + 1, pdf.pageCount),
+                    label = "${(overall * 100).toInt()}% · Page ${currentPage + 1} of ${pdf.pageCount}",
                     position = sliderPosition,
                     theme = theme,
                     onPositionChange = { dragPage = it * (pdf.pageCount - 1) },
@@ -863,7 +904,14 @@ private fun PdfThumbnail(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .clickable(onClick = onClick)
+            .fillMaxWidth()
+            .clip(shape)
+            .selectable(
+                selected = current,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = "Page ${index + 1}" }
             .padding(6.dp),
     ) {
         Box(
@@ -905,6 +953,7 @@ private data class OverlayHighlightRect(
     val right: Float,
     val bottom: Float,
     val colorArgb: Int,
+    val highlightId: String? = null,
 )
 
 // Draws saved highlights through PdfView's own pdf->view transform, so

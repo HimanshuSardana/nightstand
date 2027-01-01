@@ -2,7 +2,6 @@
 
 package com.nightstand.app.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,7 +42,6 @@ fun MangaStarredScreen(
     onBack: () -> Unit,
     onOpenChapter: (chapterId: String, seriesId: String) -> Unit,
 ) {
-    BackHandler { onBack() }
     val starred = MangaStarStore.starred
     Scaffold(
         topBar = {
@@ -111,11 +109,14 @@ private fun StarredChapterRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
             .padding(vertical = 10.dp),
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        ) {
             Text(
                 "#${item.numberText} · ${item.chapterTitle}",
                 style = MaterialTheme.typography.bodyMedium,

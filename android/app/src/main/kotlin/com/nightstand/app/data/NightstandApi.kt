@@ -695,6 +695,7 @@ object ServerConfig {
         private set
 
     fun init(context: android.content.Context) {
+        if (::prefs.isInitialized) return
         prefs = context.getSharedPreferences("nightstand", android.content.Context.MODE_PRIVATE)
         baseUrl = prefs.getString("base_url", null) ?: defaultBaseUrl
         dynamicColor = prefs.getBoolean("dynamic_color", true)

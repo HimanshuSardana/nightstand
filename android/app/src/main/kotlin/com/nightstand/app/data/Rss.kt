@@ -89,6 +89,11 @@ object RssStore {
         }
     }
 
+    fun markUnread(link: String) {
+        if (link.isBlank() || link !in readLinks) return
+        applyReadLinks(readLinks - link)
+    }
+
     private suspend fun syncReadLinks() {
         try {
             val remote = Api.listFeedReads().toSet()

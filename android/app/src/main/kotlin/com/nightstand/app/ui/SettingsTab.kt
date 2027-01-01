@@ -44,6 +44,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -178,6 +184,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
     var downloadProgress by remember { mutableStateOf<Float?>(null) }
     var downloadError by remember { mutableStateOf<String?>(null) }
     var modelRevision by remember { mutableIntStateOf(0) }
+    var pendingDeleteModel by remember { mutableStateOf<NeuralTtsModel?>(null) }
     val settingsScope = rememberCoroutineScope()
     val ttsManager = remember { TtsManager(context) }
     var ttsVoices by remember { mutableStateOf<List<TtsVoiceInfo>>(emptyList()) }
@@ -270,17 +277,21 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                     },
                     onClick = { showThemeMode = true },
                 )
-                SettingsRow(
-                    icon = Icons.Filled.Wallpaper,
-                    title = "Wallpaper colors",
-                    subtitle = "Follow Material You",
-                    trailing = {
-                        Switch(
-                            checked = ServerConfig.dynamicColor,
-                            onCheckedChange = { ServerConfig.updateDynamicColor(it) },
-                        )
-                    },
-                )
+                if (!ServerConfig.ereaderMode) {
+                    SettingsRow(
+                        icon = Icons.Filled.Wallpaper,
+                        title = "Wallpaper colors",
+                        subtitle = "Follow Material You",
+                        toggleableValue = ServerConfig.dynamicColor,
+                        onToggle = { ServerConfig.updateDynamicColor(it) },
+                        trailing = {
+                            Switch(
+                                checked = ServerConfig.dynamicColor,
+                                onCheckedChange = null,
+                            )
+                        },
+                    )
+                }
                 SettingsRow(
                     icon = Icons.Filled.Star,
                     title = "App icon",
@@ -291,30 +302,35 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                     icon = Icons.Filled.Contrast,
                     title = "E-reader mode",
                     subtitle = "Monochrome, no animations, page-turn flash — for e-ink screens",
+                    toggleableValue = ServerConfig.ereaderMode,
+                    onToggle = { ServerConfig.updateEreaderMode(it) },
                     trailing = {
                         Switch(
                             checked = ServerConfig.ereaderMode,
-                            onCheckedChange = { ServerConfig.updateEreaderMode(it) },
+                            onCheckedChange = null,
                         )
                     },
                 )
-            SettingsRow(
-                icon = Icons.Filled.LibraryBooks,
-                title = "Books Page",
-                value = ServerConfig.booksLayout.label,
-                onClick = { onPageChange(SettingsPage.Books) },
-            )
-            SettingsRow(
-                icon = Icons.AutoMirrored.Filled.MenuBook,
-                title = "Manga Page",
-                value = ServerConfig.mangaLayout.label,
-                onClick = { onPageChange(SettingsPage.Manga) },
-            )
-            SettingsRow(
-                icon = Icons.Filled.RssFeed,
-                title = "Feeds Page",
-                onClick = { onPageChange(SettingsPage.Feeds) },
-            )
+            }
+
+            SettingsSection(title = "Library") {
+                SettingsRow(
+                    icon = Icons.Filled.LibraryBooks,
+                    title = "Books Page",
+                    value = ServerConfig.booksLayout.label,
+                    onClick = { onPageChange(SettingsPage.Books) },
+                )
+                SettingsRow(
+                    icon = Icons.AutoMirrored.Filled.MenuBook,
+                    title = "Manga Page",
+                    value = ServerConfig.mangaLayout.label,
+                    onClick = { onPageChange(SettingsPage.Manga) },
+                )
+                SettingsRow(
+                    icon = Icons.Filled.RssFeed,
+                    title = "Feeds Page",
+                    onClick = { onPageChange(SettingsPage.Feeds) },
+                )
             }
 
             SettingsSection(title = "Offline") {
@@ -327,10 +343,12 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                             append(" · ${BooksStore.pendingCount} progress waiting to sync")
                         }
                     },
+                    toggleableValue = ServerConfig.offlineMode,
+                    onToggle = { ServerConfig.updateOfflineMode(it) },
                     trailing = {
                         Switch(
                             checked = ServerConfig.offlineMode,
-                            onCheckedChange = { ServerConfig.updateOfflineMode(it) },
+                            onCheckedChange = null,
                         )
                     },
                 )
@@ -364,7 +382,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                 SettingsRow(
                     icon = Icons.Filled.TextFields,
                     title = "Text size",
-                    value = "${(ServerConfig.readerFontScale * 17).toInt()} pt",
+                    value = "${(ServerConfig.readerFontScale * 19).toInt()} sp",
                     onClick = { showTextSize = true },
                 )
                 SettingsRow(
@@ -376,10 +394,12 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                 SettingsRow(
                     icon = Icons.Filled.FormatBold,
                     title = "Bold text",
+                    toggleableValue = ServerConfig.epubBold,
+                    onToggle = { ServerConfig.updateEpubBold(it) },
                     trailing = {
                         Switch(
                             checked = ServerConfig.epubBold,
-                            onCheckedChange = { ServerConfig.updateEpubBold(it) },
+                            onCheckedChange = null,
                         )
                     },
                 )
@@ -741,10 +761,15 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                     Slider(
                         value = ServerConfig.readerFontScale,
                         onValueChange = { ServerConfig.updateReaderFontScale(it) },
-                        valueRange = 0.85f..1.45f,
+                        valueRange = 0.8f..1.6f,
+                        steps = 15,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Text size"
+                            stateDescription = "${(ServerConfig.readerFontScale * 19).toInt()} sp"
+                        },
                     )
                     Text(
-                        "${(ServerConfig.readerFontScale * 17).toInt()} pt",
+                        "${(ServerConfig.readerFontScale * 19).toInt()} sp",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -839,14 +864,18 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                     label = { Text("Server address") },
                     supportingText = { Text("e.g. http://192.168.1.10:8000") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    ServerConfig.saveServer(scratchBase)
-                    showServer = false
-                }) { Text("Save") }
+                TextButton(
+                    enabled = scratchBase.isNotBlank(),
+                    onClick = {
+                        ServerConfig.saveServer(scratchBase)
+                        showServer = false
+                    },
+                ) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { showServer = false }) { Text("Cancel") } },
         )
@@ -882,10 +911,15 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                     Slider(
                         value = ServerConfig.rssFontScale,
                         onValueChange = { ServerConfig.updateRssFontScale(it) },
-                        valueRange = 0.85f..1.45f,
+                        valueRange = 0.8f..1.6f,
+                        steps = 15,
+                        modifier = Modifier.semantics {
+                            contentDescription = "RSS text size"
+                            stateDescription = "${(ServerConfig.rssFontScale * 19).toInt()} sp"
+                        },
                     )
                     Text(
-                        "${(ServerConfig.rssFontScale * 19).toInt()} pt",
+                        "${(ServerConfig.rssFontScale * 19).toInt()} sp",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -918,6 +952,10 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                         value = ServerConfig.rssLineScale,
                         onValueChange = { ServerConfig.updateRssLineScale(it) },
                         valueRange = 1f..1.4f,
+                        modifier = Modifier.semantics {
+                            contentDescription = "RSS line spacing"
+                            stateDescription = "%.2fx".format(ServerConfig.rssLineScale)
+                        },
                     )
                     Text(
                         "%.2fx".format(ServerConfig.rssLineScale),
@@ -941,6 +979,10 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                         onValueChange = { ServerConfig.updateEpubLineScale(it) },
                         valueRange = 0.9f..1.6f,
                         steps = 13,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Reader line spacing"
+                            stateDescription = "%.2fx".format(ServerConfig.epubLineScale)
+                        },
                     )
                     Text(
                         "%.2fx".format(ServerConfig.epubLineScale),
@@ -1000,6 +1042,10 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                         },
                         valueRange = 0.5f..2f,
                         steps = 29,
+                        modifier = Modifier.semantics {
+                            contentDescription = "Narration speed"
+                            stateDescription = "%.2fx".format(ServerConfig.ttsRate)
+                        },
                     )
                     Text(
                         "%.2fx".format(ServerConfig.ttsRate),
@@ -1024,7 +1070,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                 val revision = modelRevision
                 val usingSystemVoice = NeuralTtsModel.fromKey(ServerConfig.ttsModelKey) == null
                 Column {
-                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 460.dp)) {
+                    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                         item(key = "neural-header") {
                             Text(
                                 "On-device",
@@ -1088,14 +1134,7 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
                                         {
                                             IconButton(
                                                 enabled = downloadingModel == null,
-                                                onClick = {
-                                                    if (selected) {
-                                                        ServerConfig.updateTtsModel("system")
-                                                        ttsManager.applySettings()
-                                                    }
-                                                    NeuralTtsStore.delete(context, model)
-                                                    modelRevision++
-                                                },
+                                                onClick = { pendingDeleteModel = model },
                                             ) {
                                                 Icon(
                                                     Icons.Filled.Delete,
@@ -1186,6 +1225,25 @@ fun SettingsTab(page: SettingsPage?, onPageChange: (SettingsPage?) -> Unit) {
         )
     }
 
+    pendingDeleteModel?.let { model ->
+        val selected = ServerConfig.ttsModelKey == model.key
+        ConfirmDeleteDialog(
+            title = "Delete ${model.label}?",
+            body = "The downloaded voice will be removed from this phone.",
+            confirmLabel = "Delete",
+            onConfirm = {
+                pendingDeleteModel = null
+                if (selected) {
+                    ServerConfig.updateTtsModel("system")
+                    ttsManager.applySettings()
+                }
+                NeuralTtsStore.delete(context, model)
+                modelRevision++
+            },
+            onDismiss = { pendingDeleteModel = null },
+        )
+    }
+
 }
 
 @Composable
@@ -1230,6 +1288,8 @@ private fun SettingsRow(
     subtitle: String? = null,
     value: String? = null,
     onClick: (() -> Unit)? = null,
+    toggleableValue: Boolean? = null,
+    onToggle: ((Boolean) -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val trailingContent: (@Composable () -> Unit)? = when {
@@ -1265,7 +1325,17 @@ private fun SettingsRow(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(
+                when {
+                    toggleableValue != null && onToggle != null -> Modifier.toggleable(
+                        value = toggleableValue,
+                        role = Role.Switch,
+                        onValueChange = onToggle,
+                    )
+                    onClick != null -> Modifier.clickable(role = Role.Button, onClick = onClick)
+                    else -> Modifier
+                },
+            ),
         leadingContent = {
             Icon(
                 icon,
@@ -1295,7 +1365,11 @@ private fun ChoiceDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(Modifier.selectableGroup()) {
+            Column(
+                Modifier
+                    .selectableGroup()
+                    .verticalScroll(rememberScrollState()),
+            ) {
                 options.forEachIndexed { index, (label, description) ->
                     val selected = index == selectedIndex
                     ListItem(
@@ -1425,6 +1499,7 @@ private fun DownloadQueueScreen() {
     var sheetItem by remember { mutableStateOf<MangaDownloadItem?>(null) }
     var draggingId by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
+    var confirmCancelAll by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         if (queue.isEmpty()) {
@@ -1491,7 +1566,7 @@ private fun DownloadQueueScreen() {
                 item {
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                        OutlinedButton(onClick = { MangaDownloadStore.cancelAll() }) {
+                        OutlinedButton(onClick = { confirmCancelAll = true }) {
                             Text("Cancel queued")
                         }
                     }
@@ -1514,12 +1589,34 @@ private fun DownloadQueueScreen() {
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                 )
+                val currentQueue = MangaDownloadStore.queue
+                val idx = currentQueue.indexOfFirst { it.chapterId == item.chapterId }
+                if (idx > 0) {
+                    QueueActionRow(
+                        icon = { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null) },
+                        label = "Move up",
+                        onClick = {
+                            MangaDownloadStore.move(item.chapterId, idx - 1)
+                            sheetItem = currentQueue.getOrNull(idx - 1)
+                        },
+                    )
+                }
+                if (idx >= 0 && idx < currentQueue.lastIndex) {
+                    QueueActionRow(
+                        icon = { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null) },
+                        label = "Move down",
+                        onClick = {
+                            MangaDownloadStore.move(item.chapterId, idx + 1)
+                            sheetItem = currentQueue.getOrNull(idx + 1)
+                        },
+                    )
+                }
                 val canRemove = item.status != MangaDownloadStatus.Downloading
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(enabled = canRemove) {
+                        .clickable(enabled = canRemove, role = Role.Button) {
                             sheetItem = null
                             MangaDownloadStore.cancel(item.chapterId)
                         }
@@ -1542,6 +1639,19 @@ private fun DownloadQueueScreen() {
             }
         }
     }
+
+    if (confirmCancelAll) {
+        ConfirmDeleteDialog(
+            title = "Cancel queued downloads?",
+            body = "Queued chapters that haven't started will be removed from the queue.",
+            confirmLabel = "Cancel queued",
+            onConfirm = {
+                confirmCancelAll = false
+                MangaDownloadStore.cancelAll()
+            },
+            onDismiss = { confirmCancelAll = false },
+        )
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -1560,16 +1670,16 @@ private fun QueueRow(
             .fillMaxWidth()
             .heightIn(min = 72.dp)
             .combinedClickable(
-                onClick = {},
+                onClick = onLongClick,
                 onLongClick = onLongClick,
             )
             .padding(start = 8.dp, end = 16.dp),
     ) {
         Icon(
             Icons.Filled.DragHandle,
-            contentDescription = "Reorder",
+            contentDescription = "Reorder or open actions",
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = dragModifier.size(40.dp).padding(4.dp),
+            modifier = dragModifier.size(48.dp).padding(8.dp),
         )
         Column(Modifier.weight(1f).padding(start = 4.dp)) {
             Text(
@@ -1619,6 +1729,25 @@ private fun QueueRow(
                 modifier = Modifier.size(28.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun QueueActionRow(
+    icon: @Composable () -> Unit,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 14.dp),
+    ) {
+        icon()
+        Spacer(Modifier.width(16.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }
 

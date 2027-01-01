@@ -77,6 +77,7 @@ object ReadingStatsStore {
         private set
 
     fun init(context: Context) {
+        if (::prefs.isInitialized) return
         prefs = context.getSharedPreferences("nightstand_reading_stats", Context.MODE_PRIVATE)
         synchronized(lock) {
             days.clear()

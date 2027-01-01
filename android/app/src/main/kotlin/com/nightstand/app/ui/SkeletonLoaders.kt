@@ -31,6 +31,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import com.nightstand.app.data.LibraryLayout
 
@@ -69,7 +71,7 @@ fun BooksSkeleton(layout: LibraryLayout) {
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             userScrollEnabled = false,
-            modifier = Modifier.responsiveListWidth(),
+            modifier = Modifier.responsiveListWidth().clearAndSetSemantics { contentDescription = "Loading" },
         ) {
             lazyItems((0 until 8).toList()) {
                 Row(
@@ -95,7 +97,7 @@ fun BooksSkeleton(layout: LibraryLayout) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             userScrollEnabled = false,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().clearAndSetSemantics { contentDescription = "Loading" },
         ) {
             items((0 until 9).toList()) {
                 Column {
@@ -122,7 +124,7 @@ fun RssPostsSkeleton() {
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         userScrollEnabled = false,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().clearAndSetSemantics { contentDescription = "Loading" },
     ) {
         lazyItems((0 until 8).toList()) {
             Column(
@@ -153,7 +155,7 @@ fun MangaSkeleton(layout: LibraryLayout) {
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
             userScrollEnabled = false,
-            modifier = Modifier.responsiveListWidth(),
+            modifier = Modifier.responsiveListWidth().clearAndSetSemantics { contentDescription = "Loading" },
         ) {
             lazyItems((0 until 8).toList()) {
                 Row(
@@ -177,7 +179,7 @@ fun MangaSkeleton(layout: LibraryLayout) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             userScrollEnabled = false,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().clearAndSetSemantics { contentDescription = "Loading" },
         ) {
             items((0 until 12).toList()) {
                 Column {

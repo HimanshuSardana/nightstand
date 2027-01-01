@@ -65,6 +65,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -439,7 +441,8 @@ private fun Cover(
     Box(
         modifier = modifier
             .clip(ereaderAwareShape(RoundedCornerShape(10.dp)))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -541,7 +544,7 @@ private fun BookActionsSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onEdit)
+                    .clickable(role = Role.Button, onClick = onEdit)
                     .padding(horizontal = 8.dp, vertical = 14.dp),
             ) {
                 Icon(Icons.Filled.Edit, contentDescription = null)
@@ -553,7 +556,7 @@ private fun BookActionsSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onInfo)
+                    .clickable(role = Role.Button, onClick = onInfo)
                     .padding(horizontal = 8.dp, vertical = 14.dp),
             ) {
                 Icon(Icons.Filled.Info, contentDescription = null)
@@ -565,7 +568,7 @@ private fun BookActionsSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onDelete)
+                    .clickable(role = Role.Button, onClick = onDelete)
                     .padding(horizontal = 8.dp, vertical = 14.dp),
             ) {
                 Icon(

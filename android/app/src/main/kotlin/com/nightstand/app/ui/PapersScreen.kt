@@ -56,6 +56,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.Role
 import com.nightstand.app.data.ArxivApi
 import com.nightstand.app.data.ArxivPaper
 import com.nightstand.app.data.PapersStore
@@ -86,6 +89,7 @@ fun PapersScreen(
     var refreshingSaved by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     val downloading = remember { mutableStateMapOf<String, Float?>() }
+    var pendingDelete by remember { mutableStateOf<SavedPaper?>(null) }
 
     suspend fun syncSaved() {
         PapersStore.refresh()
@@ -159,7 +163,7 @@ fun PapersScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         when {
             loading -> MangaSkeleton(LibraryLayout.List)
             failure != null && results == null -> Column(
@@ -174,6 +178,10 @@ fun PapersScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(failure ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(16.dp))
+                androidx.compose.material3.OutlinedButton(onClick = { if (query.isNotBlank()) runSearch() }) {
+                    Text("Try again")
+                }
             }
             results == null -> {
                 val saved = PapersStore.entries
@@ -196,10 +204,11 @@ fun PapersScreen(
                         },
                         modifier = Modifier.fillMaxSize(),
                     ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         LazyColumn(
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().widthIn(max = 680.dp),
                         ) {
                             item {
                                 Text(
@@ -227,13 +236,10 @@ fun PapersScreen(
                                             }
                                         }
                                     },
-                                    onDelete = {
-                                        scope.launch {
-                                            runCatching { PapersStore.remove(entry.id) }
-                                        }
-                                    },
+                                    onDelete = { pendingDelete = entry },
                                 )
                             }
+                        }
                         }
                     }
                 }
@@ -249,10 +255,11 @@ fun PapersScreen(
                 onRefresh = { if (query.isNotBlank()) runSearch() },
                 modifier = Modifier.fillMaxSize(),
             ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().widthIn(max = 680.dp),
             ) {
                 if (failure != null) {
                     item {
@@ -278,7 +285,24 @@ fun PapersScreen(
                 }
             }
             }
+            }
         }
+    }
+
+    pendingDelete?.let { entry ->
+        ConfirmDeleteDialog(
+            title = "Remove saved paper?",
+            body = entry.title,
+            confirmLabel = "Remove",
+            onConfirm = {
+                pendingDelete = null
+                scope.launch {
+                    runCatching { PapersStore.remove(entry.id) }
+                        .onFailure { failure = it.message ?: "could not remove the paper" }
+                }
+            },
+            onDismiss = { pendingDelete = null },
+        )
     }
 }
 
@@ -294,11 +318,14 @@ private fun PaperCard(
         verticalAlignment = Alignment.Top,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onDownload)
             .padding(vertical = 10.dp),
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .clip(ereaderAwareShape(RoundedCornerShape(12.dp)))
+                .clickable(role = Role.Button, onClick = onDownload),
+        ) {
             Text(
                 paper.title,
                 style = MaterialTheme.typography.bodyMedium,
@@ -373,11 +400,14 @@ private fun SavedPaperRow(
         verticalAlignment = Alignment.Top,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onOpen)
             .padding(vertical = 10.dp),
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .clip(ereaderAwareShape(RoundedCornerShape(12.dp)))
+                .clickable(role = Role.Button, onClick = onOpen),
+        ) {
             Text(
                 entry.title,
                 style = MaterialTheme.typography.bodyMedium,

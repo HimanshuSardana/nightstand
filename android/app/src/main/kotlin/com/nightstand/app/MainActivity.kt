@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.pdf.SandboxedPdfLoader
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import androidx.activity.ComponentActivity
@@ -19,8 +20,8 @@ import coil3.SingletonImageLoader
 import com.nightstand.app.data.MangaPdfCache
 import com.nightstand.app.data.BooksStore
 import com.nightstand.app.data.MangaDownloadStore
-import com.nightstand.app.data.MangaStarStore
 import com.nightstand.app.data.MangaStatsStore
+import com.nightstand.app.data.MangaStarStore
 import com.nightstand.app.data.PapersStore
 import com.nightstand.app.data.ReadingStatsStore
 import com.nightstand.app.data.RssStore
@@ -28,9 +29,12 @@ import com.nightstand.app.data.NativeTtsEngines
 import com.nightstand.app.data.ServerConfig
 import com.nightstand.app.ui.NightstandApp
 import com.nightstand.app.ui.theme.NightstandTheme
+import com.nightstand.app.widget.StatsWidgetProvider
+import com.nightstand.app.widget.WidgetTarget
 
 class MainActivity : ComponentActivity() {
     private val themeRevision = mutableIntStateOf(0)
+    private val widgetTarget = mutableStateOf<WidgetTarget?>(null)
     private var wallpaperReceiver: BroadcastReceiver? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,6 +62,9 @@ class MainActivity : ComponentActivity() {
         RssStore.init(applicationContext)
         PapersStore.init(applicationContext)
         enableEdgeToEdge()
+        if (savedInstanceState == null) {
+            widgetTarget.value = WidgetTarget.fromIntent(intent)
+        }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 if (ServerConfig.dynamicColor) themeRevision.intValue++
@@ -83,7 +90,10 @@ class MainActivity : ComponentActivity() {
                 einkMode = ServerConfig.ereaderMode,
                 refreshKey = themeRevision.intValue,
             ) {
-                NightstandApp()
+                NightstandApp(
+                    widgetTarget = widgetTarget.value,
+                    onWidgetTargetHandled = { widgetTarget.value = null },
+                )
             }
         }
     }
@@ -91,6 +101,17 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (ServerConfig.dynamicColor) themeRevision.intValue++
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        WidgetTarget.fromIntent(intent)?.let { widgetTarget.value = it }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        runCatching { StatsWidgetProvider.refreshAll(applicationContext) }
     }
 
     override fun onDestroy() {

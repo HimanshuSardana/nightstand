@@ -92,6 +92,7 @@ import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -117,7 +118,7 @@ import java.util.Locale
 
 private val mangaWriteScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun MangaSeriesScreen(
     seriesId: String,
@@ -244,12 +245,11 @@ fun MangaSeriesScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                        } else {
+                        } else if (showTopBarTitle) {
                             Text(
                                 series?.title ?: "",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.alpha(topBarTitleAlpha),
                             )
                         }
                     }
@@ -374,7 +374,10 @@ fun MangaSeriesScreen(
                                     )
                                 }
                                 Spacer(Modifier.height(10.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                androidx.compose.foundation.layout.FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
                                     Button(
                                         onClick = {
                                             if (!continueBusy) {
@@ -555,6 +558,28 @@ fun MangaSeriesScreen(
                         applyRead(belowUnread.map { it.id }.toSet(), true)
                     },
                 )
+                val starred = MangaStarStore.isStarred(chapter.id)
+                ChapterActionRow(
+                    icon = {
+                        Icon(
+                            if (starred) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                            contentDescription = null,
+                        )
+                    },
+                    label = if (starred) "Unstar chapter" else "Star chapter",
+                    onClick = {
+                        selectedChapter = null
+                        MangaStarStore.toggle(chapter, series)
+                    },
+                )
+                ChapterActionRow(
+                    icon = { Icon(Icons.Filled.Check, contentDescription = null) },
+                    label = "Select chapter",
+                    onClick = {
+                        selectedChapter = null
+                        selectedIds = selectedIds + chapter.id
+                    },
+                )
                 val downloaded = MangaDownloadStore.isDownloaded(chapter.id)
                 val queued = MangaDownloadStore.isQueuedOrDownloading(chapter.id)
                 if (!downloaded && !queued) {
@@ -665,6 +690,7 @@ private fun ChapterRow(
     val maxRevealPx = with(LocalDensity.current) { actionSlot.toPx() }
     var revealFraction by remember(chapter.id) { mutableFloatStateOf(0f) }
     var dragging by remember(chapter.id) { mutableStateOf(false) }
+    val reducedMotion = rememberReducedMotion()
     val currentSelectionMode by rememberUpdatedState(selectionMode)
     val currentRevealed by rememberUpdatedState(revealed)
     val currentStarRevealed by rememberUpdatedState(starRevealed)
@@ -681,8 +707,12 @@ private fun ChapterRow(
                 else -> 0f
             }
             if (revealFraction != target) {
-                animate(revealFraction, target, animationSpec = tween(160)) { value, _ ->
-                    revealFraction = value
+                if (reducedMotion) {
+                    revealFraction = target
+                } else {
+                    animate(revealFraction, target, animationSpec = tween(160)) { value, _ ->
+                        revealFraction = value
+                    }
                 }
             }
         }
@@ -794,7 +824,12 @@ private fun ChapterRow(
                 } else {
                     null
                 }
-                val detail = listOfNotNull("#$number", dateText, pageText).joinToString(" · ")
+                val detail = listOfNotNull(
+                    "#$number",
+                    dateText,
+                    pageText,
+                    if (chapter.read) "Read" else null,
+                ).joinToString(" · ")
                     .ifBlank { chapter.scanlator.orEmpty() }
                 if (!detail.isNullOrBlank()) {
                     Text(
@@ -869,7 +904,7 @@ private fun ChapterActionRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 14.dp),
     ) {
         androidx.compose.runtime.CompositionLocalProvider(

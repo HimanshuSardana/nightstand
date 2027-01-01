@@ -75,6 +75,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -198,6 +199,13 @@ fun MangaScreen(
     var remoteResults by remember { mutableStateOf<List<BrowseItem>>(emptyList()) }
     var remoteLoading by remember { mutableStateOf(false) }
     var remoteRetry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(remoteOpen) {
+        if (!remoteOpen) {
+            remoteResults = emptyList()
+            remoteLoading = false
+            remoteRetry = 0
+        }
+    }
     LaunchedEffect(remoteTick, remoteRetry, remoteOpen) {
         if (remoteOpen && remoteTick > 0 && remoteQuery.isNotBlank()) {
             remoteLoading = true
@@ -282,10 +290,11 @@ fun MangaScreen(
                     )
                 }
             } else if (ServerConfig.mangaLayout == LibraryLayout.List) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().responsiveListWidth(),
                 ) {
                     lazyItems(filtered, key = { it.id }) { meta ->
                         MangaRow(
@@ -295,6 +304,7 @@ fun MangaScreen(
                             onClick = { onOpenSeries(meta.id) },
                         )
                     }
+                }
                 }
             } else {
                 LazyVerticalGrid(
@@ -339,22 +349,24 @@ fun MangaScreen(
                 }
                 remoteResults.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        if (remoteTick == 0) "Search for a manga to add it to your library" else "No results for that search.",
+                        if (remoteQuery.isBlank() || remoteTick == 0) "Search for a manga to add it to your library" else "No results for that search.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                else -> LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    lazyItems(remoteResults, key = { it.id }) { item ->
-                        MangaRow(
-                            title = item.title,
-                            imageUrl = item.thumbnailUrl,
-                            busy = busyId == item.id,
-                            onClick = { followRemote(item) },
-                        )
+                else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                    LazyColumn(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.fillMaxSize().responsiveListWidth(),
+                    ) {
+                        lazyItems(remoteResults, key = { it.id }) { item ->
+                            MangaRow(
+                                title = item.title,
+                                imageUrl = item.thumbnailUrl,
+                                busy = busyId == item.id,
+                                onClick = { followRemote(item) },
+                            )
+                        }
                     }
                 }
             }
@@ -362,6 +374,9 @@ fun MangaScreen(
         return
     }
 
+    val filteredBrowse = browse.filter { item ->
+        libraryQuery.isBlank() || item.title.contains(libraryQuery, ignoreCase = true)
+    }
     Column(Modifier.fillMaxSize()) {
         PrimaryTabRow(
             selectedTabIndex = tab.ordinal,
@@ -401,7 +416,8 @@ Column(Modifier.fillMaxSize()) {
             if (skeleton) {
                 MangaSkeleton(ServerConfig.mangaLayout)
             } else when {
-                failure != null -> Column(
+                failure != null && ((tab == MangaTab.Following && followed == null) ||
+                    (tab != MangaTab.Following && browse.isEmpty())) -> Column(
                     modifier = Modifier.fillMaxSize().padding(32.dp),
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -454,6 +470,16 @@ Column(Modifier.fillMaxSize()) {
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                             modifier = Modifier.responsiveListWidth(),
                         ) {
+                            if (failure != null) {
+                                item(key = "failure") {
+                                    Text(
+                                        failure ?: "",
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.padding(vertical = 6.dp),
+                                    )
+                                }
+                            }
                             lazyItems(list, key = { it.id }) { series ->
                                 MangaRow(
                                     title = series.title,
@@ -475,6 +501,15 @@ Column(Modifier.fillMaxSize()) {
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                             modifier = Modifier.fillMaxSize(),
                         ) {
+                            if (failure != null) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Text(
+                                        failure ?: "",
+                                        color = MaterialTheme.colorScheme.error,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
+                            }
                             items(list, key = { it.id }) { series ->
                                 MangaCard(
                                     title = series.title,
@@ -497,7 +532,26 @@ Column(Modifier.fillMaxSize()) {
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.responsiveListWidth(),
                     ) {
-                        lazyItems(browse, key = { it.id }) { item ->
+                        if (failure != null) {
+                            item(key = "failure") {
+                                Text(
+                                    failure ?: "",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                )
+                            }
+                        }
+                        if (filteredBrowse.isEmpty() && libraryQuery.isNotBlank()) {
+                            item(key = "empty") {
+                                Text(
+                                    "No manga match that.",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 24.dp),
+                                )
+                            }
+                        }
+                        lazyItems(filteredBrowse, key = { it.id }) { item ->
                             MangaRow(
                                 title = item.title,
                                 imageUrl = item.thumbnailUrl,
@@ -535,7 +589,25 @@ Column(Modifier.fillMaxSize()) {
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(browse, key = { it.id }) { item ->
+                    if (failure != null) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                failure ?: "",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    if (filteredBrowse.isEmpty() && libraryQuery.isNotBlank()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text(
+                                "No manga match that.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 24.dp),
+                            )
+                        }
+                    }
+                    items(filteredBrowse, key = { it.id }) { item ->
                         MangaCard(
                             title = item.title,
                             imageUrl = item.thumbnailUrl,
@@ -657,7 +729,8 @@ internal fun MangaCover(
     Box(
         modifier = modifier
             .clip(ereaderAwareShape(RoundedCornerShape(10.dp)))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clearAndSetSemantics { },
         contentAlignment = Alignment.Center,
     ) {
         Text(

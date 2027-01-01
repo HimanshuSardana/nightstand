@@ -46,6 +46,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextAlign
@@ -183,6 +188,7 @@ private fun MangaPageImage(
     var animationJob by remember(pageIndex, pdfFile) { mutableStateOf<Job?>(null) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
     var userAdjusted by remember(pageIndex, pdfFile) { mutableStateOf(false) }
+    val reducedMotion = rememberReducedMotion()
     val scope = rememberCoroutineScope()
 
     val currentBitmap by rememberUpdatedState(bitmap)
@@ -255,6 +261,25 @@ private fun MangaPageImage(
             .background(theme.background)
             .clipToBounds()
             .onSizeChanged { containerSize = it }
+            .semantics {
+                onClick(label = "Show or hide reader controls") {
+                    currentOnTap()
+                    true
+                }
+                customActions = listOf(
+                    CustomAccessibilityAction("Zoom in") {
+                        currentOnScaleChange((currentScale * 1.5f).coerceAtMost(5f))
+                        true
+                    },
+                    CustomAccessibilityAction("Reset zoom") {
+                        currentOnScaleChange(1f)
+                        offsetX = 0f
+                        offsetY = 0f
+                        userAdjusted = false
+                        true
+                    },
+                )
+            }
             .pointerInput(pageIndex, pdfFile, verticalPaging, isLastPage) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -446,25 +471,31 @@ private fun MangaPageImage(
                             clampOffset(raw, targetScale, image, containerSize, currentFitToWidth)
                         }
                         animationJob?.cancel()
-                        val spec = tween<Float>(
-                            durationMillis = 200,
-                            easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f),
-                        )
-                        animationJob = scope.launch {
-                            coroutineScope {
-                                launch {
-                                    animate(oldScale, targetScale, animationSpec = spec) { value, _ ->
-                                        currentOnScaleChange(value)
+                        if (reducedMotion) {
+                            currentOnScaleChange(targetScale)
+                            offsetX = targetOffset.x
+                            offsetY = targetOffset.y
+                        } else {
+                            val spec = tween<Float>(
+                                durationMillis = 200,
+                                easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f),
+                            )
+                            animationJob = scope.launch {
+                                coroutineScope {
+                                    launch {
+                                        animate(oldScale, targetScale, animationSpec = spec) { value, _ ->
+                                            currentOnScaleChange(value)
+                                        }
                                     }
-                                }
-                                launch {
-                                    animate(startX, targetOffset.x, animationSpec = spec) { value, _ ->
-                                        offsetX = value
+                                    launch {
+                                        animate(startX, targetOffset.x, animationSpec = spec) { value, _ ->
+                                            offsetX = value
+                                        }
                                     }
-                                }
-                                launch {
-                                    animate(startY, targetOffset.y, animationSpec = spec) { value, _ ->
-                                        offsetY = value
+                                    launch {
+                                        animate(startY, targetOffset.y, animationSpec = spec) { value, _ ->
+                                            offsetY = value
+                                        }
                                     }
                                 }
                             }

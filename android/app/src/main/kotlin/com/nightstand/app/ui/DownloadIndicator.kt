@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -17,7 +21,13 @@ fun FilledDownloadIndicator(
 ) {
     val color = MaterialTheme.colorScheme.primary
     val track = color.copy(alpha = 0.25f)
-    Canvas(modifier) {
+    val clamped = progress.coerceIn(0f, 1f)
+    Canvas(
+        modifier.semantics {
+            contentDescription = "Download progress"
+            progressBarRangeInfo = ProgressBarRangeInfo(clamped, 0f..1f)
+        },
+    ) {
         val strokeWidth = 2.dp.toPx()
         val radius = (size.minDimension - strokeWidth) / 2f
         val center = Offset(size.width / 2f, size.height / 2f)

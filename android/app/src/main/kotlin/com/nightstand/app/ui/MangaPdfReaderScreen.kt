@@ -72,6 +72,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.key
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -89,6 +91,7 @@ import coil3.request.ImageRequest
 import com.nightstand.app.data.MangaPageStore
 import com.nightstand.app.data.MangaPdfCache
 import com.nightstand.app.data.MangaStatsStore
+import com.nightstand.app.data.RecentReadingStore
 import com.nightstand.app.data.MangaPdfBuilder
 import com.nightstand.app.data.MangaReadingMode
 import com.nightstand.app.data.ServerConfig
@@ -199,6 +202,10 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
     }
 
     val chapterData = data
+    LaunchedEffect(chapterData) {
+        val info = chapterData ?: return@LaunchedEffect
+        RecentReadingStore.recordManga(context, info.series, info.chapter)
+    }
     MangaReadingSessionTracker(seriesId, chapterData?.series?.title ?: "Manga")
     val urls = chapterData?.pages?.mapNotNull { Api.absolute(it) } ?: emptyList()
     val number = chapterData?.let {
@@ -553,7 +560,17 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
         }
     }
 
-    Box(Modifier.fillMaxSize().background(theme.background)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(theme.background)
+            .semantics {
+                onClick(label = "Show or hide reader controls") {
+                    showChrome = !showChrome
+                    true
+                }
+            },
+    ) {
         val currentPdf = pdfFile
         if (currentPdf != null) {
             if (pagedMode) {
@@ -813,7 +830,7 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
         Box(Modifier.align(Alignment.BottomCenter)) {
             SlideUpOnVisible(showChrome && pdfFile != null) {
                 ReaderBottomBar(
-                    label = String.format(Locale.US, "%.2f%% (Page %d / %d)", overall * 100, shownPage + 1, urls.size.coerceAtLeast(pageCount)),
+                    label = "${(overall * 100).toInt()}% · Page ${shownPage + 1} of ${urls.size.coerceAtLeast(pageCount)}",
                     position = sliderPosition,
                     theme = theme,
                     onPositionChange = { dragPage = it * (totalForSlider - 1) },
@@ -849,9 +866,14 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
         ) {
             val maxPullPx = with(LocalDensity.current) { 72.dp.roundToPx() }.toFloat()
             val visualPx = (pullOffsetPx * 0.45f).coerceAtMost(maxPullPx)
+            val reducedMotion = rememberReducedMotion()
             val rotation by animateFloatAsState(
                 targetValue = if (pullArmed) 0f else 180f,
-                animationSpec = spring<Float>(dampingRatio = 0.8f, stiffness = 380f),
+                animationSpec = if (reducedMotion) {
+                    androidx.compose.animation.core.snap()
+                } else {
+                    spring<Float>(dampingRatio = 0.8f, stiffness = 380f)
+                },
                 label = "pullArrowRotation",
             )
             Column(
@@ -915,18 +937,28 @@ fun MangaPdfReaderScreen(chapterId: String, seriesId: String, onBack: () -> Unit
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                     )
                     MangaSheetAction(
-                        icon = { tint -> androidx.compose.material3.Icon(Icons.Filled.Download, "Save image", tint = tint) },
+                        icon = { tint -> androidx.compose.material3.Icon(Icons.Filled.Download, null, tint = tint) },
                         title = "Save image",
                         subtitle = "Pictures/Nightstand",
                         enabled = !actionBusy,
                         onClick = { savePageBitmap(index) },
                     )
                     MangaSheetAction(
-                        icon = { tint -> androidx.compose.material3.Icon(Icons.Filled.Share, "Share image", tint = tint) },
+                        icon = { tint -> androidx.compose.material3.Icon(Icons.Filled.Share, null, tint = tint) },
                         title = "Share image",
                         subtitle = null,
                         enabled = !actionBusy,
                         onClick = { sharePageBitmap(index) },
+                    )
+                    MangaSheetAction(
+                        icon = { tint -> androidx.compose.material3.Icon(Icons.Filled.ArrowDownward, null, tint = tint) },
+                        title = "Next chapter",
+                        subtitle = null,
+                        enabled = !actionBusy,
+                        onClick = {
+                            sheetPage = null
+                            goNextChapter()
+                        },
                     )
                 }
             }
@@ -1035,7 +1067,7 @@ private fun MangaSheetAction(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 14.dp),
     ) {
         icon(tint)

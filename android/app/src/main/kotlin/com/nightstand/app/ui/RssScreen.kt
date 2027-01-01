@@ -4,7 +4,6 @@ package com.nightstand.app.ui
 
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -31,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
@@ -102,6 +107,7 @@ fun RssScreen(onOpenFeed: (RssFeed) -> Unit, addTick: Int = 0) {
     val feeds = RssStore.feeds
     var showAdd by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
+    var pendingRemove by remember { mutableStateOf<RssFeed?>(null) }
     LaunchedEffect(Unit) {
         RssStore.ensureLoaded()
     }
@@ -152,25 +158,31 @@ fun RssScreen(onOpenFeed: (RssFeed) -> Unit, addTick: Int = 0) {
                     }
                 }
             } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 LazyColumn(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().widthIn(max = 680.dp),
                 ) {
                     items(feeds, key = { it.url }) { feed ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onOpenFeed(feed) }
                                 .padding(vertical = 10.dp),
                         ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(ereaderAwareShape(RoundedCornerShape(12.dp)))
+                                    .clickable(role = Role.Button) { onOpenFeed(feed) },
+                            ) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp)),
+                                    .background(MaterialTheme.colorScheme.surfaceContainer, ereaderAwareShape(RoundedCornerShape(12.dp))),
                             ) {
                                 Icon(
                                     Icons.Filled.RssFeed,
@@ -196,9 +208,8 @@ fun RssScreen(onOpenFeed: (RssFeed) -> Unit, addTick: Int = 0) {
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            IconButton(onClick = {
-                                scope.launch { runCatching { RssStore.remove(feed.url) } }
-                            }) {
+                            }
+                            IconButton(onClick = { pendingRemove = feed }) {
                                 Icon(
                                     Icons.Filled.Delete,
                                     contentDescription = "Remove feed",
@@ -209,8 +220,21 @@ fun RssScreen(onOpenFeed: (RssFeed) -> Unit, addTick: Int = 0) {
                         }
                     }
                 }
+                }
             }
         }
+    }
+    pendingRemove?.let { feed ->
+        ConfirmDeleteDialog(
+            title = "Remove feed?",
+            body = feed.title.ifBlank { feed.url },
+            confirmLabel = "Remove",
+            onConfirm = {
+                pendingRemove = null
+                scope.launch { runCatching { RssStore.remove(feed.url) } }
+            },
+            onDismiss = { pendingRemove = null },
+        )
     }
     if (showAdd) {
         var urlText by remember { mutableStateOf("") }
@@ -236,7 +260,18 @@ fun RssScreen(onOpenFeed: (RssFeed) -> Unit, addTick: Int = 0) {
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = scrapeFull,
+                                enabled = !adding,
+                                role = Role.Switch,
+                                onValueChange = { scrapeFull = it },
+                            )
+                            .padding(vertical = 4.dp),
+                    ) {
                         Column(Modifier.weight(1f)) {
                             Text("Scrape full articles", style = MaterialTheme.typography.bodyMedium)
                             Text(
@@ -245,7 +280,7 @@ fun RssScreen(onOpenFeed: (RssFeed) -> Unit, addTick: Int = 0) {
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Switch(checked = scrapeFull, onCheckedChange = { scrapeFull = it }, enabled = !adding)
+                        Switch(checked = scrapeFull, onCheckedChange = null, enabled = !adding)
                     }
                 }
             },
@@ -275,16 +310,19 @@ fun RssScreen(onOpenFeed: (RssFeed) -> Unit, addTick: Int = 0) {
 }
 
 @Composable
-internal fun PostCard(post: RssPost, onClick: () -> Unit) {
+internal fun PostCard(post: RssPost, onClick: () -> Unit, onToggleRead: (() -> Unit)? = null) {
     Row(
         verticalAlignment = Alignment.Top,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
             .padding(vertical = 10.dp),
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .clip(ereaderAwareShape(RoundedCornerShape(12.dp)))
+                .clickable(role = Role.Button, onClick = onClick),
+        ) {
             val readAlpha = if (post.read) 0.5f else 1f
             Text(
                 post.title,
@@ -320,13 +358,21 @@ internal fun PostCard(post: RssPost, onClick: () -> Unit) {
                 )
             }
         }
+        if (onToggleRead != null) {
+            IconButton(onClick = onToggleRead) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = if (post.read) "Mark as unread" else "Mark as read",
+                    tint = if (post.read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
     }
 }
 
 @Composable
 fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
     val context = LocalContext.current
-    BackHandler { onBack() }
     val theme = currentReaderTheme()
     var articleBlocks by remember(post.link) { mutableStateOf<List<ArticleBlock>?>(null) }
     var loadingArticle by remember(post.link) { mutableStateOf(false) }
@@ -382,9 +428,11 @@ fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
                 }
             }
         }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
                 .fillMaxSize()
+                .widthIn(max = 680.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 12.dp),
         ) {
@@ -451,6 +499,7 @@ fun RssArticleScreen(post: RssPost, onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(24.dp))
+        }
         }
     }
 }
@@ -527,7 +576,7 @@ private fun ArticleContent(
                     }
                     is ArticleBlock.CodeBlock -> {
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = ereaderAwareShape(RoundedCornerShape(12.dp)),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -557,7 +606,7 @@ private fun ArticleContent(
                         Column {
                             AsyncImage(
                                 model = block.url,
-                                contentDescription = block.alt,
+                                contentDescription = null,
                                 contentScale = ContentScale.FillWidth,
                                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)),
                             )
@@ -687,13 +736,14 @@ private fun RichText(
 private fun MathWebView(tex: String, display: Boolean, inkHex: String, modifier: Modifier = Modifier) {
     var heightDp by remember(tex, display) { mutableStateOf(if (display) (56 + tex.length * 2).dp.coerceIn(64.dp, 220.dp) else 28.dp) }
     val html = remember(tex, display, inkHex) {
-        val escaped = org.json.JSONObject.quote(tex)
+        val jsText = org.json.JSONObject.quote(tex)
+        val htmlText = android.text.TextUtils.htmlEncode(tex)
         """<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <style>body{margin:0;background:transparent;color:$inkHex;font-size:19px;text-align:${if (display) "center" else "left"}}.katex{color:$inkHex}.katex-display{overflow-x:auto;overflow-y:hidden;padding:0.2em 0}</style>
-</head><body><span id="t">$escaped</span>
+</head><body><span id="t">$htmlText</span>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-<script>try{katex.render($escaped,document.getElementById('t'),{displayMode:$display,throwOnError:false});}catch(e){}</script>
+<script>try{katex.render($jsText,document.getElementById('t'),{displayMode:$display,throwOnError:false});}catch(e){}</script>
 </body></html>"""
     }
     AndroidView(
@@ -725,6 +775,9 @@ private fun MathWebView(tex: String, display: Boolean, inkHex: String, modifier:
                 loadDataWithBaseURL("https://cdn.jsdelivr.net/", html, "text/html", "UTF-8", null)
             }
         },
-        modifier = if (display) modifier.height(heightDp) else modifier,
+        modifier = (if (display) modifier.height(heightDp) else modifier)
+            .semantics {
+                contentDescription = "Math: $tex"
+            },
     )
 }

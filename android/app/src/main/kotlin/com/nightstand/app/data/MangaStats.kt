@@ -88,6 +88,7 @@ object MangaStatsStore {
         private set
 
     fun init(context: Context) {
+        if (::prefs.isInitialized) return
         prefs = context.getSharedPreferences("nightstand_manga_stats", Context.MODE_PRIVATE)
         synchronized(lock) {
             days.clear()

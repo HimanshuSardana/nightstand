@@ -41,6 +41,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.pdf.ExperimentalPdfApi
 import androidx.pdf.PdfDocument
@@ -65,6 +67,7 @@ fun PaperReaderScreen(file: File, title: String, onBack: () -> Unit) {
     var error by remember(file) { mutableStateOf<String?>(null) }
     var currentPage by remember(file) { mutableIntStateOf(0) }
     var pageCount by remember(file) { mutableIntStateOf(0) }
+    var retryKey by remember(file) { mutableIntStateOf(0) }
     var showChrome by remember { mutableStateOf(true) }
     var showContents by remember { mutableStateOf(false) }
     var dragPage by remember { mutableStateOf<Float?>(null) }
@@ -79,7 +82,8 @@ fun PaperReaderScreen(file: File, title: String, onBack: () -> Unit) {
         }
     }
 
-    LaunchedEffect(file) {
+    LaunchedEffect(file, retryKey) {
+        error = null
         try {
             val pfd = withContext(Dispatchers.IO) {
                 ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -104,7 +108,12 @@ fun PaperReaderScreen(file: File, title: String, onBack: () -> Unit) {
     }
 
     if (error != null) {
-        ReaderLoading(title, DownloadState.Failed(error!!), onBack, onBack)
+        ReaderLoading(title, DownloadState.Failed(error!!), onBack, {
+            error = null
+            document?.close()
+            document = null
+            retryKey++
+        })
         return
     }
 
@@ -113,7 +122,17 @@ fun PaperReaderScreen(file: File, title: String, onBack: () -> Unit) {
     val overall = (shownPage + 1).toFloat() / total
     val sliderPosition = if (total > 1) shownPage.toFloat() / (total - 1) else 0f
 
-    Box(Modifier.fillMaxSize().background(theme.background)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(theme.background)
+            .semantics {
+                onClick(label = "Show or hide reader controls") {
+                    showChrome = !showChrome
+                    true
+                }
+            },
+    ) {
         Box(Modifier.fillMaxSize()) {
             AndroidView(
                 factory = { ctx ->
@@ -179,14 +198,18 @@ fun PaperReaderScreen(file: File, title: String, onBack: () -> Unit) {
                     overall = overall,
                     theme = theme,
                     onBack = onBack,
-                    onContents = { showContents = true },
+                    onContents = if (toc.isNotEmpty()) {
+                        { showContents = true }
+                    } else {
+                        null
+                    },
                 )
             }
         }
         Box(Modifier.align(Alignment.BottomCenter)) {
             SlideUpOnVisible(showChrome) {
                 ReaderBottomBar(
-                    label = String.format(Locale.US, "%.2f%% (Page %d / %d)", overall * 100, shownPage + 1, total),
+                    label = "${(overall * 100).toInt()}% · Page ${shownPage + 1} of $total",
                     position = sliderPosition,
                     theme = theme,
                     onPositionChange = { dragPage = it * (total - 1) },

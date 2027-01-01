@@ -366,18 +366,15 @@ private fun ActivityHeatmapCard(
     val daysSinceSunday = today.dayOfWeek.value % 7
     val start = today.minusDays((daysSinceSunday + 7L * (weeks - 1)))
     val maxValue = remember(values) { values.values.maxOfOrNull { it } ?: 0L }
-    val positive = remember(values) {
-        values.values.map { it }.filter { it > 0L }.sorted()
-    }
-    val q1 = positive.getOrElse(positive.size / 4) { 1L }
-    val q2 = positive.getOrElse(positive.size / 2) { 1L }
-    val q3 = positive.getOrElse((positive.size * 3) / 4) { 1L }
-    fun level(value: Long): Int = when {
-        value <= 0L -> 0
-        value <= q1 -> 1
-        value <= q2 -> 2
-        value <= q3 -> 3
-        else -> 4
+    fun level(value: Long): Int {
+        if (value <= 0L || maxValue <= 0L) return 0
+        val ratio = value.toDouble() / maxValue.toDouble()
+        return when {
+            ratio <= 0.25 -> 1
+            ratio <= 0.5 -> 2
+            ratio <= 0.75 -> 3
+            else -> 4
+        }
     }
     val primary = MaterialTheme.colorScheme.primary
     val emptyColor = MaterialTheme.colorScheme.surfaceVariant

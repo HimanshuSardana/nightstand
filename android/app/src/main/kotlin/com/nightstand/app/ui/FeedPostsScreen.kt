@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -152,10 +153,11 @@ fun FeedPostsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                else -> LazyColumn(
+                else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().widthIn(max = 680.dp),
                 ) {
                     if (failure != null) {
                         item {
@@ -179,9 +181,22 @@ fun FeedPostsScreen(
                                 FeedPostsCache.posts[feedUrl] = updated
                             },
                         ) {
-                            PostCard(post, onClick = { onOpenArticle(post) })
+                            PostCard(
+                                post,
+                                onClick = { onOpenArticle(post) },
+                                onToggleRead = {
+                                    val key = post.link.ifBlank { post.title }
+                                    if (post.read) RssStore.markUnread(key) else RssStore.markRead(key)
+                                    val updated = posts.map {
+                                        if (it.link.ifBlank { it.title } == key) it.copy(read = !post.read) else it
+                                    }
+                                    posts = updated
+                                    FeedPostsCache.posts[feedUrl] = updated
+                                },
+                            )
                         }
                     }
+                }
                 }
             }
         }
@@ -201,6 +216,7 @@ private fun SwipeToMarkReadRow(
     val currentRead by rememberUpdatedState(read)
     val currentOnMarkRead by rememberUpdatedState(onMarkRead)
     val scope = rememberCoroutineScope()
+    val reducedMotion = rememberReducedMotion()
     val dragState = rememberDraggableState { delta ->
         if (!currentRead) {
             offsetX = (offsetX + delta).coerceIn(-maxSwipePx, 0f)
@@ -247,8 +263,12 @@ private fun SwipeToMarkReadRow(
                         val shouldMark = offsetX <= -thresholdPx && !currentRead
                         if (shouldMark) currentOnMarkRead()
                         scope.launch {
-                            animate(offsetX, 0f, animationSpec = tween(180)) { value, _ ->
-                                offsetX = value
+                            if (reducedMotion) {
+                                offsetX = 0f
+                            } else {
+                                animate(offsetX, 0f, animationSpec = tween(180)) { value, _ ->
+                                    offsetX = value
+                                }
                             }
                         }
                     },

@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Nightstand</string>
+    <string name="stats_widget_label">Nightstand stats</string>
+    <string name="widget_description">Current month reading heatmap and today\'s reading</string>
+    <string name="widget_heatmap_desc">Reading heatmap for this month</string>
+    <string name="widget_words_today">Words today</string>
+    <string name="widget_manga_pages_today">Manga pages today</string>
+    <string name="widget_last_book">Last book</string>
+    <string name="widget_last_manga">Last manga</string>
+    <string name="widget_no_recent_book">No recent book</string>
+    <string name="widget_no_recent_manga">No recent manga</string>
+    <string name="widget_open_book_desc">Open last read book</string>
+    <string name="widget_open_manga_desc">Open last read manga</string>
 </resources>

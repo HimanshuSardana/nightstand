@@ -17,6 +17,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +26,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -31,13 +35,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Slider
@@ -73,8 +79,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -90,6 +100,7 @@ import com.nightstand.app.data.Highlight
 import com.nightstand.app.data.ReadingStatsStore
 import com.nightstand.app.data.ServerConfig
 import com.nightstand.app.data.TtsManager
+import com.nightstand.app.data.readingWordCount
 import com.nightstand.app.data.NarrationMediaController
 import com.nightstand.app.data.readingWordCount
 import com.nightstand.app.R
@@ -119,10 +130,11 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
         runCatching { Api.listHighlights(book.id) }.onSuccess { highlights = it }
     }
 
-    LaunchedEffect(download) {
-        val ready = download as? DownloadState.Ready ?: return@LaunchedEffect
+    val readyFile = (download as? DownloadState.Ready)?.file
+    LaunchedEffect(readyFile) {
+        val file = readyFile ?: return@LaunchedEffect
         try {
-            document = withContext(Dispatchers.IO) { EpubParser.parse(ready.file) }
+            document = withContext(Dispatchers.IO) { EpubParser.parse(file) }
             parseError = null
         } catch (e: Exception) {
             parseError = e.message ?: "this EPUB could not be read"
@@ -131,7 +143,9 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
 
     val doc = document
     if (parseError != null) {
-        val errorTheme = ReaderTheme.Night
+        val errorTheme = currentReaderTheme()
+        val errorButtonColors = ButtonDefaults.outlinedButtonColors(contentColor = errorTheme.ink)
+        val errorButtonBorder = BorderStroke(1.dp, errorTheme.ink.copy(alpha = 0.5f))
         Column(Modifier.fillMaxSize().background(errorTheme.background).statusBarsPadding()) {
             androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
@@ -148,13 +162,17 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
                 Spacer(Modifier.height(6.dp))
                 Text(parseError ?: "", color = errorTheme.muted, textAlign = TextAlign.Center)
                 Spacer(Modifier.height(16.dp))
-                OutlinedButton(onClick = {
-                    val file = File(File(context.filesDir, "books"), "${book.id}.${book.format}")
-                    file.delete()
-                    parseError = null
-                    document = null
-                    retryKey++
-                }) { Text("Try again") }
+                OutlinedButton(
+                    onClick = {
+                        val file = File(File(context.filesDir, "books"), "${book.id}.${book.format}")
+                        file.delete()
+                        parseError = null
+                        document = null
+                        retryKey++
+                    },
+                    colors = errorButtonColors,
+                    border = errorButtonBorder,
+                ) { Text("Try again") }
             }
         }
         return
@@ -164,6 +182,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
         return
     }
     ReadingSessionTracker(book.id, book.title)
+
 
     val highlightTarget = remember(book.id, doc, initialHighlight?.id) {
         initialHighlight?.let { resolveEpubHighlightTarget(it, doc) }
@@ -219,7 +238,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
         mutableStateOf(if (initialHighlight != null) null else book.progress.offset)
     }
     var restoreNonce by remember { mutableIntStateOf(0) }
-    val scrollState = rememberScrollState()
+    val listState = rememberLazyListState()
     var showChrome by remember { mutableStateOf(true) }
     val theme = currentReaderTheme()
     val pageFlash = rememberEInkPageFlash()
@@ -232,7 +251,6 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
     }
     val fontScale = ServerConfig.readerFontScale
     var showContents by remember { mutableStateOf(false) }
-    var dragOverall by remember { mutableStateOf<Float?>(null) }
     fun createHighlight(start: Int, end: Int, blockIndex: Int, block: com.nightstand.app.data.EpubBlock, spineIndex: Int) {
         val s0 = start.coerceIn(0, block.text.length)
         val e0 = end.coerceIn(s0, block.text.length)
@@ -265,7 +283,6 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
     var ttsBlockIndex by remember(book.id) { mutableIntStateOf(-1) }
     val ttsWordColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f).toArgb()
     var ttsWordRange by remember(book.id) { mutableStateOf<IntRange?>(null) }
-    val blockTops = remember(book.id, doc) { mutableStateMapOf<Int, Float>() }
     var pendingHighlightBlock by remember(book.id, doc, initialHighlight?.id) {
         mutableStateOf(highlightTarget?.block)
     }
@@ -273,6 +290,7 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
         mutableStateOf(highlightTarget?.block != null)
     }
     val currentChapterIndex by rememberUpdatedState(chapterIndex)
+    val topInsetPx = with(LocalDensity.current) { 110.dp.roundToPx() }
 
     fun stopPendingHighlightJump() {
         pendingHighlightBlock = null
@@ -284,10 +302,11 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
         if (highlightTarget != null && chapterIndex != highlightTarget.chapter) {
             return@LaunchedEffect
         }
-        val top = snapshotFlow { blockTops[target] }.first { it != null } ?: return@LaunchedEffect
         pendingHighlightBlock = null
         withFrameNanos {}
-        scrollState.animateScrollTo((top - 110f).toInt().coerceAtLeast(0))
+        val safeIndex = target.coerceIn(0, (chapter.blocks.size - 1).coerceAtLeast(0))
+        listState.scrollToItem(safeIndex)
+        runCatching { listState.dispatchRawDelta(-topInsetPx.toFloat()) }
         withFrameNanos {}
         highlightJumpPending = false
     }
@@ -296,14 +315,16 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
         if (initialHighlight == null || progressTracking || highlightJumpPending) return@LaunchedEffect
         // Jumping to a highlight must not count as reading progress. Once the
         // jump settles, arm saving when the reader starts scrolling themselves.
-        snapshotFlow { scrollState.isScrollInProgress }.first { !it }
-        snapshotFlow { scrollState.isScrollInProgress }.first { it }
+        snapshotFlow { listState.isScrollInProgress }.first { !it }
+        snapshotFlow { listState.isScrollInProgress }.first { it }
         progressTracking = true
     }
 
     fun scrollToBlock(index: Int) {
-        val top = blockTops[index] ?: return
-        scope.launch { scrollState.animateScrollTo((top - 110f).toInt().coerceAtLeast(0)) }
+        val safeIndex = index.coerceIn(0, (chapter.blocks.size - 1).coerceAtLeast(0))
+        scope.launch {
+            runCatching { listState.animateScrollToItem(safeIndex) }
+        }
     }
 
     fun startNarration(fromBlock: Int) {
@@ -318,8 +339,8 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
     }
 
     fun approxCurrentBlock(): Int {
-        val y = scrollState.value + 120f
-        return blockTops.entries.filter { it.value <= y }.maxByOrNull { it.value }?.key ?: 0
+        val index = listState.firstVisibleItemIndex.coerceIn(0, (chapter.blocks.size - 1).coerceAtLeast(0))
+        return index
     }
 
     fun playTts() {
@@ -337,39 +358,39 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
     var showFontSettings by remember(book.id) { mutableStateOf(false) }
     var showNarrationSettings by remember(book.id) { mutableStateOf(false) }
 
-    val viewportHeightPx = with(LocalDensity.current) {
-        LocalConfiguration.current.screenHeightDp.dp.roundToPx()
-    }
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
 
     fun epubPageBy(direction: Float) {
         progressTracking = true
         stopPendingHighlightJump()
-        val amount = viewportHeightPx * 0.85f * direction
-        val target = scrollState.value + amount
+        val amount = viewportHeightPx.coerceAtLeast(1) * 0.85f
+        val canGoBack = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        val canGoForward = listState.canScrollForward
         when {
-            direction < 0 && target <= 0 -> {
+            direction < 0 && !canGoBack -> {
                 if (chapterIndex > 0) {
                     restoreFraction = 1f
                     chapterIndex--
                     restoreNonce++
                 } else {
-                    scope.launch { scrollState.scrollTo(0) }
+                    scope.launch { listState.scrollToItem(0) }
                 }
             }
-            direction > 0 && target >= scrollState.maxValue -> {
+            direction > 0 && !canGoForward -> {
                 if (chapterIndex < doc.chapters.lastIndex) {
                     restoreFraction = 0f
                     chapterIndex++
                     restoreNonce++
-                } else {
-                    scope.launch { scrollState.scrollTo(scrollState.maxValue) }
                 }
             }
             else -> {
-                val next = target.toInt().coerceIn(0, scrollState.maxValue)
-                if (next != scrollState.value) {
-                    pageFlash.trigger()
-                    scope.launch { scrollState.scrollTo(next) }
+                scope.launch {
+                    val beforeIndex = listState.firstVisibleItemIndex
+                    val beforeOffset = listState.firstVisibleItemScrollOffset
+                    val consumed = runCatching { listState.dispatchRawDelta(amount * direction) }.getOrDefault(0f)
+                    if (consumed != 0f || beforeIndex != listState.firstVisibleItemIndex || beforeOffset != listState.firstVisibleItemScrollOffset) {
+                        pageFlash.trigger()
+                    }
                 }
             }
         }
@@ -479,23 +500,25 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
         val fraction = restoreFraction
         restoreFraction = null
         if (fraction == null) return@LaunchedEffect
-        scrollState.scrollTo(0)
-        if (fraction > 0f) {
-            repeat(2) { withFrameNanos {} }
-            if (scrollState.maxValue > 0) {
-                scrollState.scrollTo((scrollState.maxValue * fraction).toInt())
-            }
-        } else {
+        val blocks = doc.chapters[chapterIndex].blocks
+        if (fraction > 0f && blocks.isNotEmpty()) {
             withFrameNanos {}
-            scrollState.scrollTo(0)
+            val targetBlock = if (fraction >= 1f) {
+                blocks.size
+            } else {
+                (fraction * blocks.size).toInt().coerceIn(0, blocks.lastIndex)
+            }
+            listState.scrollToItem(targetBlock)
+        } else {
+            listState.scrollToItem(0)
         }
     }
 
     LaunchedEffect(chapterIndex, doc, progressTracking) {
         if (!progressTracking) return@LaunchedEffect
-        snapshotFlow { scrollState.value to scrollState.maxValue }.collectLatest { (value, max) ->
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }.collectLatest {
             delay(700)
-            val within = if (max > 0) value.toFloat() / max else 0f
+            val within = lazyChapterFraction(listState, doc.chapters[chapterIndex].blocks.size)
             val overall = ((chapterIndex + within) / doc.chapters.size).coerceIn(0f, 1f)
             val location = JSONObject().put("chapter", chapterIndex).put("offset", within.toDouble())
             BooksStore.saveProgress(book.id, location, overall.toDouble())
@@ -512,30 +535,36 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
         }
     }
 
-    val chapterFraction = if (scrollState.maxValue > 0) {
-        (scrollState.value.toFloat() / scrollState.maxValue).coerceIn(0f, 1f)
-    } else 0f
-    val overall = ((chapterIndex + chapterFraction) / doc.chapters.size).coerceIn(0f, 1f)
     val bodySize = 19f * fontScale
     val lineHeight = 31f * fontScale
 
-    Box(Modifier.fillMaxSize().background(theme.background)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(theme.background)
+            .onSizeChanged { viewportHeightPx = it.height },
+    ) {
         ToggleChromeOnTap({ showChrome = !showChrome }, Modifier.fillMaxSize()) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .widthIn(max = 680.dp)
+                    .fillMaxWidth()
                     .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp),
+                    .navigationBarsPadding(),
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 96.dp, bottom = 180.dp),
             ) {
-                Spacer(Modifier.height(96.dp))
-                chapter.blocks.forEachIndexed { blockIndex, block ->
+                itemsIndexed(
+                    items = chapter.blocks,
+                    key = { index, _ -> "block-$chapterIndex-$index" },
+                ) { blockIndex, block ->
                     val image = block.image
                     if (image != null) {
                         Image(
                             bitmap = image.asImageBitmap(),
-                            contentDescription = null,
+                            contentDescription = "Illustration",
                             contentScale = ContentScale.FillWidth,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -582,39 +611,42 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
                             boldBody = ServerConfig.epubBold,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .onGloballyPositioned { coordinates ->
-                                    blockTops[blockIndex] = coordinates.positionInParent().y
-                                }
                                 .padding(bottom = if (heading > 0) 22.dp else 20.dp),
                         )
                     }
                 }
-                TextButton(
-                    onClick = {
-                        if (chapterIndex < doc.chapters.lastIndex) {
-                            progressTracking = true
-                            stopPendingHighlightJump()
-                            wordHighWater = maxOf(wordHighWater, wordPositionFor(chapterIndex + 1, 0f))
-                            restoreFraction = 0f
-                            chapterIndex++
-                            restoreNonce++
-                        }
-                    },
-                    enabled = chapterIndex < doc.chapters.lastIndex,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                ) {
-                    Text(if (chapterIndex < doc.chapters.lastIndex) "Next chapter" else "End of book")
+                item(key = "next-$chapterIndex") {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    TextButton(
+                        onClick = {
+                            if (chapterIndex < doc.chapters.lastIndex) {
+                                progressTracking = true
+                                stopPendingHighlightJump()
+                                wordHighWater = maxOf(wordHighWater, wordPositionFor(chapterIndex + 1, 0f))
+                                restoreFraction = 0f
+                                chapterIndex++
+                                restoreNonce++
+                            }
+                        },
+                        enabled = chapterIndex < doc.chapters.lastIndex,
+                    ) {
+                        Text(if (chapterIndex < doc.chapters.lastIndex) "Next chapter" else "End of book")
+                    }
+                    }
                 }
-                Spacer(Modifier.height(180.dp))
+            }
             }
         }
 
         Box(Modifier.align(Alignment.TopCenter)) {
             SlideDownOnVisible(showChrome) {
-                ReaderTopBar(
-                    title = book.title,
-                    subtitle = chapter.title,
-                    overall = overall,
+                EpubReaderTopBar(
+                    listState = listState,
+                    blockCount = chapter.blocks.size,
+                    chapterIndex = chapterIndex,
+                    chapterCount = doc.chapters.size,
+                    bookTitle = book.title,
+                    chapterTitle = chapter.title,
                     theme = theme,
                     onBack = onBack,
                     onContents = { showContents = true },
@@ -627,19 +659,15 @@ fun EpubReaderScreen(book: Book, onBack: () -> Unit, initialHighlight: Highlight
         }
         Box(Modifier.align(Alignment.BottomCenter)) {
             SlideUpOnVisible(showChrome) {
-                ReaderBottomBar(
-                    label = String.format(Locale.US, "%.2f%% (%.2f%%)", overall * 100, chapterFraction * 100),
-                    position = dragOverall ?: overall,
+                EpubReaderBottomBar(
+                    listState = listState,
+                    blockCount = chapter.blocks.size,
+                    chapterIndex = chapterIndex,
+                    chapterCount = doc.chapters.size,
                     theme = theme,
-                    onPositionChange = { dragOverall = it },
-                    onPositionChangeFinished = {
-                        val target = dragOverall ?: overall
-                        dragOverall = null
+                    onSeek = { newChapter, newFraction ->
                         progressTracking = true
                         stopPendingHighlightJump()
-                        val pos = target * doc.chapters.size
-                        val newChapter = pos.toInt().coerceIn(0, doc.chapters.size - 1)
-                        val newFraction = (pos - newChapter).coerceIn(0f, 1f)
                         restoreFraction = newFraction
                         wordHighWater = maxOf(wordHighWater, wordPositionFor(newChapter, newFraction))
                         if (newChapter == chapterIndex) restoreNonce++ else chapterIndex = newChapter
@@ -775,6 +803,79 @@ private fun resolveEpubHighlightTarget(
             ?.index
     }
     return EpubHighlightTarget(chapter, block)
+}
+
+private fun lazyChapterFraction(state: LazyListState, blockCount: Int): Float {
+    if (blockCount <= 0) return 0f
+    val first = state.firstVisibleItemIndex
+    if (first >= blockCount) return 1f
+    if (first < 0) return 0f
+    val info = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == first }
+    val height = info?.size?.coerceAtLeast(1) ?: 1
+    val partial = (state.firstVisibleItemScrollOffset.toFloat() / height).coerceIn(0f, 1f)
+    return ((first + partial) / blockCount).coerceIn(0f, 1f)
+}
+
+@Composable
+private fun EpubReaderTopBar(
+    listState: LazyListState,
+    blockCount: Int,
+    chapterIndex: Int,
+    chapterCount: Int,
+    bookTitle: String,
+    chapterTitle: String,
+    theme: ReaderTheme,
+    onBack: () -> Unit,
+    onContents: () -> Unit,
+    ttsPlaying: Boolean,
+    onToggleTts: () -> Unit,
+    onLongClickTts: () -> Unit,
+    onFontSettings: () -> Unit,
+) {
+    val chapterFraction = lazyChapterFraction(listState, blockCount)
+    val overall = ((chapterIndex + chapterFraction) / chapterCount.coerceAtLeast(1)).coerceIn(0f, 1f)
+    ReaderTopBar(
+        title = bookTitle,
+        subtitle = chapterTitle,
+        overall = overall,
+        theme = theme,
+        onBack = onBack,
+        onContents = onContents,
+        ttsPlaying = ttsPlaying,
+        onToggleTts = onToggleTts,
+        onLongClickTts = onLongClickTts,
+        onFontSettings = onFontSettings,
+    )
+}
+
+@Composable
+private fun EpubReaderBottomBar(
+    listState: LazyListState,
+    blockCount: Int,
+    chapterIndex: Int,
+    chapterCount: Int,
+    theme: ReaderTheme,
+    onSeek: (Int, Float) -> Unit,
+) {
+    var dragOverall by remember { mutableStateOf<Float?>(null) }
+    val chapterFraction = lazyChapterFraction(listState, blockCount)
+    val safeCount = chapterCount.coerceAtLeast(1)
+    val overall = ((chapterIndex + chapterFraction) / safeCount).coerceIn(0f, 1f)
+    ReaderBottomBar(
+        label = "${(overall * 100).toInt()}% (${(chapterFraction * 100).toInt()}%)",
+        position = dragOverall ?: overall,
+        theme = theme,
+        tickFractions = (1 until safeCount).map { it.toFloat() / safeCount.toFloat() },
+        onPositionChange = { dragOverall = it },
+        onPositionChangeFinished = {
+            val target = dragOverall ?: overall
+            dragOverall = null
+            val pos = target * safeCount
+            val newChapter = pos.toInt().coerceIn(0, safeCount - 1)
+            val newFraction = (pos - newChapter).coerceIn(0f, 1f)
+            onSeek(newChapter, newFraction)
+        },
+    )
 }
 
 @Composable
@@ -968,9 +1069,13 @@ private fun EpubFontSettingsSheet(onDismiss: () -> Unit) {
                 onValueChange = { ServerConfig.updateReaderFontScale(it) },
                 valueRange = 0.8f..1.6f,
                 steps = 15,
+                modifier = Modifier.semantics {
+                    contentDescription = "Font size"
+                    stateDescription = "${(ServerConfig.readerFontScale * 19).toInt()} sp"
+                },
             )
             Text(
-                "${(ServerConfig.readerFontScale * 17).toInt()} pt",
+                "${(ServerConfig.readerFontScale * 19).toInt()} sp",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -981,6 +1086,10 @@ private fun EpubFontSettingsSheet(onDismiss: () -> Unit) {
                 onValueChange = { ServerConfig.updateEpubLineScale(it) },
                 valueRange = 0.9f..1.6f,
                 steps = 13,
+                modifier = Modifier.semantics {
+                    contentDescription = "Line spacing"
+                    stateDescription = "%.2fx".format(ServerConfig.epubLineScale)
+                },
             )
             Text(
                 "%.2fx".format(ServerConfig.epubLineScale),
@@ -988,11 +1097,20 @@ private fun EpubFontSettingsSheet(onDismiss: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(16.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = ServerConfig.epubBold,
+                        role = androidx.compose.ui.semantics.Role.Switch,
+                        onValueChange = { ServerConfig.updateEpubBold(it) },
+                    ),
+            ) {
                 Text("Bold text", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 Switch(
                     checked = ServerConfig.epubBold,
-                    onCheckedChange = { ServerConfig.updateEpubBold(it) },
+                    onCheckedChange = null,
                 )
             }
             Spacer(Modifier.height(24.dp))

@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,6 +46,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -62,6 +64,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
 import com.nightstand.app.data.Api
 import com.nightstand.app.data.SearchResult
 import kotlinx.coroutines.Dispatchers
@@ -129,7 +133,7 @@ fun SearchBooksScreen(onBookAdded: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             ShelfSearchField(
                 value = query,
@@ -140,10 +144,10 @@ fun SearchBooksScreen(onBookAdded: () -> Unit) {
             )
         }
         when {
-            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            loading && results == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 LoadingIndicator(Modifier.size(40.dp))
             }
-            failure != null -> Column(
+            failure != null && results == null -> Column(
                 modifier = Modifier.fillMaxSize().padding(32.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -158,6 +162,8 @@ fun SearchBooksScreen(onBookAdded: () -> Unit) {
                     failure ?: "",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(16.dp))
+                OutlinedButton(onClick = { runSearch() }) { Text("Try again") }
             }
             results == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
@@ -181,6 +187,19 @@ fun SearchBooksScreen(onBookAdded: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
+                if (failure != null) {
+                    item(key = "error") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                failure ?: "",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { failure = null }) { Text("Dismiss") }
+                        }
+                    }
+                }
                 itemsIndexed(
                     results!!,
                     key = { index, result -> "${result.md5}|${result.mirror}|$index" },
@@ -278,16 +297,16 @@ private fun SearchResultRow(
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.width(8.dp))
         val canImport = enabled && result.mirror.isNotBlank() && result.md5.isNotBlank()
         OutlinedButton(
             onClick = { if (!busy && canImport) onImport() },
-            enabled = busy || canImport,
-            contentPadding = PaddingValues(0.dp),
-            modifier = Modifier.width(96.dp),
+            enabled = canImport && !busy,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            modifier = Modifier.widthIn(min = 88.dp),
         ) {
             Box(
-                modifier = Modifier.fillMaxWidth().height(40.dp),
+                modifier = Modifier.heightIn(min = 40.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (busy) {
@@ -295,9 +314,7 @@ private fun SearchResultRow(
                     if (filled > 0f) {
                         Box(
                             modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .height(40.dp)
-                                .fillMaxWidth(filled)
+                                .matchParentSize()
                                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                         )
                     }

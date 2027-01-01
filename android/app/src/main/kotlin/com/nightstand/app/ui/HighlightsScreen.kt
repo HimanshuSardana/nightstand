@@ -45,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,6 +75,7 @@ fun HighlightsScreen(
     var groups by remember { mutableStateOf<List<BookHighlights>?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
+    var pendingDelete by remember { mutableStateOf<Highlight?>(null) }
 
     LaunchedEffect(reloadKey) {
         if (groups == null) failure = null
@@ -197,7 +200,7 @@ fun HighlightsScreen(
                                 HighlightRow(
                                     highlight = highlight,
                                     onClick = { onOpenHighlight(group.book, highlight) },
-                                    onDelete = { deleteHighlight(highlight) },
+                                    onDelete = { pendingDelete = highlight },
                                     modifier = nightstandAnimateItem(reducedMotion),
                                 )
                             }
@@ -207,6 +210,19 @@ fun HighlightsScreen(
                 }
             }
         }
+    }
+
+    pendingDelete?.let { highlight ->
+        ConfirmDeleteDialog(
+            title = "Delete highlight?",
+            body = highlight.text.ifBlank { "This highlight" }.take(180),
+            confirmLabel = "Delete",
+            onConfirm = {
+                pendingDelete = null
+                deleteHighlight(highlight)
+            },
+            onDismiss = { pendingDelete = null },
+        )
     }
 }
 
@@ -221,16 +237,24 @@ private fun HighlightRow(
         verticalAlignment = Alignment.Top,
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 10.dp),
     ) {
+        Row(
+            verticalAlignment = Alignment.Top,
+            modifier = Modifier
+                .weight(1f)
+                .clip(ereaderAwareShape(RoundedCornerShape(12.dp)))
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        ) {
         Box(
             modifier = Modifier
                 .padding(top = 5.dp)
                 .size(10.dp)
                 .clip(CircleShape)
-                .background(highlightColor(highlight.color)),
+                .background(highlightColor(highlight.color))
+                .semantics {
+                    contentDescription = "${highlight.color.replaceFirstChar { it.uppercase() }} highlight"
+                },
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -251,15 +275,13 @@ private fun HighlightRow(
                 )
             }
         }
-        IconButton(
-            onClick = onDelete,
-            modifier = Modifier.size(36.dp),
-        ) {
+        }
+        IconButton(onClick = onDelete) {
             Icon(
                 Icons.Filled.Delete,
                 contentDescription = "Delete highlight",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(20.dp),
             )
         }
     }
