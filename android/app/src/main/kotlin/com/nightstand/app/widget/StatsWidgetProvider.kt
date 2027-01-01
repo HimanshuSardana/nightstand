@@ -166,10 +166,10 @@ class StatsWidgetProvider : AppWidgetProvider() {
                 val recentManga = RecentReadingStore.lastManga(context)
 
                 val density = context.resources.displayMetrics.density
-                val heatmapWidth = (120f * density).toInt().coerceAtLeast(64)
-                val heatmapHeight = (108f * density).toInt().coerceAtLeast(64)
-                val coverWidth = (26f * density).toInt().coerceAtLeast(24)
-                val coverHeight = (36f * density).toInt().coerceAtLeast(24)
+                val heatmapWidth = (136f * density).toInt().coerceAtLeast(64)
+                val heatmapHeight = (92f * density).toInt().coerceAtLeast(64)
+                val coverWidth = (34f * density).toInt().coerceAtLeast(24)
+                val coverHeight = (46f * density).toInt().coerceAtLeast(24)
                 val monthLabel = today.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
 
                 val bookCover = renderCover(
