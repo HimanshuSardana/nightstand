@@ -22,19 +22,11 @@
         android:paddingEnd="12dp"
         android:paddingBottom="8dp">
 
-        <ImageView
-            android:id="@+id/widget_heatmap"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:contentDescription="@string/widget_heatmap_desc"
-            android:scaleType="fitCenter" />
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:layout_weight="1.05"
+            android:gravity="center_horizontal"
             android:orientation="vertical">
 
             <TextView
@@ -45,6 +37,23 @@
                 android:letterSpacing="0.05"
                 android:textColor="#5D5E64"
                 android:textSize="10sp" />
+
+            <ImageView
+                android:id="@+id/widget_heatmap"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginTop="2dp"
+                android:layout_weight="1"
+                android:contentDescription="@string/widget_heatmap_desc"
+                android:scaleType="fitCenter" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1.05"
+            android:orientation="vertical">
 
             <LinearLayout
                 android:id="@+id/widget_book_item"
