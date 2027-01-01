@@ -166,8 +166,8 @@ class StatsWidgetProvider : AppWidgetProvider() {
                 val recentManga = RecentReadingStore.lastManga(context)
 
                 val density = context.resources.displayMetrics.density
-                val heatmapWidth = (86f * density).toInt().coerceAtLeast(64)
-                val heatmapHeight = (70f * density).toInt().coerceAtLeast(64)
+                val heatmapWidth = (120f * density).toInt().coerceAtLeast(64)
+                val heatmapHeight = (108f * density).toInt().coerceAtLeast(64)
                 val coverWidth = (26f * density).toInt().coerceAtLeast(24)
                 val coverHeight = (36f * density).toInt().coerceAtLeast(24)
                 val monthLabel = today.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
@@ -196,12 +196,10 @@ class StatsWidgetProvider : AppWidgetProvider() {
                 views.setTextColor(R.id.widget_month, palette.muted)
                 views.setTextColor(R.id.widget_words_label, palette.muted)
                 views.setTextColor(R.id.widget_pages_label, palette.muted)
-                views.setTextColor(R.id.widget_book_label, palette.muted)
-                views.setTextColor(R.id.widget_manga_label, palette.muted)
                 views.setTextColor(R.id.widget_words_value, palette.onSurface)
                 views.setTextColor(R.id.widget_pages_value, palette.onSurface)
-                views.setTextColor(R.id.widget_book_title, palette.onSurface)
-                views.setTextColor(R.id.widget_manga_title, palette.onSurface)
+                views.setTextColor(R.id.widget_book_title, palette.muted)
+                views.setTextColor(R.id.widget_manga_title, palette.muted)
                 views.setTextViewText(R.id.widget_month, monthLabel)
                 views.setTextViewText(R.id.widget_words_value, formatCount(todayWords))
                 views.setTextViewText(R.id.widget_pages_value, formatCount(todayPages))
@@ -232,30 +230,29 @@ class StatsWidgetProvider : AppWidgetProvider() {
                     renderMonthHeatmap(reading.days, today, heatmapWidth, heatmapHeight, density, palette),
                 )
                 views.setContentDescription(R.id.widget_heatmap, "Reading heatmap for $monthLabel")
-                views.setOnClickPendingIntent(
-                    R.id.widget_book_item,
-                    openTargetIntent(
-                        context = context,
-                        requestCode = 101,
-                        target = recentBook?.let { WidgetTarget.Book(it.id) },
-                    ),
+                val bookPending = openTargetIntent(
+                    context = context,
+                    requestCode = 101,
+                    target = recentBook?.let { WidgetTarget.Book(it.id) },
                 )
-                views.setOnClickPendingIntent(
-                    R.id.widget_manga_item,
-                    openTargetIntent(
-                        context = context,
-                        requestCode = 102,
-                        target = recentManga?.let { WidgetTarget.Manga(it.seriesId, it.chapterId) },
-                    ),
+                views.setOnClickPendingIntent(R.id.widget_book_item, bookPending)
+                views.setOnClickPendingIntent(R.id.widget_book_cover, bookPending)
+                val mangaPending = openTargetIntent(
+                    context = context,
+                    requestCode = 102,
+                    target = recentManga?.let { WidgetTarget.Manga(it.seriesId, it.chapterId) },
                 )
+                views.setOnClickPendingIntent(R.id.widget_manga_item, mangaPending)
+                views.setOnClickPendingIntent(R.id.widget_manga_cover, mangaPending)
                 val manager = AppWidgetManager.getInstance(context)
                 ids.forEach { id -> manager.updateAppWidget(id, views) }
             }
         }
 
         private fun openTargetIntent(context: Context, requestCode: Int, target: WidgetTarget?): PendingIntent {
-            val intent = Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            val intent = (context.packageManager.getLaunchIntentForPackage(context.packageName)
+                ?: Intent(context, MainActivity::class.java)).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 if (target != null) WidgetTarget.putExtras(this, target)
             }
             return PendingIntent.getActivity(
@@ -289,8 +286,8 @@ class StatsWidgetProvider : AppWidgetProvider() {
             if (url.isNullOrBlank()) return null
             return runCatching {
                 val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 2500
-                    readTimeout = 3000
+                    connectTimeout = 4000
+                    readTimeout = 9000
                     instanceFollowRedirects = true
                     setRequestProperty("User-Agent", "NightstandWidget/1.0")
                 }

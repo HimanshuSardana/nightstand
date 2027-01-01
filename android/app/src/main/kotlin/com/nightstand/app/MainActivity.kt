@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) {
             widgetTarget.value = WidgetTarget.fromIntent(intent)
+            intent.removeExtra(WidgetTarget.EXTRA_TYPE)
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
@@ -107,6 +108,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         WidgetTarget.fromIntent(intent)?.let { widgetTarget.value = it }
+        intent.removeExtra(WidgetTarget.EXTRA_TYPE)
     }
 
     override fun onPause() {
