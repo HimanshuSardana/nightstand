@@ -166,8 +166,8 @@ class StatsWidgetProvider : AppWidgetProvider() {
                 val recentManga = RecentReadingStore.lastManga(context)
 
                 val density = context.resources.displayMetrics.density
-                val heatmapWidth = (136f * density).toInt().coerceAtLeast(64)
-                val heatmapHeight = (92f * density).toInt().coerceAtLeast(64)
+                val heatmapWidth = (114f * density).toInt().coerceAtLeast(64)
+                val heatmapHeight = (90f * density).toInt().coerceAtLeast(64)
                 val coverWidth = (34f * density).toInt().coerceAtLeast(24)
                 val coverHeight = (46f * density).toInt().coerceAtLeast(24)
                 val monthLabel = today.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
@@ -383,7 +383,7 @@ class StatsWidgetProvider : AppWidgetProvider() {
             val cell = minOf(cellFromWidth, cellFromHeight).coerceAtLeast(4f)
             val gridWidth = cell * 7f + gap * 6f
             val gridHeight = cell * 6f + gap * 5f
-            val startX = (widthPx - gridWidth) / 2f
+            val startX = 0f
             val startY = (heightPx - gridHeight) / 2f
             val radius = cell * 0.22f
             val rect = RectF()
